@@ -5,12 +5,13 @@ import {
   MOVE_SPEED,
   PISTOL_AMMO_START,
   PISTOL_COOLDOWN,
+  PITCH_LIMIT,
   PLAYER_RADIUS,
   STRAFE_SPEED,
   TRAP_DAMAGE,
   TURN_SPEED,
 } from './constants';
-import { createMissionMap, isExit, isSolid } from './map';
+import { createMissionMap, floorAt, isExit, isSolid } from './map';
 import type { InputFrame, SimEvent, SimState, Trap } from './types';
 
 export function createSim(reducedMotion = false): SimState {
@@ -27,6 +28,9 @@ export function createSim(reducedMotion = false): SimState {
       flashlightOn: true,
       pistolCd: 0,
       crawling: false,
+      pitch: 0,
+      z: floorAt(map, map.spawnX, map.spawnY),
+      crawlPhase: 0,
     },
     time: 0,
     events: [],
@@ -52,6 +56,9 @@ export function startMission(state: SimState): void {
     flashlightOn: true,
     pistolCd: 0,
     crawling: false,
+    pitch: 0,
+    z: floorAt(map, map.spawnX, map.spawnY),
+    crawlPhase: 0,
   };
   state.mode = 'playing';
   state.time = 0;
@@ -82,6 +89,17 @@ function tryMove(state: SimState, nx: number, ny: number): void {
   }
   if (!isSolid(map, player.x, ny) && !isSolid(map, player.x, ny - r) && !isSolid(map, player.x, ny + r)) {
     player.y = ny;
+  }
+  for (const prop of map.props) {
+    if (prop.solidR <= 0) continue;
+    const dx = player.x - prop.x;
+    const dy = player.y - prop.y;
+    const d = Math.hypot(dx, dy);
+    const min = prop.solidR + r;
+    if (d < min && d > 1e-6) {
+      player.x = prop.x + (dx / d) * min;
+      player.y = prop.y + (dy / d) * min;
+    }
   }
 }
 
@@ -218,7 +236,8 @@ export function stepSim(state: SimState, input: InputFrame, dt = DT): void {
   if (input.firePressed) firePistol(state);
   if (input.interactPressed) disarmNearest(state);
 
-  p.angle += (input.turn * TURN_SPEED + input.lookDelta) * dt;
+  p.angle += input.turn * TURN_SPEED * dt + input.lookDelta;
+  p.pitch = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, p.pitch + (input.pitchDelta ?? 0)));
   while (p.angle > Math.PI) p.angle -= Math.PI * 2;
   while (p.angle < -Math.PI) p.angle += Math.PI * 2;
 
@@ -233,9 +252,14 @@ export function stepSim(state: SimState, input: InputFrame, dt = DT): void {
   p.crawling = moving;
 
   if (moving) {
+    const ox = p.x;
+    const oy = p.y;
     tryMove(state, p.x + mx * dt, p.y + my * dt);
+    p.crawlPhase += Math.hypot(p.x - ox, p.y - oy) * 5.2;
     push(state, { type: 'crawl', intensity: Math.min(1, Math.hypot(mx, my) / MOVE_SPEED) });
   }
+
+  p.z += (floorAt(state.map, p.x, p.y) - p.z) * Math.min(1, dt * 6);
 
   // Ambient drip cadence
   if (!state.reducedMotion && Math.floor(state.time * 0.35) !== Math.floor((state.time - dt) * 0.35)) {

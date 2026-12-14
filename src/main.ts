@@ -6,9 +6,11 @@ import {
   recordRunResult,
   writeMutedPreference,
 } from './game/save';
+import { floorAt } from './game/map';
 import { createSim, drainEvents, startMission, stepSim } from './game/sim';
 import type { InputFrame, SaveData } from './game/types';
 import { InputManager } from './input/inputManager';
+import { textToDataUrl } from './render/font';
 import { Renderer } from './render/renderer';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
@@ -47,6 +49,7 @@ function heldOnly(frame: InputFrame): InputFrame {
   return {
     ...frame,
     lookDelta: 0,
+    pitchDelta: 0,
     flashlightPressed: false,
     firePressed: false,
     interactPressed: false,
@@ -61,17 +64,19 @@ function frame(now: number): void {
   if (dt > MAX_FRAME_DT) dt = MAX_FRAME_DT;
   accum += dt;
 
-  const sampled = input.sample();
-  if (sampled.mutePressed) {
-    save = writeMutedPreference(sfx.toggleMute(), save);
-  }
-
   let steps = 0;
-  while (accum >= DT && steps < TICK_HZ) {
-    const use = steps === 0 ? sampled : heldOnly(sampled);
-    stepSim(sim, use, DT);
-    accum -= DT;
-    steps += 1;
+  if (accum >= DT) {
+    // Sample only when a tick will consume it, so look deltas and presses are never dropped.
+    const sampled = input.sample();
+    if (sampled.mutePressed) {
+      save = writeMutedPreference(sfx.toggleMute(), save);
+    }
+    while (accum >= DT && steps < TICK_HZ) {
+      const use = steps === 0 ? sampled : heldOnly(sampled);
+      stepSim(sim, use, DT);
+      accum -= DT;
+      steps += 1;
+    }
   }
 
   const events = drainEvents(sim);
@@ -87,8 +92,18 @@ function frame(now: number): void {
   }
   if (sim.mode === 'title') runRecorded = false;
 
-  renderer.render(sim, now);
+  if (document.body.dataset.mode !== sim.mode) document.body.dataset.mode = sim.mode;
+  renderer.render(sim, now, { locked: input.locked, touch: input.touchEnabled, muted: sfx.muted });
   requestAnimationFrame(frame);
+}
+
+for (const [id, label] of [
+  ['btn-light', 'LIGHT'],
+  ['btn-clip', 'CLIP'],
+  ['btn-fire', 'FIRE'],
+] as const) {
+  const el = document.getElementById(id);
+  if (el) el.style.backgroundImage = `url(${textToDataUrl(label, '#e6d8b8', 2, '#120a07')})`;
 }
 
 requestAnimationFrame(frame);
@@ -98,7 +113,11 @@ declare global {
     __tunnelRats?: {
       getMode: () => string;
       start: () => void;
-      getPlayer: () => { x: number; y: number; angle: number };
+      getPlayer: () => { x: number; y: number; angle: number; pitch: number };
+      isLocked: () => boolean;
+      getRenderSize: () => { w: number; h: number; scale: number };
+      /** Test helper: start a mission and place the player. */
+      pose: (x: number, y: number, angle: number) => void;
       /** Test/preview helper: place near tripwire looking at it. */
       poseNearTrap: () => void;
     };
@@ -112,14 +131,24 @@ window.__tunnelRats = {
     x: sim.player.x,
     y: sim.player.y,
     angle: sim.player.angle,
+    pitch: sim.player.pitch,
   }),
+  isLocked: () => input.locked,
+  getRenderSize: () => renderer.size,
+  pose: (x, y, angle) => {
+    if (sim.mode !== 'playing') startMission(sim);
+    sim.player.x = x;
+    sim.player.y = y;
+    sim.player.angle = angle;
+    sim.player.z = floorAt(sim.map, x, y);
+  },
   poseNearTrap: () => {
     startMission(sim);
     const trap = sim.map.traps[0];
     if (!trap) return;
-    // Narrow shaft, looking south at the wire — walls + clay + trap all read.
-    sim.player.x = 3.0;
-    sim.player.y = trap.y - 1.55;
+    // Narrow shaft, looking south at the wire: stakes, walls and clay all read.
+    sim.player.x = trap.x;
+    sim.player.y = trap.y - 1.6;
     sim.player.angle = Math.PI / 2;
     sim.player.flashlightOn = true;
     trap.noticed = true;

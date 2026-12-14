@@ -1,116 +1,95 @@
 /**
- * Rasterize "TUNNEL RATS NINE ON LINE" and dump each letter's pixels.
- * Fails if N is not the 4-wide stem+diagonal pattern.
+ * Rasterises the full font into a specimen PNG (no dependencies) and checks
+ * the rasterised pixels back against the glyph table, so a drawText bug cannot hide.
+ * Run after `npm test` (which builds /tmp/tunnel-rats-test).
  */
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { deflateSync } from 'node:zlib';
 import { pathToFileURL } from 'node:url';
-import { writeFileSync, mkdirSync } from 'node:fs';
-import { PNG } from 'pngjs';
 
 const font = await import(pathToFileURL('/tmp/tunnel-rats-test/render/font.mjs').href);
-const { glyphOf, glyphAscii, GLYPH_W, GLYPH_H, GLYPH_ADVANCE, drawText, textWidth } = font;
+const { glyphOf, glyphAscii, GLYPH_W, GLYPH_H, GLYPH_ADVANCE, LINE_HEIGHT, drawText, textWidth } = font;
 
-const expectedN = ['#...#', '##..#', '#.#.#', '#..##', '#...#'].join('\n');
-const actualN = glyphAscii('N');
-if (actualN !== expectedN) {
-  console.error('N glyph mismatch\nexpected:\n' + expectedN + '\ngot:\n' + actualN);
+const lines = [
+  'ABCDEFGHIJKLMNOPQRSTUVWXYZ',
+  '0123456789 .,:;!?\'"-_+=/%()<>*',
+  'TUNNEL RATS NINE ON LINE',
+  'WASD CRAWL  MOUSE LOOK  F LIGHT',
+];
+const scale = 4;
+const pad = 8;
+const W = Math.max(...lines.map((l) => textWidth(l, scale))) + pad * 2;
+const H = lines.length * LINE_HEIGHT * scale + pad * 2;
+const rgba = new Uint8Array(W * H * 4);
+for (let i = 0; i < W * H; i++) rgba.set([18, 10, 7, 255], i * 4);
+const ctx = {
+  fillStyle: '#e6d8b8',
+  fillRect(x, y, w, h) {
+    if (this.fillStyle !== '#e6d8b8') return;
+    for (let yy = y; yy < y + h; yy++) for (let xx = x; xx < x + w; xx++) rgba.set([230, 216, 184, 255], (yy * W + xx) * 4);
+  },
+};
+lines.forEach((l, i) => drawText(ctx, l, pad, pad + i * LINE_HEIGHT * scale, '#e6d8b8', scale));
+
+// Read every glyph back out of the raster and compare with the table.
+let bad = null;
+lines.forEach((l, li) => {
+  [...l].forEach((ch, ci) => {
+    const g = glyphOf(ch) ?? glyphOf('?');
+    for (let r = 0; r < GLYPH_H; r++) {
+      for (let c = 0; c < GLYPH_W; c++) {
+        const x = pad + ci * GLYPH_ADVANCE * scale + c * scale + 1;
+        const y = pad + li * LINE_HEIGHT * scale + r * scale + 1;
+        const on = rgba[(y * W + x) * 4] > 100;
+        if (on !== Boolean((g[r] >> (GLYPH_W - 1 - c)) & 1)) bad = bad ?? `${ch} r${r} c${c}`;
+      }
+    }
+  });
+});
+if (bad) {
+  console.error('raster mismatch at', bad);
+  process.exit(1);
+}
+const expectedN = ['#...#', '#...#', '##..#', '#.#.#', '#..##', '#...#', '#...#'].join('\n');
+if (glyphAscii('N') !== expectedN) {
+  console.error('N glyph mismatch\n' + glyphAscii('N'));
   process.exit(1);
 }
 
-const test = 'TUNNEL RATS NINE ON LINE';
-console.log('--- glyph table check ---');
-for (const ch of ['N', 'M', 'W', 'X', 'H']) {
-  console.log(ch + ':\n' + glyphAscii(ch) + '\n');
-}
-
-// Software raster into PNG (no DOM)
-const scale = 4;
-const pad = 8;
-const w = textWidth(test, scale) + pad * 2;
-const h = GLYPH_H * scale + pad * 2;
-const png = new PNG({ width: w, height: h });
-png.data.fill(16);
-const ink = [232, 200, 120];
-
-let cx = pad;
-for (const ch of test.toUpperCase()) {
-  const g = glyphOf(ch) ?? glyphOf('?');
-  for (let row = 0; row < GLYPH_H; row++) {
-    const bits = g[row];
-    for (let col = 0; col < GLYPH_W; col++) {
-      if (bits & (1 << (GLYPH_W - 1 - col))) {
-        for (let yy = 0; yy < scale; yy++) {
-          for (let xx = 0; xx < scale; xx++) {
-            const x = cx + col * scale + xx;
-            const y = pad + row * scale + yy;
-            const i = (y * w + x) * 4;
-            png.data[i] = ink[0];
-            png.data[i + 1] = ink[1];
-            png.data[i + 2] = ink[2];
-            png.data[i + 3] = 255;
-          }
-        }
-      }
-    }
+function crc32(buf) {
+  let c;
+  let crc = 0xffffffff;
+  for (const b of buf) {
+    c = (crc ^ b) & 0xff;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    crc = (crc >>> 8) ^ c;
   }
-  // Sample this glyph's on-pixels into ascii
-  if ('NMWX'.includes(ch) || ch === 'N') {
-    /* per-char dump below */
-  }
-  cx += GLYPH_ADVANCE * scale;
+  return (crc ^ 0xffffffff) >>> 0;
 }
-
+const chunk = (type, data) => {
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(data.length);
+  const td = Buffer.concat([Buffer.from(type), data]);
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(td));
+  return Buffer.concat([len, td, crc]);
+};
+const raw = Buffer.alloc((W * 4 + 1) * H);
+for (let y = 0; y < H; y++) {
+  raw[y * (W * 4 + 1)] = 0;
+  Buffer.from(rgba.buffer, y * W * 4, W * 4).copy(raw, y * (W * 4 + 1) + 1);
+}
+const ihdr = Buffer.alloc(13);
+ihdr.writeUInt32BE(W, 0);
+ihdr.writeUInt32BE(H, 4);
+ihdr[8] = 8;
+ihdr[9] = 6;
+const png = Buffer.concat([
+  Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+  chunk('IHDR', ihdr),
+  chunk('IDAT', deflateSync(raw)),
+  chunk('IEND', Buffer.alloc(0)),
+]);
 mkdirSync('/opt/cursor/artifacts', { recursive: true });
-writeFileSync('/opt/cursor/artifacts/font-test-string.png', PNG.sync.write(png));
-
-// Dump sampled glyphs from the raster for N letters in TUNNEL / NINE / ON / LINE
-function sampleGlyphAt(charIndex) {
-  const ox = pad + charIndex * GLYPH_ADVANCE * scale;
-  const rows = [];
-  for (let row = 0; row < GLYPH_H; row++) {
-    let line = '';
-    for (let col = 0; col < GLYPH_W; col++) {
-      let lit = 0;
-      const x = ox + col * scale + (scale >> 1);
-      const y = pad + row * scale + (scale >> 1);
-      const i = (y * w + x) * 4;
-      lit = png.data[i] + png.data[i + 1] + png.data[i + 2];
-      line += lit > 200 ? '#' : '.';
-    }
-    rows.push(line);
-  }
-  return rows.join('\n');
-}
-
-const positions = [];
-for (let i = 0; i < test.length; i++) {
-  if (test[i].toUpperCase() === 'N') positions.push(i);
-}
-console.log('--- sampled N glyphs from raster "' + test + '" ---');
-for (const i of positions) {
-  const sampled = sampleGlyphAt(i);
-  console.log('N at index', i, 'char context', test.slice(Math.max(0, i - 2), i + 3));
-  console.log(sampled);
-  if (sampled !== expectedN) {
-    console.error('FAIL sampled N does not match expected');
-    process.exit(1);
-  }
-}
-
-// Ensure no sampled N equals X or M
-const mAscii = glyphAscii('M');
-const xAscii = glyphAscii('X');
-checkDistinct('N', expectedN, 'M', mAscii);
-checkDistinct('N', expectedN, 'X', xAscii);
-checkDistinct('M', mAscii, 'W', glyphAscii('W'));
-checkDistinct('W', glyphAscii('W'), 'X', xAscii);
-
-function checkDistinct(a, aa, b, bb) {
-  if (aa === bb) {
-    console.error(`FAIL ${a} identical to ${b}`);
-    process.exit(1);
-  }
-  console.log(`OK ${a} ≠ ${b}`);
-}
-
-void drawText;
-console.log('OK font raster written to /opt/cursor/artifacts/font-test-string.png');
+writeFileSync('/opt/cursor/artifacts/font-specimen.png', png);
+console.log('font raster matches glyph table; specimen written');

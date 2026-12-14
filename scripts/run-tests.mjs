@@ -186,28 +186,113 @@ let floorCount = 0;
 for (const c of branchSim.map.cells) if (c !== 'wall') floorCount++;
 check('map has branching floor space', floorCount > 40, floorCount);
 
-// --- font glyphs (4-wide) ---
-const { glyphOf, glyphAscii } = fontMod;
+// --- look / pitch / crawl ---
+const lk = createSim(true);
+startMission(lk);
+const a0 = lk.player.angle;
+stepSim(lk, emptyInput({ lookDelta: 0.1, pitchDelta: 0.1 }));
+check('lookDelta is yaw radians', Math.abs(lk.player.angle - a0 - 0.1) < 1e-6, lk.player.angle - a0);
+check('pitchDelta applies', Math.abs(lk.player.pitch - 0.1) < 1e-6, lk.player.pitch);
+stepSim(lk, emptyInput({ pitchDelta: 5 }));
+check('pitch clamped up', lk.player.pitch <= 0.3 + 1e-9 && lk.player.pitch > 0.2, lk.player.pitch);
+stepSim(lk, emptyInput({ pitchDelta: -50 }));
+check('pitch clamped down', lk.player.pitch >= -0.3 - 1e-9 && lk.player.pitch < -0.2, lk.player.pitch);
+stepSim(lk, emptyInput({ turn: 1 }));
+check('keyboard turn still works', Math.abs(lk.player.angle - (a0 + 0.1 + 1.35 / 60)) < 1e-6, lk.player.angle);
+
+const cr = createSim(true);
+startMission(cr);
+const ph0 = cr.player.crawlPhase;
+for (let i = 0; i < 60; i++) stepSim(cr, emptyInput({ forward: 1 }));
+check('crawl phase advances while moving', cr.player.crawlPhase > ph0 + 1, cr.player.crawlPhase);
+const dMoved = Math.hypot(cr.player.x - cr.map.spawnX, cr.player.y - cr.map.spawnY);
+check('crawl is slow (under 0.9 u/s)', dMoved < 0.9 && dMoved > 0.4, dMoved);
+const ph1 = cr.player.crawlPhase;
+for (let i = 0; i < 30; i++) stepSim(cr, emptyInput());
+check('crawl phase holds still when idle', cr.player.crawlPhase === ph1);
+
+// --- map shape ---
+const mp = createSim(true).map;
+const solid = (x, y) => x < 0 || y < 0 || x >= mp.width || y >= mp.height || mp.cells[y * mp.width + x] === 'wall';
+// A corridor cell is open with clay on both sides across its run axis; chambers do not count.
+let maxRun = 0;
+for (let y = 0; y < mp.height; y++) {
+  let run = 0;
+  for (let x = 0; x < mp.width; x++) {
+    run = !solid(x, y) && solid(x, y - 1) && solid(x, y + 1) ? run + 1 : 0;
+    maxRun = Math.max(maxRun, run);
+  }
+}
+for (let x = 0; x < mp.width; x++) {
+  let run = 0;
+  for (let y = 0; y < mp.height; y++) {
+    run = !solid(x, y) && solid(x - 1, y) && solid(x + 1, y) ? run + 1 : 0;
+    maxRun = Math.max(maxRun, run);
+  }
+}
+check('no long straight corridors (max 1-wide run <= 5)', maxRun <= 5, maxRun);
+
+const seenCells = new Set();
+const queue = [[Math.floor(mp.spawnX), Math.floor(mp.spawnY)]];
+let reachExit = false;
+while (queue.length) {
+  const [cx, cy] = queue.pop();
+  const k = cx + ',' + cy;
+  if (seenCells.has(k) || solid(cx, cy)) continue;
+  seenCells.add(k);
+  if (mp.cells[cy * mp.width + cx] === 'exit') reachExit = true;
+  queue.push([cx + 1, cy], [cx - 1, cy], [cx, cy + 1], [cx, cy - 1]);
+}
+check('exit reachable from spawn', reachExit, seenCells.size);
+
+let minCeil = 9;
+let maxCeil = 0;
+let minFloor = 9;
+let maxFloor = -9;
+for (let i = 0; i < mp.cells.length; i++) {
+  if (mp.cells[i] === 'wall') continue;
+  minCeil = Math.min(minCeil, mp.ceilZ[i]);
+  maxCeil = Math.max(maxCeil, mp.ceilZ[i]);
+  minFloor = Math.min(minFloor, mp.floorZ[i]);
+  maxFloor = Math.max(maxFloor, mp.floorZ[i]);
+}
+check('ceiling varies and stays low in tunnels', maxCeil - minCeil > 0.3 && minCeil > 0.35, { minCeil, maxCeil });
+check('floor has drops', maxFloor - minFloor > 0.15, { minFloor, maxFloor });
+check('eye fits under every ceiling', minCeil > 0.25 + 0.15, minCeil);
+check('props placed (crate + canteen)', mp.props.some((p) => p.kind === 'crate') && mp.props.some((p) => p.kind === 'canteen'), mp.props);
+
+// --- tripwire anchored to wall stakes ---
+const tw = mp.traps[0];
+const solidAt = (x, y) => solid(Math.floor(x), Math.floor(y));
+const e0 = tw.axis === 'x' ? [tw.x0 - 0.1, tw.y0] : [tw.x0, tw.y0 - 0.1];
+const e1 = tw.axis === 'x' ? [tw.x1 + 0.1, tw.y1] : [tw.x1, tw.y1 + 0.1];
+check('tripwire ends sit just inside solid wall cells', solidAt(...e0) && solidAt(...e1), { e0, e1 });
+check('tripwire mid is open floor', !solidAt(tw.x, tw.y), tw);
+
+// --- crate blocks movement ---
+const cs = createSim(true);
+startMission(cs);
+const crate = cs.map.props.find((p) => p.kind === 'crate');
+cs.player.x = crate.x - 0.8;
+cs.player.y = crate.y;
+cs.player.angle = 0;
+for (let i = 0; i < 240; i++) stepSim(cs, emptyInput({ forward: 1 }));
+check('crate is solid', Math.hypot(cs.player.x - crate.x, cs.player.y - crate.y) >= crate.solidR + 0.17, { x: cs.player.x, y: cs.player.y });
+
+// --- font ---
+const { glyphOf, glyphAscii, hasGlyph, textWidth, drawText, wrapText, GLYPH_W, GLYPH_H, GLYPH_ADVANCE } = fontMod;
+check('font is 5x7 with 6px advance', GLYPH_W === 5 && GLYPH_H === 7 && GLYPH_ADVANCE === 6, [GLYPH_W, GLYPH_H, GLYPH_ADVANCE]);
 const n = glyphOf('N');
 const m = glyphOf('M');
 const w = glyphOf('W');
 const x = glyphOf('X');
-check('N glyph exists', Array.isArray(n) && n.length === 5, n);
+check('N glyph is 7 rows', Array.isArray(n) && n.length === 7, n);
 check(
-  'N is 5-wide stems+thin diagonal',
-  JSON.stringify(n) === JSON.stringify([0b10001, 0b11001, 0b10101, 0b10011, 0b10001]),
-  n,
+  'N is stems plus thin diagonal',
+  glyphAscii('N') === ['#...#', '#...#', '##..#', '#.#.#', '#..##', '#...#', '#...#'].join('\n'),
+  glyphAscii('N'),
 );
-check('N differs from M', JSON.stringify(n) !== JSON.stringify(m), { n, m });
-check('N differs from X', JSON.stringify(n) !== JSON.stringify(x), { n, x });
-check('W differs from M', JSON.stringify(w) !== JSON.stringify(m), { w, m });
-check('W differs from H', JSON.stringify(w) !== JSON.stringify(glyphOf('H')), w);
-check('M W X N all distinct', new Set([m, w, x, n].map((g) => JSON.stringify(g))).size === 4, {
-  M: glyphAscii('M'),
-  W: glyphAscii('W'),
-  X: glyphAscii('X'),
-  N: glyphAscii('N'),
-});
+check('M W X N all distinct', new Set([m, w, x, n].map((g) => JSON.stringify(g))).size === 4);
 
 const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
 const seen = new Map();
@@ -222,10 +307,63 @@ for (const ch of alphabet) {
 }
 check('all letters+digits have unique glyphs', dup === null, dup);
 
+const punct = ".,:;!?'\"-_+=/%()<>*";
+check('punctuation present', [...punct].every((c) => hasGlyph(c)), [...punct].filter((c) => !hasGlyph(c)));
+check('space glyph blank', glyphOf(' ').every((r) => r === 0));
+
+// every glyph: 7 rows, only 5 bits used, no row wider than the cell
+let badShape = null;
+for (const ch of alphabet + punct + ' ') {
+  const g = glyphOf(ch);
+  if (g.length !== 7 || g.some((r) => r < 0 || r > 0b11111)) badShape = ch;
+}
+check('all glyphs are 5 bits wide x 7 rows', badShape === null, badShape);
+
+// caps use the full height and sit on the baseline; letters touch row 0 and row 6
+const capsOk = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].every((ch) => {
+  const g = glyphOf(ch);
+  return g[0] !== 0 && g[6] !== 0;
+});
+check('capital letters span cap height (rows 0..6)', capsOk);
+
+// consistent stroke width: no 2x2 solid blocks (1px strokes) in any letter or digit
+let fat = null;
+for (const ch of alphabet) {
+  const g = glyphOf(ch);
+  for (let r = 0; r < 6; r++) {
+    for (let c = 0; c < 4; c++) {
+      const bit = (row, col) => (g[row] >> (4 - col)) & 1;
+      if (bit(r, c) && bit(r, c + 1) && bit(r + 1, c) && bit(r + 1, c + 1)) fat = `${ch}@${r},${c}`;
+    }
+  }
+}
+check('strokes are 1px (no 2x2 blobs)', fat === null, fat);
+
+// left/right ink balance for symmetric letters
+const mirrorOk = [...'AHIMOTUVWXY'].every((ch) => {
+  const g = glyphOf(ch);
+  return g.every((row) => {
+    let rev = 0;
+    for (let i = 0; i < 5; i++) if (row & (1 << i)) rev |= 1 << (4 - i);
+    return rev === row;
+  });
+});
+check('symmetric letters are symmetric', mirrorOk);
+
+check('textWidth is even-spaced', textWidth('ABC', 1) === 17 && textWidth('ABC', 2) === 34 && textWidth('', 1) === 0, textWidth('ABC', 1));
+const calls = [];
+drawText({ fillStyle: '', fillRect: (...a) => calls.push(a) }, 'I', 3, 4, '#fff', 2);
+check('drawText scales pixels and rounds origin', calls.length > 0 && calls.every((c) => c[2] === 2 && c[3] === 2 && c[0] >= 3 && c[1] >= 4), calls.slice(0, 2));
+check('wrapText respects width', wrapText('SLOW AND DELIBERATE CRAWL', 12).every((l) => l.length <= 12), wrapText('SLOW AND DELIBERATE CRAWL', 12));
+
+// every string the sim can show is renderable
+const msgs = [...new Set((await import('node:fs')).readFileSync(new URL('../src/game/sim.ts', import.meta.url), 'utf8').match(/message = '([^']+)'/g) ?? [])];
+const missing = [];
+for (const raw of msgs) for (const ch of raw.slice(11, -1)) if (!hasGlyph(ch)) missing.push(ch);
+check('all sim messages use supported glyphs', missing.length === 0, missing);
+
 console.log('\nN glyph:\n' + glyphAscii('N'));
 console.log('M glyph:\n' + glyphAscii('M'));
-console.log('W glyph:\n' + glyphAscii('W'));
-console.log('X glyph:\n' + glyphAscii('X'));
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

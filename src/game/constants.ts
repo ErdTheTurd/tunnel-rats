@@ -7,11 +7,19 @@ export const MAX_FRAME_DT = 0.05;
 export const VIEW_W = 320;
 export const VIEW_H = 200;
 
-export const MOVE_SPEED = 1.35;
-export const STRAFE_SPEED = 0.95;
-export const TURN_SPEED = 1.85;
-export const MOUSE_SENS = 0.0022;
-export const TOUCH_LOOK_SENS = 0.0035;
+export const MOVE_SPEED = 0.72;
+export const STRAFE_SPEED = 0.5;
+export const TURN_SPEED = 1.35;
+/** Radians of yaw per pixel of mouse movement. */
+export const MOUSE_SENS = 0.0019;
+/** Radians of yaw per CSS pixel of touch drag. */
+export const TOUCH_LOOK_SENS = 0.0042;
+/** Pitch is a y-shear, so keep the range small. */
+export const PITCH_LIMIT = 0.3;
+export const PITCH_SENS_RATIO = 0.75;
+
+/** Eye height above the local floor (world units; wall cells are 1 wide). */
+export const EYE_HEIGHT = 0.25;
 
 export const PLAYER_RADIUS = 0.18;
 export const FLASHLIGHT_RANGE = 9.5;
