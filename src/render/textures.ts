@@ -2,11 +2,13 @@ import { hexRgb, PAL } from './palette';
 
 const TEX_SIZE = 64;
 
-function hash(x: number, y: number, seed: number): number {
-  let n = (x * 374761393 + y * 668265263 + seed * 1274126177) | 0;
-  n = (n ^ (n >>> 13)) * 1274126177;
-  return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
-}
+/** 4×4 Bayer matrix for ordered dither (values 0..15). */
+const BAYER4 = [
+  [0, 8, 2, 10],
+  [12, 4, 14, 6],
+  [3, 11, 1, 9],
+  [15, 7, 13, 5],
+];
 
 function setPixel(
   data: Uint8ClampedArray,
@@ -15,74 +17,101 @@ function setPixel(
   r: number,
   g: number,
   b: number,
-  a = 255,
 ): void {
   const i = (y * TEX_SIZE + x) * 4;
   data[i] = r;
   data[i + 1] = g;
   data[i + 2] = b;
-  data[i + 3] = a;
+  data[i + 3] = 255;
 }
 
-function ditherMix(
-  a: [number, number, number],
-  b: [number, number, number],
+function pickRamp(
+  ramp: [number, number, number][],
   t: number,
   x: number,
   y: number,
 ): [number, number, number] {
-  const threshold = ((x & 1) ^ (y & 1)) ? 0.55 : 0.45;
-  const pick = t > threshold ? b : a;
-  if (Math.abs(t - 0.5) < 0.12 && ((x + y * 3) & 3) === 0) {
-    return [(a[0] + b[0]) >> 1, (a[1] + b[1]) >> 1, (a[2] + b[2]) >> 1];
-  }
-  return pick;
+  const n = ramp.length - 1;
+  const f = Math.max(0, Math.min(0.999, t)) * n;
+  const i0 = f | 0;
+  const frac = f - i0;
+  const threshold = (BAYER4[y & 3]![x & 3]! + 0.5) / 16;
+  return frac > threshold ? ramp[i0 + 1]! : ramp[i0]!;
 }
 
-/** Hand-authored procedural clay wall with roots and damp patches. */
-export function makeWallTexture(seed = 1): ImageData {
+/**
+ * Clay wall: horizontal strata, chunky clusters, root/crack lines,
+ * 5-color ramp + ordered dither (not per-pixel noise speckles).
+ */
+export function makeWallTexture(_seed = 1): ImageData {
   const img = new ImageData(TEX_SIZE, TEX_SIZE);
   const d = img.data;
-  const c0 = hexRgb(PAL.clay1);
-  const c1 = hexRgb(PAL.clay2);
-  const c2 = hexRgb(PAL.clay3);
+
+  const ramp: [number, number, number][] = [
+    hexRgb(PAL.clay0),
+    hexRgb(PAL.clay1),
+    hexRgb(PAL.clay2),
+    hexRgb(PAL.clay3),
+    hexRgb(PAL.oliveDark),
+  ];
   const damp = hexRgb(PAL.damp);
-  const olive = hexRgb(PAL.oliveDark);
+  const root = hexRgb(PAL.olive);
 
   for (let y = 0; y < TEX_SIZE; y++) {
+    // Horizontal strata — slow vertical bands with gentle waviness
+    const stratum = ((y + ((y >> 3) & 1) * 2) % 14) / 14;
+    const band = 0.25 + stratum * 0.55;
+
     for (let x = 0; x < TEX_SIZE; x++) {
-      const n = hash(x, y, seed);
-      const n2 = hash(x + 3, y + 7, seed + 9);
-      let col = ditherMix(c0, c1, n, x, y);
-      if (n2 > 0.72) col = ditherMix(col, c2, n2, x, y);
-      // Vertical scrape marks
-      if ((x + (y >> 2)) % 11 === 0 && n > 0.4) {
-        col = ditherMix(col, olive, 0.6, x, y);
+      let t = band;
+      // Soft horizontal shift per band (hand strata, not noise)
+      t += Math.sin((x + (y >> 2) * 3) * 0.08) * 0.04;
+
+      // Chunky clay clusters (blocky 4×4 / 8×4 regions)
+      const cx = x >> 3;
+      const cy = y >> 2;
+      const cluster = ((cx * 3 + cy * 5) % 7) / 7;
+      if (cluster > 0.72) t += 0.18;
+      else if (cluster < 0.18) t -= 0.12;
+
+      // Occasional damp patch (large rounded blob)
+      const dx = x - 20 - (cy % 3) * 12;
+      const dy = y - 28 - (cx % 2) * 16;
+      if (dx * dx + dy * dy < 90) t = Math.min(1, t + 0.12);
+
+      let col = pickRamp(ramp, t, x, y);
+
+      // Crack / bedding lines — sparse horizontal hairlines
+      if (y % 14 === 0 || y % 14 === 1) {
+        if ((x + y) % 3 !== 0) col = pickRamp(ramp, Math.min(1, t + 0.25), x, y);
       }
-      // Damp blotches
-      const blot = hash(x >> 2, y >> 2, seed + 3);
-      if (blot > 0.78) col = ditherMix(col, damp, 0.7, x, y);
-      // Root hair
-      if (hash(x, y, seed + 20) > 0.965) {
-        col = hexRgb(PAL.olive);
+
+      // Vertical root threads (few, deliberate)
+      const rootX = 11 + (cy % 4) * 13;
+      if (x === rootX || x === rootX + 1) {
+        if ((y + cx) % 5 !== 0) col = root;
       }
+      // Diagonal crack
+      if ((x + y * 2) % 37 === 0) col = damp;
+
       setPixel(d, x, y, col[0], col[1], col[2]);
     }
   }
   return img;
 }
 
-export function makeFloorTexture(seed = 2): ImageData {
+export function makeFloorTexture(_seed = 2): ImageData {
   const img = new ImageData(TEX_SIZE, TEX_SIZE);
   const d = img.data;
-  const a = hexRgb(PAL.clay0);
-  const b = hexRgb(PAL.clay1);
-  const c = hexRgb(PAL.clay2);
+  const ramp: [number, number, number][] = [
+    hexRgb(PAL.clay0),
+    hexRgb(PAL.clay1),
+    hexRgb(PAL.clay2),
+  ];
   for (let y = 0; y < TEX_SIZE; y++) {
     for (let x = 0; x < TEX_SIZE; x++) {
-      const n = hash(x, y, seed);
-      let col = ditherMix(a, b, n, x, y);
-      if (hash(x, y, seed + 4) > 0.88) col = c;
+      const t = 0.35 + ((y >> 3) % 3) * 0.12 + ((x >> 4) & 1) * 0.08;
+      const col = pickRamp(ramp, t, x, y);
       setPixel(d, x, y, col[0] >> 1, col[1] >> 1, col[2] >> 1);
     }
   }

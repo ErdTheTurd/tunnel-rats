@@ -1,10 +1,6 @@
-// Node unit tests for pure sim + save (no DOM).
-import { createRequire } from 'node:module';
+// Node unit tests for pure sim + save + font (no DOM).
 import { pathToFileURL } from 'node:url';
 
-const require = createRequire(import.meta.url);
-
-// Minimal localStorage polyfill for save tests.
 const mem = new Map();
 globalThis.localStorage = {
   getItem: (k) => (mem.has(k) ? mem.get(k) : null),
@@ -20,13 +16,7 @@ const saveMod = await import(pathToFileURL('/tmp/tunnel-rats-test/game/save.mjs'
 const simMod = await import(pathToFileURL('/tmp/tunnel-rats-test/game/sim.mjs').href);
 const fontMod = await import(pathToFileURL('/tmp/tunnel-rats-test/render/font.mjs').href);
 
-const {
-  loadSave,
-  saveSave,
-  normalizeSave,
-  recordRunResult,
-  SAVE_KEY_PROBE,
-} = {
+const { loadSave, saveSave, normalizeSave, recordRunResult } = {
   loadSave: saveMod.loadSave,
   saveSave: saveMod.saveSave,
   normalizeSave: saveMod.normalizeSave,
@@ -34,15 +24,10 @@ const {
 };
 
 const { createSim, startMission, stepSim, drainEvents, castRay } = simMod;
-const { SAVE_KEY, SAVE_BACKUP_KEY } = await import(
-  pathToFileURL('/tmp/tunnel-rats-test/save.mjs').href
-).then(async () => {
-  // Re-import constants via save bundle side — read keys from constants by probing writes.
-  return { SAVE_KEY: 'tunnel_rats_save_v1', SAVE_BACKUP_KEY: 'tunnel_rats_save_v1_bak' };
-});
-
-void SAVE_KEY_PROBE;
-void require;
+const { SAVE_KEY, SAVE_BACKUP_KEY } = {
+  SAVE_KEY: 'tunnel_rats_save_v1',
+  SAVE_BACKUP_KEY: 'tunnel_rats_save_v1_bak',
+};
 
 let pass = 0;
 let fail = 0;
@@ -146,18 +131,16 @@ const lightBefore = sim.player.flashlightOn;
 stepSim(sim, emptyInput({ flashlightPressed: true }));
 check('flashlight toggles', sim.player.flashlightOn !== lightBefore, sim.player.flashlightOn);
 
-// Trap notice path: teleport near armed trap with light + facing
 const trap = sim.map.traps[0];
 check('map has tripwire', !!trap && trap.armed, trap);
 if (trap) {
   sim.player.x = trap.x;
   sim.player.y = trap.y + 1.0;
-  sim.player.angle = -Math.PI / 2; // look north toward trap
+  sim.player.angle = -Math.PI / 2;
   sim.player.flashlightOn = true;
   stepSim(sim, emptyInput());
   check('tripwire can be noticed', trap.noticed === true, trap);
 
-  // Disarm
   stepSim(sim, emptyInput({ interactPressed: true }));
   check('tripwire disarmed with E', trap.armed === false && sim.trapsDisarmed === 1, {
     armed: trap.armed,
@@ -165,7 +148,6 @@ if (trap) {
   });
 }
 
-// Listen cue
 const fresh = createSim(true);
 startMission(fresh);
 const lp = fresh.map.listenPoints[0];
@@ -178,10 +160,8 @@ if (lp) {
   check('listen cue fires once', lp.fired && ev.some((e) => e.type === 'listen_cue'), ev.map((e) => e.type));
 }
 
-// Exit
 const esc = createSim(true);
 startMission(esc);
-// Find exit cell
 let ex = 1;
 let ey = 1;
 for (let y = 0; y < esc.map.height; y++) {
@@ -200,20 +180,35 @@ check('standing on exit escapes', esc.mode === 'escaped' && esc.escaped, esc.mod
 const hit = castRay(esc, esc.player.angle, 8);
 check('castRay returns finite dist', Number.isFinite(hit.dist) && hit.dist > 0, hit);
 
-// Branch exists: more than one open direction from junction-ish area
 const branchSim = createSim(true);
 startMission(branchSim);
 let floorCount = 0;
 for (const c of branchSim.map.cells) if (c !== 'wall') floorCount++;
 check('map has branching floor space', floorCount > 40, floorCount);
 
-// --- font glyphs ---
-const { glyphOf } = fontMod;
+// --- font glyphs (4-wide) ---
+const { glyphOf, glyphAscii } = fontMod;
 const n = glyphOf('N');
 const m = glyphOf('M');
+const w = glyphOf('W');
+const x = glyphOf('X');
 check('N glyph exists', Array.isArray(n) && n.length === 5, n);
+check(
+  'N is 5-wide stems+thin diagonal',
+  JSON.stringify(n) === JSON.stringify([0b10001, 0b11001, 0b10101, 0b10011, 0b10001]),
+  n,
+);
 check('N differs from M', JSON.stringify(n) !== JSON.stringify(m), { n, m });
-check('N has diagonal pattern', n[1] === 0b110 && n[2] === 0b101 && n[3] === 0b011 && n[0] === 0b101 && n[4] === 0b101, n);
+check('N differs from X', JSON.stringify(n) !== JSON.stringify(x), { n, x });
+check('W differs from M', JSON.stringify(w) !== JSON.stringify(m), { w, m });
+check('W differs from H', JSON.stringify(w) !== JSON.stringify(glyphOf('H')), w);
+check('M W X N all distinct', new Set([m, w, x, n].map((g) => JSON.stringify(g))).size === 4, {
+  M: glyphAscii('M'),
+  W: glyphAscii('W'),
+  X: glyphAscii('X'),
+  N: glyphAscii('N'),
+});
+
 const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
 const seen = new Map();
 let dup = null;
@@ -226,7 +221,11 @@ for (const ch of alphabet) {
   seen.set(key, ch);
 }
 check('all letters+digits have unique glyphs', dup === null, dup);
-check('W differs from M', JSON.stringify(glyphOf('W')) !== JSON.stringify(m), glyphOf('W'));
+
+console.log('\nN glyph:\n' + glyphAscii('N'));
+console.log('M glyph:\n' + glyphAscii('M'));
+console.log('W glyph:\n' + glyphAscii('W'));
+console.log('X glyph:\n' + glyphAscii('X'));
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

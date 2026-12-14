@@ -88,22 +88,22 @@ export class Renderer {
       g.fillStyle = shade(PAL.clay1, 0.4 + t * 0.45);
       if ((y & 1) === 0) g.fillRect(0, y, VIEW_W, 1);
     }
-    // Olive scrub at top of bank
+    // Olive scrub behind the mouth (kept below the control strip)
     g.fillStyle = PAL.oliveDark;
     for (let x = 0; x < VIEW_W; x += 3) {
-      if ((x * 7) % 5 !== 0) g.fillRect(x, 96 + ((x * 3) % 5), 2, 3);
+      if ((x * 7) % 5 !== 0) g.fillRect(x, 128 + ((x * 3) % 5), 2, 3);
     }
 
-    // Irregular dirt mound + dug shaft (pixel rim, not a flat rectangle)
+    // Irregular dirt mound + dug shaft — bottom half only so hints never overlap
     const cx = 160;
-    const mouthTop = 118;
+    const mouthTop = 136;
     // Mound body
-    for (let y = 110; y < VIEW_H; y++) {
+    for (let y = 132; y < VIEW_H; y++) {
       for (let x = 70; x < 250; x++) {
         const dx = (x - cx) / 78;
-        const dy = (y - 130) / 55;
+        const dy = (y - 152) / 46;
         const mound = dx * dx + dy * dy;
-        if (mound < 1.0 && y > 108) {
+        if (mound < 1.0 && y > 130) {
           const edge = mound > 0.82;
           const n = ((x * 13) ^ (y * 7)) & 3;
           if (edge) g.fillStyle = n ? PAL.clay3 : PAL.oliveDark;
@@ -153,11 +153,10 @@ export class Renderer {
     }
 
     const title = 'TUNNEL RATS';
-    const tw = textWidth(title, 3);
-    drawText(g, title, ((VIEW_W - tw) / 2) | 0, 22, PAL.lantern, 3);
-    drawText(g, 'A CRAWL BENEATH THE JUNGLE', ((VIEW_W - textWidth('A CRAWL BENEATH THE JUNGLE', 1)) / 2) | 0, 46, PAL.textDim, 1);
-
-    drawText(g, 'SLOW. TENSE. LISTEN.', ((VIEW_W - textWidth('SLOW. TENSE. LISTEN.', 1)) / 2) | 0, 62, PAL.amberDim, 1);
+    const tw = textWidth(title, 2);
+    drawText(g, title, ((VIEW_W - tw) / 2) | 0, 14, PAL.lantern, 2);
+    drawText(g, 'A CRAWL BENEATH THE JUNGLE', ((VIEW_W - textWidth('A CRAWL BENEATH THE JUNGLE', 1)) / 2) | 0, 40, PAL.textDim, 1);
+    drawText(g, 'SLOW. TENSE. LISTEN.', ((VIEW_W - textWidth('SLOW. TENSE. LISTEN.', 1)) / 2) | 0, 52, PAL.amberDim, 1);
 
     const pulse = state.reducedMotion ? 1 : 0.65 + Math.sin(now * 0.003) * 0.35;
     g.globalAlpha = pulse;
@@ -165,15 +164,16 @@ export class Renderer {
       g,
       'CLICK OR PRESS ENTER',
       ((VIEW_W - textWidth('CLICK OR PRESS ENTER', 1)) / 2) | 0,
-      88,
+      68,
       PAL.text,
       1,
     );
     g.globalAlpha = 1;
 
-    drawText(g, 'WASD MOVE   MOUSE LOOK   F LIGHT   E CLIP', 28, 178, PAL.textDim, 1);
-    drawText(g, 'R FIRE   M MUTE   ENTER START', 52, 188, PAL.textDim, 1);
-    drawText(g, 'V0.1 FIRST PLAYABLE', 8, 8, PAL.olive, 1);
+    // Control hints: clear band well above the mound (mouth starts ~y136)
+    drawText(g, 'WASD MOVE  MOUSE LOOK  F LIGHT  E CLIP', ((VIEW_W - textWidth('WASD MOVE  MOUSE LOOK  F LIGHT  E CLIP', 1)) / 2) | 0, 86, PAL.textDim, 1);
+    drawText(g, 'R FIRE  M MUTE  ENTER START', ((VIEW_W - textWidth('R FIRE  M MUTE  ENTER START', 1)) / 2) | 0, 98, PAL.textDim, 1);
+    drawText(g, 'V0.1 FIRST PLAYABLE', 8, 4, PAL.olive, 1);
   }
 
   private drawWorld(state: SimState, now: number): void {
