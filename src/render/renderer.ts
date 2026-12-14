@@ -1,9 +1,9 @@
-import { EYE_HEIGHT, FOV } from '../game/constants';
+import { FOV } from '../game/constants';
 import { ceilAt, floorAt } from '../game/map';
-import { castRay, interactHint, type RayHit } from '../game/sim';
+import { castRay, type RayHit, WIRE_KINDS } from '../game/sim';
 import type { Enemy, SimState, Trap, TunnelMap } from '../game/types';
 import { EYE_COLOR, enemyBitmap } from './enemies';
-import { drawText, drawTextCentered, GLYPH_H, textWidth, wrapText } from './font';
+import { drawText, drawTextCentered, GLYPH_H, textWidth } from './font';
 import { PAL } from './palette';
 import { drawTitleScene } from './title';
 import {
@@ -18,6 +18,7 @@ import {
   MEDKIT,
   ROOTS,
 } from './sprites';
+import { TRAP_ART } from './trapSprites';
 import { makeTextureSet, TEX_W, type TextureSet } from './textures';
 
 export interface RenderUi {
@@ -62,6 +63,8 @@ interface Billboard {
   bm: Bitmap;
   wWorld: number;
   hang: boolean;
+  /** World units: lowers a hanging sprite, or raises a floor sprite. */
+  dz?: number;
   enemy?: Enemy;
 }
 
@@ -84,6 +87,7 @@ export class Renderer {
   private move = 0;
   private scratch = new Uint8ClampedArray(4);
   private punjiAt = new WeakMap<TunnelMap, Map<number, number>>();
+  private nowMs = 0;
   private lastNow = 0;
 
   constructor(canvas: HTMLCanvasElement) {
@@ -156,7 +160,8 @@ export class Renderer {
     if (this.punjiAt.has(map)) return;
     const m = new Map<number, number>();
     map.traps.forEach((t, i) => {
-      if (t.kind === 'punji') m.set(Math.floor(t.y) * map.width + Math.floor(t.x), i);
+      if (t.kind === 'punji' || t.kind === 'collapse') m.set(Math.floor(t.y) * map.width + Math.floor(t.x), i);
+      if (t.kind === 'flood') for (const c of t.region ?? []) m.set(c.y * map.width + c.x, i);
     });
     this.punjiAt.set(map, m);
   }
@@ -189,6 +194,50 @@ export class Renderer {
     // the hole: black, with the faint pale rungs of a ladder
     const rung = Math.abs(((v + 0.37) * 10) % 1 - 0.5) < 0.1 && au < 0.2;
     return rung ? this.pix(70, 48, 28, 0.5) : this.pix(8, 5, 4, 1);
+  }
+
+  private floorTrapPixel(trap: Trap, wx: number, wy: number) {
+    if (trap.kind === 'punji') return this.punjiPixel(trap, wx, wy);
+    if (trap.kind === 'collapse') return this.collapsePixel(trap, wx, wy);
+    if (trap.kind === 'flood') return this.floodPixel(trap, wx, wy);
+    return null;
+  }
+
+  /** Planks laid over a pit and skinned with dust: seams show only if you look. */
+  private collapsePixel(trap: Trap, wx: number, wy: number) {
+    const u = wx - trap.x;
+    const v = wy - trap.y;
+    if (Math.abs(u) > 0.47 || Math.abs(v) > 0.47) return null;
+    const iu = Math.floor((u + 0.47) * 76);
+    const iv = Math.floor((v + 0.47) * 76);
+    if (trap.triggered) {
+      const splinter = (iu * 5 + iv * 3) % 13 < 2 && Math.abs(u) > 0.3;
+      return splinter ? this.pix(120, 86, 48) : this.pix(6, 4, 3, 1);
+    }
+    if (!trap.armed) return null;
+    const seam = iv % 19 === 0;
+    const crack = trap.noticed && ((iu * 7 + iv) % 41 < 1 || (iu + iv * 3) % 53 < 1);
+    const dust = (iu * 11 + iv * 17) % 9 < 3;
+    if (seam) return trap.noticed ? this.pix(36, 22, 12, 0.9) : dust ? this.pix(120, 82, 48, 0.9) : this.pix(84, 56, 34, 0.9);
+    if (crack) return this.pix(30, 18, 10, 0.9);
+    if (!trap.noticed) return dust ? this.pix(124, 86, 50, 0.85) : null;
+    return dust ? this.pix(126, 94, 56, 0.9) : this.pix(96, 64, 36, 0.9);
+  }
+
+  /** A freshly dug patch that is slightly too neat. When it goes it is black water. */
+  private floodPixel(trap: Trap, wx: number, wy: number) {
+    const iu = Math.floor((wx - Math.floor(wx)) * 76);
+    const iv = Math.floor((wy - Math.floor(wy)) * 76);
+    if (trap.triggered) {
+      const ripple = Math.sin(iu * 0.21 + iv * 0.33 + this.nowMs * 0.004) + Math.sin(iu * 0.09 - iv * 0.17 + this.nowMs * 0.0027);
+      if (ripple > 1.55) return this.pix(150, 184, 190, 1.1);
+      return ripple > 0.4 ? this.pix(34, 52, 60, 0.9) : this.pix(16, 26, 32, 0.9);
+    }
+    if (!trap.armed) return null;
+    const spade = (iu + iv * 2) % 13 === 0;
+    if (spade) return this.pix(62, 38, 22, 0.9);
+    if (trap.noticed && (iu * 3 + iv * 7) % 29 < 2) return this.pix(60, 78, 82, 0.8);
+    return (iu * 5 + iv) % 11 < 4 ? this.pix(110, 74, 44, 0.85) : null;
   }
 
   private punjiPixel(trap: Trap, wx: number, wy: number) {
@@ -271,6 +320,7 @@ export class Renderer {
     const tex = this.tex;
     const lightOn = player.flashlightOn;
     const reduced = state.reducedMotion;
+    this.nowMs = now;
 
     this.ensureTrapIndex(map);
     const tanHalf = Math.tan(FOV / 2);
@@ -286,7 +336,7 @@ export class Renderer {
     const shakeY = shk > 0 ? Math.sin(now * 0.09 + 1.3) * shk * 6 : 0;
     const shakeX = shk > 0 ? (Math.sin(now * 0.07) + Math.sin(now * 0.113)) * 0.5 * shk * 0.03 : 0;
     const mid = Math.round(h / 2 + bobY + shakeY + player.pitch * focal);
-    const eyeZ = player.z + EYE_HEIGHT;
+    const eyeZ = player.z + player.eye + player.jumpH;
     const viewAngle = player.angle + swayA + shakeX;
 
     const px0 = player.x;
@@ -472,7 +522,7 @@ export class Renderer {
             const ti2 = this.punjiAt.get(map)?.get(dgi);
             if (ti2 !== undefined) {
               const trap = map.traps[ti2]!;
-              const pc = this.punjiPixel(trap, wx, wy);
+              const pc = this.floorTrapPixel(trap, wx, wy);
               if (pc) {
                 c = pc.data;
                 tix = pc.i;
@@ -508,7 +558,7 @@ export class Renderer {
 
     // --- tripwires (anchored to stakes at both wall ends) ---
     for (const trap of map.traps) {
-      if (!trap.armed) continue;
+      if (!trap.armed || !WIRE_KINDS.includes(trap.kind)) continue;
       for (let col = 0; col < w; col++) {
         const dx = this.colDx[col]!;
         const dy = this.colDy[col]!;
@@ -584,6 +634,7 @@ export class Renderer {
       const bm = enemyBitmap(e.variant, view, stepN, attack, dead, flip);
       boards.push({ x: e.x, y: e.y, bm, wWorld: dead ? 0.7 : 0.4, hang: false, enemy: e });
     }
+    this.trapBoards(state, boards);
     const list = boards
       .map((p) => {
         const ddx = p.x - px0;
@@ -600,9 +651,9 @@ export class Renderer {
       const sx = w / 2 + sp.lat * sc;
       let yTop: number;
       if (sp.p.hang) {
-        yTop = mid - (ceilAt(map, sp.p.x, sp.p.y) - eyeZ) * sc;
+        yTop = mid - (ceilAt(map, sp.p.x, sp.p.y) - eyeZ - (sp.p.dz ?? 0)) * sc;
       } else {
-        yTop = mid + (eyeZ - floorAt(map, sp.p.x, sp.p.y)) * sc - screenH;
+        yTop = mid + (eyeZ - floorAt(map, sp.p.x, sp.p.y) - (sp.p.dz ?? 0)) * sc - screenH;
       }
       const x0 = Math.floor(sx - screenW / 2);
       const x1 = Math.ceil(sx + screenW / 2);
@@ -641,6 +692,58 @@ export class Renderer {
     this.drawBlastFx(state, now);
   }
 
+  /** Billboards for every trap that has a physical device. */
+  private trapBoards(state: SimState, boards: Billboard[]): void {
+    const { map } = state;
+    for (const t of map.traps) {
+      const ax = t.axis === 'x' ? [1, 0] : [0, 1];
+      const at = (o: number) => ({ x: t.x + ax[0]! * o, y: t.y + ax[1]! * o });
+      const fired = t.triggered ? t.firedT ?? 0 : -1;
+      const floorH = floorAt(map, t.x, t.y);
+      const room = ceilAt(map, t.x, t.y) - floorH;
+      switch (t.kind) {
+        case 'viper':
+          if (t.armed || (fired >= 0 && fired < 0.8)) boards.push({ ...at(0), bm: TRAP_ART.viper, wWorld: 0.13, hang: true, dz: fired >= 0 ? -0.1 : 0 });
+          break;
+        case 'hornets':
+          boards.push({ ...at(0), bm: TRAP_ART.hornets, wWorld: 0.3, hang: false });
+          break;
+        case 'nail':
+          if (t.armed) boards.push({ ...at(0), bm: TRAP_ART.nail, wWorld: 0.13, hang: false });
+          break;
+        case 'mace': {
+          if (!t.armed && !(fired >= 0 && fired < 3)) break;
+          const off = fired < 0 ? 0.36 : 0.36 * Math.cos((Math.PI * fired) / 0.45) * Math.exp(-fired / 1.4);
+          boards.push({ ...at(off), bm: TRAP_ART.mace, wWorld: 0.26, hang: true });
+          break;
+        }
+        case 'whip':
+          if (t.armed) boards.push({ ...at(-0.38), bm: TRAP_ART.whipArched, wWorld: 0.5, hang: false });
+          else if (fired >= 0) boards.push({ ...at(fired < 0.6 ? 0 : -0.38), bm: TRAP_ART.whipSprung, wWorld: 0.5, hang: false, dz: fired < 0.6 ? 0.2 : 0.02 });
+          break;
+        case 'arrow':
+          if (t.armed || fired >= 0) boards.push({ ...at(0.38), bm: t.armed ? TRAP_ART.arrowLoaded : TRAP_ART.arrowSpent, wWorld: 0.3, hang: false });
+          break;
+        case 'deadfall': {
+          const h = 0.55 * (18 / 34);
+          if (t.armed) boards.push({ ...at(0), bm: TRAP_ART.deadfall, wWorld: 0.55, hang: true });
+          else if (fired >= 0) {
+            const k = Math.min(1, fired / 0.65);
+            const lying = fired >= 0.65;
+            boards.push({ ...at(0), bm: TRAP_ART.deadfall, wWorld: 0.55, hang: !lying, dz: lying ? 0 : Math.max(0, room - h) * k * k });
+          }
+          break;
+        }
+        case 'canwire':
+        case 'grenade':
+          if (t.armed) boards.push({ ...at(-0.4), bm: TRAP_ART.can, wWorld: 0.1, hang: false });
+          break;
+        default:
+          break;
+      }
+    }
+  }
+
   /** Flash, drifting dust and the level-change fade. Reduced motion keeps a soft, non-strobing wash. */
   private drawBlastFx(state: SimState, now: number): void {
     const g = this.bctx;
@@ -667,6 +770,29 @@ export class Renderer {
       }
       g.fillStyle = `rgba(110,76,48,${(life * life * 0.32).toFixed(2)})`;
       g.fillRect(0, 0, w, h);
+    }
+    const pl = state.player;
+    if (pl.poisonT > 0) {
+      g.fillStyle = `rgba(40,90,30,${(0.12 + 0.08 * Math.sin(now * 0.004)).toFixed(2)})`;
+      g.fillRect(0, 0, w, h);
+    }
+    if (pl.floodT > 0 && state.map.traps.some((t) => t.kind === 'flood' && t.triggered && t.region?.some((c) => c.x === Math.floor(pl.x) && c.y === Math.floor(pl.y)))) {
+      g.fillStyle = 'rgba(20,50,64,0.38)';
+      g.fillRect(0, Math.floor(h * 0.62), w, h);
+      g.fillStyle = 'rgba(120,160,170,0.35)';
+      for (let x = 0; x < w; x += 9) g.fillRect(x + ((Math.floor(now / 90) + x) % 5), Math.floor(h * 0.62) + ((x * 7) % 3), 5, 1);
+    }
+    if (pl.swarmT > 0) {
+      const t = reduced ? 0 : now * 0.001;
+      for (let i = 0; i < 26; i++) {
+        const sx = Math.floor(w / 2 + Math.sin(t * (3 + (i % 5)) + i * 2.1) * w * 0.4);
+        const sy = Math.floor(h / 2 + Math.cos(t * (2.4 + (i % 4)) + i * 1.3) * h * 0.38);
+        g.fillStyle = '#e0b040';
+        g.fillRect(sx, sy, 2, 1);
+        g.fillStyle = '#1a1410';
+        g.fillRect(sx + 2, sy, 1, 1);
+        g.fillRect(sx, sy - 1, 1, 1);
+      }
     }
     if (state.fade > 0.01) {
       g.fillStyle = `rgba(8,5,4,${Math.min(1, state.fade).toFixed(2)})`;
@@ -811,36 +937,29 @@ export class Renderer {
       drawText(g, 'BAR', w - bw + 2, ui.muted ? 44 : 26, PAL.amber, 1, sh);
     }
 
-    const hint = interactHint(state);
-    if (hint) {
-      const label = `${ui.touch ? 'USE' : 'E'}  ${hint}`;
-      const hw = textWidth(label, 1) + 12;
-      this.panel(g, Math.floor((w - hw) / 2), h - 38, hw, 15);
-      drawTextCentered(g, label, w / 2, h - 34, PAL.lantern, 1, sh);
+    const stanceName = ['CRAWL', 'CROUCH', 'STAND'][player.stance]!;
+    const sw = textWidth(stanceName, 1) + 38;
+    this.panel(g, 4, 42, sw, 15);
+    for (let i = 0; i < 3; i++) {
+      g.fillStyle = i <= player.stance ? PAL.amber : PAL.lat1;
+      g.fillRect(9 + i * 4, 52 - i * 2 - 1, 3, 2 + i * 2 + 1);
     }
-
-    // Message strip under the status plate
-    if (state.message && state.messageT > 0) {
-      const maxChars = Math.max(16, Math.floor((w - 24) / 6));
-      const lines = wrapText(state.message, maxChars);
-      const lw = Math.max(...lines.map((l) => textWidth(l, 1)));
-      const bh = lines.length * 10 + 6;
-      const bx = Math.floor((w - lw) / 2) - 5;
-      const by = 44;
-      this.panel(g, bx, by, lw + 10, bh);
-      let y = by + 4;
-      for (const line of lines) {
-        drawTextCentered(g, line, w / 2, y, PAL.text, 1, sh);
-        y += 10;
-      }
-    }
+    drawText(g, stanceName, 26, 46, PAL.text, 1, sh);
+    const status: string[] = [];
+    if (player.poisonT > 0) status.push('POISONED');
+    if (player.swarmT > 0) status.push('STUNG');
+    if (player.slowT > 0 && player.swarmT <= 0) status.push('HOBBLED');
+    if (player.jumpH > 0.02) status.push('AIRBORNE');
+    status.forEach((label, i) => {
+      const lw = textWidth(label, 1) + 12;
+      this.panel(g, 4, 60 + i * 18, lw, 15);
+      drawText(g, label, 10, 64 + i * 18, label === 'AIRBORNE' ? PAL.textDim : '#d86a4a', 1, sh);
+    });
 
     // Mouse hint
     if (!ui.touch && state.mode === 'playing') {
       if (!ui.locked && !ui.hover) {
         drawTextCentered(g, 'CLICK TO LOOK', w / 2, h - 12, PAL.amber, 1, sh);
-      } else if (ui.locked && state.time < 8) {
-        drawTextCentered(g, 'ESC RELEASES MOUSE', w / 2, h - 12, PAL.textDim, 1, sh);
       }
     }
   }

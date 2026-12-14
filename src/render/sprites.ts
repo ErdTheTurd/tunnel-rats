@@ -32,6 +32,15 @@ const KEY: Record<string, RGB> = {
   f: hexRgb(PAL.root1),
   g: hexRgb(PAL.root2),
   w: hexRgb(PAL.wire),
+  p: hexRgb('#2b3a1c'),
+  P: hexRgb('#5c7a2e'),
+  q: hexRgb('#b79a52'),
+  Q: hexRgb('#6c5a2a'),
+  y: hexRgb('#d8a850'),
+  u: hexRgb('#d9cfa8'),
+  z: hexRgb('#8a2a1c'),
+  j: hexRgb('#8f8a70'),
+  i: hexRgb('#2a2620'),
 };
 
 export function bitmapFromRows(rows: string[]): Bitmap {
