@@ -75,7 +75,39 @@ export class Sfx {
           this.trapClick();
           break;
         case 'trap_trigger':
-          this.trapTrigger();
+          break;
+        case 'blast':
+          this.blast(e.kind);
+          break;
+        case 'ring':
+          this.ring();
+          break;
+        case 'door_creak':
+          this.creak(e.kind);
+          break;
+        case 'door_locked':
+          this.knock();
+          break;
+        case 'pickup':
+          this.tone(520, 0.08, 'triangle', 0.05, 700);
+          break;
+        case 'level_change':
+          this.noise(0.5, 0.06, 500);
+          this.tone(60, 0.5, 'sine', 0.06, 40);
+          break;
+        case 'melee_hit':
+          this.noise(0.1, 0.16, 700);
+          this.tone(110, 0.14, 'square', 0.08, 50);
+          break;
+        case 'enemy_sound':
+          this.enemyTell(e.kind, e.pan, e.vol);
+          break;
+        case 'enemy_hit':
+          this.noise(0.12, 0.1, 900, e.pan);
+          break;
+        case 'enemy_die':
+          this.noise(0.4, 0.1, 500, e.pan);
+          this.tone(130, 0.5, 'sawtooth', 0.06, 40, e.pan);
           break;
         case 'pistol_fire':
           this.pistol();
@@ -96,12 +128,22 @@ export class Sfx {
     }
   }
 
+  private out(pan?: number): AudioNode {
+    if (!this.ctx || !this.master) throw new Error('audio not ready');
+    if (pan === undefined) return this.master;
+    const p = this.ctx.createStereoPanner();
+    p.pan.value = Math.max(-1, Math.min(1, pan));
+    p.connect(this.master);
+    return p;
+  }
+
   private tone(
     freq: number,
     dur: number,
     type: OscillatorType,
     gain = 0.15,
     freqEnd?: number,
+    pan?: number,
   ): void {
     if (!this.ctx || !this.master) return;
     const t0 = this.ctx.currentTime;
@@ -115,12 +157,12 @@ export class Sfx {
     g.gain.setValueAtTime(gain, t0);
     g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
     osc.connect(g);
-    g.connect(this.master);
+    g.connect(this.out(pan));
     osc.start(t0);
     osc.stop(t0 + dur + 0.02);
   }
 
-  private noise(dur: number, gain = 0.1, lowpass = 800): void {
+  private noise(dur: number, gain = 0.1, lowpass = 800, pan?: number): void {
     if (!this.ctx || !this.master) return;
     const t0 = this.ctx.currentTime;
     const n = Math.floor(this.ctx.sampleRate * dur);
@@ -137,7 +179,7 @@ export class Sfx {
     g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
     src.connect(filter);
     filter.connect(g);
-    g.connect(this.master);
+    g.connect(this.out(pan));
     src.start(t0);
   }
 
@@ -162,9 +204,65 @@ export class Sfx {
     this.noise(0.04, 0.05, 2000);
   }
 
-  trapTrigger(): void {
-    this.noise(0.2, 0.18, 900);
-    this.tone(90, 0.25, 'sawtooth', 0.12, 40);
+  blast(kind: string): void {
+    this.noise(0.5, kind === 'punji' ? 0.12 : 0.45, kind === 'punji' ? 700 : 1400);
+    this.tone(70, 0.7, 'sawtooth', kind === 'punji' ? 0.05 : 0.2, 28);
+    this.noise(1.2, 0.12, 260);
+  }
+
+  /** Muffled ringing: two detuned sines behind a slow fade, as if heard through packed clay. */
+  ring(): void {
+    if (!this.ctx || !this.master) return;
+    const t0 = this.ctx.currentTime;
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(2600, t0);
+    lp.frequency.exponentialRampToValueAtTime(700, t0 + 3.2);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(0.09, t0 + 0.06);
+    g.gain.exponentialRampToValueAtTime(0.0005, t0 + 3.4);
+    for (const f of [3150, 3190, 6280]) {
+      const o = this.ctx.createOscillator();
+      o.type = 'sine';
+      o.frequency.value = f;
+      const og = this.ctx.createGain();
+      og.gain.value = f > 6000 ? 0.25 : 1;
+      o.connect(og);
+      og.connect(lp);
+      o.start(t0);
+      o.stop(t0 + 3.5);
+    }
+    lp.connect(g);
+    g.connect(this.master);
+  }
+
+  creak(kind: string): void {
+    const base = kind === 'hatch' ? 150 : 95;
+    this.noise(0.5, 0.06, 600);
+    this.tone(base, 0.45, 'sawtooth', 0.045, base * 1.7);
+    this.tone(base * 1.5, 0.3, 'square', 0.02, base * 0.9);
+  }
+
+  knock(): void {
+    this.tone(120, 0.06, 'square', 0.08, 70);
+    this.noise(0.05, 0.08, 500);
+  }
+
+  enemyTell(kind: string, pan: number, vol: number): void {
+    const v = Math.max(0, Math.min(1, vol));
+    if (kind === 'step') {
+      this.noise(0.09, 0.12 * v, 420, pan);
+      this.tone(62, 0.08, 'triangle', 0.08 * v, 38, pan);
+    } else if (kind === 'scrape') {
+      this.noise(0.6, 0.1 * v, 520, pan);
+      this.tone(180, 0.5, 'sawtooth', 0.025 * v, 90, pan);
+    } else {
+      // A whisper: breathy band-limited noise with a few syllable-like swells.
+      for (let i = 0; i < 3; i++) {
+        setTimeout(() => this.noise(0.14, 0.09 * v, 2600 + i * 400, pan), i * 190);
+      }
+    }
   }
 
   pistol(): void {

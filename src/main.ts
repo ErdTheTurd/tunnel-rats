@@ -8,7 +8,7 @@ import {
 } from './game/save';
 import { floorAt } from './game/map';
 import { createSim, drainEvents, startMission, stepSim } from './game/sim';
-import type { InputFrame, SaveData } from './game/types';
+import type { InputFrame, SaveData, SimState } from './game/types';
 import { InputManager } from './input/inputManager';
 import { textToDataUrl } from './render/font';
 import { Renderer } from './render/renderer';
@@ -99,7 +99,7 @@ function frame(now: number): void {
 
 for (const [id, label] of [
   ['btn-light', 'LIGHT'],
-  ['btn-clip', 'CLIP'],
+  ['btn-clip', 'USE'],
   ['btn-fire', 'FIRE'],
 ] as const) {
   const el = document.getElementById(id);
@@ -120,12 +120,15 @@ declare global {
       pose: (x: number, y: number, angle: number) => void;
       /** Test/preview helper: place near tripwire looking at it. */
       poseNearTrap: () => void;
+      /** Test helper: the live sim, for browser verification. */
+      sim: () => SimState;
     };
   }
 }
 
 window.__tunnelRats = {
   getMode: () => sim.mode,
+  sim: () => sim,
   start: () => startMission(sim),
   getPlayer: () => ({
     x: sim.player.x,

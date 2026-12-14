@@ -253,6 +253,168 @@ function timber(t: Tex): void {
   }
 }
 
+/** Wood or bamboo hatch set in a rough timber frame; `locked` adds an iron hasp, bar and padlock. */
+function hatch(t: Tex, kind: 'wood' | 'bamboo', locked: boolean): void {
+  const f0 = hexRgb(PAL.wood0);
+  const f1 = hexRgb(PAL.wood1);
+  const f2 = hexRgb(PAL.wood2);
+  const f3 = hexRgb(PAL.wood3);
+  const lat1 = hexRgb(PAL.lat1);
+  const lat2 = hexRgb(PAL.lat2);
+  const r = rng(kind === 'wood' ? 91 : 93);
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const inner = x >= 6 && x < N - 6 && y >= 5 && y < N - 4;
+      if (!inner) {
+        // frame: squared timber with an inside bevel
+        const edge = x < 2 || y < 2 || x >= N - 2 || y >= N - 2;
+        const bevel = x === 5 || x === N - 6 || y === 4 || y === N - 5;
+        t.set(x, y, edge ? f0 : bevel ? f0 : (x + y * 3) % 9 === 0 ? f2 : f1);
+        continue;
+      }
+      if (kind === 'wood') {
+        const plank = Math.floor((x - 6) / 10.4);
+        const lx = (x - 6) % 10;
+        let c = f1;
+        if (lx === 0 || lx === 9) c = f0;
+        else if (lx === 1) c = f3;
+        else if ((x * 2 + y + plank * 11) % 13 === 0) c = f2;
+        else if ((y + plank * 17) % 23 < 2) c = f2;
+        t.set(x, y, c);
+      } else {
+        // bamboo: horizontal poles, a node ring every pole, pale lit top lip
+        const pole = Math.floor((y - 5) / 8);
+        const ly = (y - 5) % 8;
+        const node = (x + pole * 19) % 29 < 2;
+        const b0 = hexRgb('#3a3a1c');
+        const b1 = hexRgb('#6b6a32');
+        const b2 = hexRgb('#9a9a52');
+        const b3 = hexRgb('#c2bd7a');
+        let c = ly === 0 ? b0 : ly === 1 ? b3 : ly < 5 ? b2 : ly < 7 ? b1 : b0;
+        if (node) c = b0;
+        t.set(x, y, c);
+      }
+    }
+  }
+  if (kind === 'wood') {
+    // two cross battens with nail heads
+    for (const by of [16, 44]) {
+      for (let x = 6; x < N - 6; x++) {
+        t.set(x, by, f0);
+        t.set(x, by + 1, f3);
+        t.set(x, by + 2, f2);
+        t.set(x, by + 3, f2);
+        t.set(x, by + 4, f0);
+      }
+      for (const nx of [10, 20, 31, 42, 52]) {
+        t.set(nx, by + 2, hexRgb(PAL.steel0));
+        t.set(nx, by + 1, hexRgb(PAL.steel3));
+      }
+    }
+  } else {
+    // vine lashing at two columns
+    const v0 = hexRgb(PAL.root0);
+    const v1 = hexRgb(PAL.root2);
+    for (const lx of [16, 47]) {
+      for (let y = 5; y < N - 4; y++) {
+        t.set(lx, y, v0);
+        t.set(lx + 1, y, y % 4 < 2 ? v1 : hexRgb(PAL.root1));
+        t.set(lx + 2, y, v0);
+      }
+    }
+  }
+  // pull rope loop
+  const rope0 = hexRgb(PAL.root0);
+  const rope1 = hexRgb(PAL.root2);
+  for (let a = 0; a < 16; a++) {
+    const ang = (a / 16) * Math.PI * 2;
+    const x = 46 + Math.round(Math.cos(ang) * 4);
+    const y = 32 + Math.round(Math.sin(ang) * 5);
+    t.set(x, y, a % 3 === 0 ? rope1 : rope0);
+  }
+  if (locked) {
+    const s0 = hexRgb(PAL.steel0);
+    const s1 = hexRgb(PAL.steel1);
+    const s2 = hexRgb(PAL.steel2);
+    const s3 = hexRgb(PAL.steel3);
+    const rust = hexRgb(PAL.rust);
+    // cross bar resting in two brackets
+    for (let x = 4; x < N - 4; x++) {
+      t.set(x, 28, s0);
+      t.set(x, 29, s3);
+      t.set(x, 30, s2);
+      t.set(x, 31, s1);
+      t.set(x, 32, s0);
+      if (r() > 0.85) t.set(x, 30, rust);
+    }
+    for (const bx of [8, N - 12]) {
+      for (let y = 22; y < 39; y++) {
+        t.set(bx, y, s0);
+        t.set(bx + 1, y, s2);
+        t.set(bx + 2, y, s1);
+        t.set(bx + 3, y, s0);
+      }
+    }
+    // padlock
+    for (let y = 34; y < 46; y++) {
+      for (let x = 28; x < 38; x++) {
+        const edge = x === 28 || x === 37 || y === 34 || y === 45;
+        t.set(x, y, edge ? s0 : y < 38 ? s3 : x < 32 ? s2 : s1);
+      }
+    }
+    t.set(32, 40, s0);
+    t.set(32, 41, s0);
+    for (let y = 29; y < 34; y++) {
+      t.set(30, y, s2);
+      t.set(35, y, s2);
+    }
+    t.set(31, 28, s2);
+    t.set(32, 27, s3);
+    t.set(33, 27, s3);
+    t.set(34, 28, s2);
+  }
+  // clay crumbs against the frame so it reads as set into earth
+  for (let y = 4; y < N; y += 6) {
+    t.set(2, y, lat1);
+    t.set(N - 3, y + 2, lat2);
+  }
+}
+
+/** Top face of a trapdoor lid: short planks, a rope pull, packed-earth crumbs. */
+function makeLid(): Uint8ClampedArray {
+  const t = new Tex();
+  const f0 = hexRgb(PAL.wood0);
+  const f1 = hexRgb(PAL.wood1);
+  const f2 = hexRgb(PAL.wood2);
+  const f3 = hexRgb(PAL.wood3);
+  const c3 = hexRgb(PAL.lat3);
+  const c2 = hexRgb(PAL.lat2);
+  const r = rng(555);
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const plank = Math.floor(y / 11);
+      const ly = y % 11;
+      let c = f1;
+      if (ly === 0) c = f0;
+      else if (ly === 1) c = f3;
+      else if ((x * 3 + plank * 13 + ly) % 17 === 0) c = f2;
+      else if (x % 29 === 0 && ly > 3) c = f0;
+      if (x < 2 || x >= N - 2) c = f0;
+      t.set(x, y, c);
+    }
+  }
+  for (let i = 0; i < 90; i++) {
+    const x = (r() * N) | 0;
+    const y = (r() * N) | 0;
+    t.set(x, y, r() > 0.5 ? c3 : c2);
+  }
+  for (let a = 0; a < 14; a++) {
+    const ang = (a / 14) * Math.PI * 2;
+    t.set(48 + Math.round(Math.cos(ang) * 5), 32 + Math.round(Math.sin(ang) * 4), a % 3 ? hexRgb(PAL.root0) : hexRgb(PAL.root2));
+  }
+  return t.data;
+}
+
 function makeWallVariant(variant: number): Uint8ClampedArray {
   const t = new Tex();
   const seed = 1000 + variant * 37;
@@ -272,6 +434,12 @@ function makeWallVariant(variant: number): Uint8ClampedArray {
     damp(t, 48, 46, 8, 7, false);
   } else if (variant === 4) {
     timber(t);
+  } else if (variant === 5) {
+    hatch(t, 'wood', false);
+  } else if (variant === 6) {
+    hatch(t, 'bamboo', false);
+  } else if (variant === 7) {
+    hatch(t, 'bamboo', true);
   }
   return t.data;
 }
@@ -310,12 +478,14 @@ export interface TextureSet {
   walls: Uint8ClampedArray[];
   floor: Uint8ClampedArray;
   ceiling: Uint8ClampedArray;
+  lid: Uint8ClampedArray;
 }
 
 export function makeTextureSet(): TextureSet {
   return {
-    walls: [0, 1, 2, 3, 4].map(makeWallVariant),
+    walls: [0, 1, 2, 3, 4, 5, 6, 7].map(makeWallVariant),
     floor: makeFloor(),
     ceiling: makeCeiling(),
+    lid: makeLid(),
   };
 }

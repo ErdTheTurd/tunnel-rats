@@ -5,13 +5,73 @@ export type SimEvent =
   | { type: 'crawl'; intensity: number }
   | { type: 'distant_scrape' }
   | { type: 'trap_click' }
-  | { type: 'trap_trigger' }
+  | { type: 'trap_trigger'; kind: TrapKind }
+  | { type: 'blast'; kind: TrapKind }
+  | { type: 'ring' }
+  | { type: 'door_creak'; kind: DoorKind }
+  | { type: 'door_locked' }
+  | { type: 'pickup'; item: PropKind }
+  | { type: 'level_change' }
+  | { type: 'melee_hit' }
+  | { type: 'enemy_sound'; kind: EnemySound; pan: number; vol: number }
+  | { type: 'enemy_die'; pan: number; vol: number }
+  | { type: 'enemy_hit'; pan: number }
   | { type: 'pistol_fire' }
   | { type: 'hurt' }
   | { type: 'listen_cue' }
   | { type: 'escape' }
   | { type: 'die' }
   | { type: 'flashlight_toggle'; on: boolean };
+
+export type TrapKind = 'tripwire' | 'grenade' | 'punji';
+export type EnemySound = 'step' | 'scrape' | 'whisper';
+export type DoorKind = 'hatch' | 'floor' | 'ceiling';
+export type EnemyState = 'patrol' | 'investigate' | 'chase' | 'search' | 'dead';
+
+export interface Door {
+  id: number;
+  kind: DoorKind;
+  /** Cell coordinates. */
+  x: number;
+  y: number;
+  material: 'wood' | 'bamboo';
+  /** 0 closed .. 1 open. */
+  open: number;
+  wantOpen: boolean;
+  hidden: boolean;
+  revealed: boolean;
+  locked: boolean;
+  /** Trapdoors: the level and door index this one connects to. */
+  link: { level: number; door: number } | null;
+  hinted?: boolean;
+}
+
+export interface Enemy {
+  id: number;
+  variant: number;
+  x: number;
+  y: number;
+  facing: number;
+  hp: number;
+  state: EnemyState;
+  stateT: number;
+  patrol: { x: number; y: number }[];
+  patrolIdx: number;
+  target: { x: number; y: number } | null;
+  path: { x: number; y: number }[];
+  repathT: number;
+  attackCd: number;
+  windup: number;
+  stepT: number;
+  walkPhase: number;
+  voiceT: number;
+  moving: boolean;
+  seesPlayer: boolean;
+  hitFlash: number;
+  deadT: number;
+  /** 0..1 how alert the enemy is (drives the stealth read). */
+  alert: number;
+}
 
 export type CellKind = 'wall' | 'floor' | 'exit';
 
@@ -23,7 +83,8 @@ export interface Trap {
   facing: number;
   armed: boolean;
   noticed: boolean;
-  kind: 'tripwire';
+  triggered?: boolean;
+  kind: TrapKind;
   /** Axis the wire runs along. Stakes sit in the walls at both ends. */
   axis: 'x' | 'y';
   x0: number;
@@ -32,7 +93,7 @@ export interface Trap {
   y1: number;
 }
 
-export type PropKind = 'crate' | 'canteen' | 'root';
+export type PropKind = 'crate' | 'canteen' | 'root' | 'bar' | 'ammo' | 'medkit' | 'mat';
 
 export interface Prop {
   kind: PropKind;
@@ -40,6 +101,8 @@ export interface Prop {
   y: number;
   /** Collision radius; 0 = walk-through. */
   solidR: number;
+  /** Items the player can pick up by walking over them (or pressing E for the bar). */
+  pickup?: boolean;
 }
 
 export interface ListenPoint {
@@ -64,6 +127,11 @@ export interface TunnelMap {
   spawnAngle: number;
   traps: Trap[];
   listenPoints: ListenPoint[];
+  doors: Door[];
+  enemies: Enemy[];
+  /** Door index per cell, -1 when none. */
+  doorGrid: number[];
+  level: number;
 }
 
 export interface PlayerState {
@@ -81,11 +149,16 @@ export interface PlayerState {
   z: number;
   /** Advances with distance crawled; drives bob, sway and arm cycle. */
   crawlPhase: number;
+  hasBar: boolean;
+  /** Seconds since the player last made a loud move; used for stealth. */
+  stillT: number;
+  noiseT: number;
 }
 
 export interface SimState {
   mode: ScreenMode;
   map: TunnelMap;
+  levels: TunnelMap[];
   player: PlayerState;
   time: number;
   /** Accumulated events since last drain. */
@@ -97,6 +170,19 @@ export interface SimState {
   died: boolean;
   trapsDisarmed: number;
   listenHeard: number;
+  /** 0..1 white flash from a blast, decays. */
+  flash: number;
+  /** 0..1 shake amount, decays. Renderer ignores it when reducedMotion. */
+  shake: number;
+  /** Seconds since last blast; drives the dust cloud. */
+  blastT: number;
+  /** 0..1 fade used when changing levels. */
+  fade: number;
+  deadT: number;
+  deathCause: string;
+  enemiesKilled: number;
+  /** Debug/testing: recent noises (x,y,radius,age). */
+  noises: { x: number; y: number; r: number; t: number }[];
 }
 
 export interface InputFrame {

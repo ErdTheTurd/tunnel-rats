@@ -221,9 +221,11 @@ export class InputManager {
     const strafe = (k.has('KeyD') ? 1 : 0) - (k.has('KeyA') ? 1 : 0) + this.stickX;
     const turn = (k.has('ArrowRight') || k.has('KeyC') ? 1 : 0) - (k.has('ArrowLeft') || k.has('KeyQ') ? 1 : 0);
 
+    // Shift: creep. Half speed makes a lot less noise.
+    const creep = k.has('ShiftLeft') || k.has('ShiftRight') ? 0.5 : 1;
     const frame: InputFrame = {
-      forward: clamp(forward, -1, 1),
-      strafe: clamp(strafe, -1, 1),
+      forward: clamp(forward, -1, 1) * creep,
+      strafe: clamp(strafe, -1, 1) * creep,
       turn,
       lookDelta: this.yawAccum,
       pitchDelta: this.pitchAccum,
