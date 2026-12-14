@@ -43,6 +43,11 @@ export class InputManager {
   private lastX = 0;
   private lastY = 0;
   touchEnabled = false;
+  /** Converts a screen point to the top-down view's own units; set by the game once the renderer exists. */
+  benchPoint: ((clientX: number, clientY: number) => { x: number; y: number } | null) | null = null;
+  private benchOpen = false;
+  private cancelPressed = false;
+  private ptr = { x: 0, y: 0, down: false, pressed: false, released: false };
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -223,6 +228,7 @@ export class InputManager {
     this.keys.add(e.code);
     if (isKey(e.code, 'controls')) this.controlsPressed = true;
     if (isKey(e.code, 'pause')) this.pausePressed = true;
+    if (isKey(e.code, 'cancel') && this.benchOpen) this.cancelPressed = true;
     if (isKey(e.code, 'pack')) this.inventoryPressed = true;
     if (this.packOpen) {
       const nav = this.packNav(e.code);
@@ -254,8 +260,53 @@ export class InputManager {
     this.keys.delete(e.code);
   };
 
+  /** The top-down view is open: the mouse is free, so look and pointer lock stand down. */
+  setBench(open: boolean): void {
+    if (open === this.benchOpen) return;
+    this.benchOpen = open;
+    this.hoverValid = false;
+    this.yawAccum = 0;
+    this.pitchAccum = 0;
+    this.lookPointer = null;
+    this.ptr.down = false;
+    this.ptr.pressed = false;
+    this.ptr.released = false;
+    if (open) {
+      if (document.pointerLockElement) document.exitPointerLock();
+      this.stickX = 0;
+      this.stickY = 0;
+    }
+    const el = document.getElementById('touch-controls');
+    if (el && this.touchEnabled) {
+      el.classList.toggle('hidden', open);
+      el.setAttribute('aria-hidden', open ? 'true' : 'false');
+    }
+  }
+
+  private trackBench(e: PointerEvent, kind: 'down' | 'move' | 'up'): void {
+    this.ptr.x = e.clientX;
+    this.ptr.y = e.clientY;
+    if (kind === 'down') {
+      if (e.button === 2) {
+        this.cancelPressed = true;
+        return;
+      }
+      this.ptr.down = true;
+      this.ptr.pressed = true;
+      this.canvas.setPointerCapture?.(e.pointerId);
+    } else if (kind === 'up' && this.ptr.down) {
+      this.ptr.down = false;
+      this.ptr.released = true;
+    }
+  }
+
   private onPointerDown = (e: PointerEvent): void => {
     this.clickPressed = true;
+    if (this.benchOpen) {
+      if (e.pointerType !== 'mouse') this.setTouch(true);
+      this.trackBench(e, 'down');
+      return;
+    }
     if (this.packOpen) {
       const hit = this.packHit ? this.packHit(e.clientX, e.clientY) : -1;
       if (hit >= 0) this.menuPick = hit;
@@ -282,6 +333,11 @@ export class InputManager {
    * game drains once per rendered frame. No smoothing, no acceleration; the OS curve is left alone.
    */
   private onMouseMove = (e: MouseEvent): void => {
+    if (this.benchOpen) {
+      this.lastX = e.clientX;
+      this.lastY = e.clientY;
+      return;
+    }
     if (this.pointerLocked) {
       if (Math.abs(e.movementX) < MOVE_SPIKE && Math.abs(e.movementY) < MOVE_SPIKE) this.applyMouse(e.movementX || 0, e.movementY || 0);
     } else if (this.lockUnavailable && e.target === this.canvas) {
@@ -293,6 +349,10 @@ export class InputManager {
   };
 
   private onPointerMove = (e: PointerEvent): void => {
+    if (this.benchOpen) {
+      this.trackBench(e, 'move');
+      return;
+    }
     if (e.pointerType === 'mouse' || this.lookPointer !== e.pointerId) return;
     const dx = e.clientX - this.lastX;
     const dy = e.clientY - this.lastY;
@@ -303,6 +363,10 @@ export class InputManager {
   };
 
   private onPointerUp = (e: PointerEvent): void => {
+    if (this.benchOpen) {
+      this.trackBench(e, 'up');
+      return;
+    }
     if (e.pointerType !== 'mouse' && this.lookPointer === e.pointerId) this.lookPointer = null;
   };
 
@@ -315,7 +379,7 @@ export class InputManager {
     const was = this.pointerLocked;
     this.pointerLocked = document.pointerLockElement === this.canvas;
     if (this.pointerLocked) this.lockUnavailable = false;
-    else if (was) this.pauseSet = true;
+    else if (was && !this.benchOpen) this.pauseSet = true;
   };
 
   /** Look accumulated since the last call, in radians. The game applies it every rendered frame. */
@@ -359,7 +423,15 @@ export class InputManager {
       pausePressed: this.pausePressed,
       pauseSet: this.pauseSet,
       clickPressed: this.clickPressed,
+      cancelPressed: this.cancelPressed,
     };
+    if (this.benchOpen && this.benchPoint) {
+      const p = this.benchPoint(this.ptr.x, this.ptr.y);
+      if (p) frame.pointer = { x: p.x, y: p.y, down: this.ptr.down, pressed: this.ptr.pressed, released: this.ptr.released };
+    }
+    this.ptr.pressed = false;
+    this.ptr.released = false;
+    this.cancelPressed = false;
 
     this.yawAccum = 0;
     this.pitchAccum = 0;

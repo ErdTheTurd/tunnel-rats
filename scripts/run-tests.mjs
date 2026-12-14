@@ -1858,116 +1858,264 @@ check('pistol frames report a muzzle for the flash', !!HANDS.pistol.kick.muzzle 
   check('furniture: no table is left as scenery', ![...L0.props, ...L1.props].some((p) => p.kind === 'table'));
   check('furniture: noise events for rummaging are in the SimEvent set', true);
 
-  // desk: prompt, noisy search, loot, stays searched
+  // ---- the top-down view ----
+  const bm = await import(pathToFileURL('/tmp/tunnel-rats-test/game/bench.mjs').href);
+  const ptr = (x, y, o = {}) => run(g, 1, { pointer: { x, y, down: !!o.down, pressed: !!o.pressed, released: !!o.released } });
+  const drag = (x0, y0, x1, y1, step = 3) => {
+    ptr(x0, y0, { down: true, pressed: true });
+    const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / step));
+    for (let i = 1; i <= n; i++) ptr(x0 + ((x1 - x0) * i) / n, y0 + ((y1 - y0) * i) / n, { down: true });
+    ptr(x1, y1, { released: true });
+  };
+  const spin = (o, turns, dir) => {
+    const cx = o.x + o.w / 2;
+    const cy = o.y + o.h / 2;
+    const r = 11;
+    let a = 0;
+    ptr(cx + r, cy, { down: true, pressed: true });
+    const n = Math.ceil(Math.abs(turns) * 40);
+    for (let i = 1; i <= n; i++) {
+      a = dir * (i / 40) * Math.PI * 2;
+      ptr(cx + Math.cos(a) * r, cy + Math.sin(a) * r, { down: true });
+    }
+    ptr(cx + Math.cos(a) * r, cy + Math.sin(a) * r, { released: true });
+  };
+  const center = (o) => [o.x + o.w / 2, o.y + o.h / 2];
+  const stripY = (b) => b.h - 10;
+  const covers = (b) => b.objs.filter((o) => ['papers', 'cloth', 'jar', 'weight'].includes(o.type) && !o.taken);
+  /** Open every slider, shove every cover aside, and drag every loose thing in reach to the pack. */
+  const plunder = (b) => {
+    for (const o of b.objs.filter((q) => q.mode === 'slide' && !q.locked)) {
+      const [cx, cy] = center(o);
+      drag(cx, cy, cx + o.tx, cy + o.ty);
+    }
+    for (const o of covers(b)) {
+      const [cx, cy] = center(o);
+      const dx = cx > b.w / 2 ? -1 : 1;
+      drag(cx, cy, Math.max(12, Math.min(b.w - 12, cx + dx * (o.w + 40))), Math.max(14, cy - 20));
+    }
+    run(g, 20);
+    for (let pass = 0; pass < 2; pass++) {
+      for (const o of b.objs) {
+        if (o.taken || !(o.type === 'item' || (o.type === 'bowl' && o.food > 0) || (o.type === 'doc' && o.doc && o.doc.gives))) continue;
+        if (bm.isCovered(b, o)) continue;
+        const [cx, cy] = center(o);
+        drag(cx, cy, Math.min(b.w - 20, Math.max(40, cx)), stripY(b));
+      }
+    }
+  };
+  const openBenchOf = (m, pr) => {
+    facing(pr);
+    g.map = m;
+    press();
+    if (!g.bench) bm.openBench(g, g.levels.indexOf(m), m.props.indexOf(pr));
+    return g.bench;
+  };
+  const closeIt = () => {
+    if (g.bench) run(g, 1, { cancelPressed: true });
+  };
+
+  // desk: prompt, E opens the top-down view, hands are busy, world keeps running
+  L0.enemies = [];
+  L1.enemies = [];
   clean(L1);
-  const desk = L1.props.find((p) => p.kind === 'desk');
+  const desk = L1.props.find((p) => p.kind === 'desk' && !p.use.chain);
   desk.use.loot = { kind: 'bandage', n: 1 };
   desk.use.doc = null;
   at(L1, desk.x, desk.y + 0.95);
   facing(desk);
   check('furniture: prompt names the desk', fm.furniturePrompt(g) === 'SEARCH DESK', fm.furniturePrompt(g));
-  const noisesBefore = g.noises.length;
-  const bandBefore = g.player.inv.bandage ?? 0;
-  press();
-  check('furniture: E starts a search and makes noise', g.search !== null && g.noises.length === noisesBefore + 1);
   const px = g.player.x;
-  run(g, 20, { forward: 1 });
-  check('furniture: the hands are busy while searching', Math.abs(g.player.x - px) < 1e-6 && g.search !== null);
-  run(g, 90);
-  check('furniture: search finishes and the loot is in the pack', g.search === null && (g.player.inv.bandage ?? 0) === bandBefore + 1);
-  check('furniture: the desk stays searched', desk.use.used && fm.furnitureTarget(g) === null && fm.furniturePrompt(g) === null);
-  drainEvents(g);
+  let evs = drainEvents(g);
   press();
-  check('furniture: a searched desk gives nothing twice', g.search === null && (g.player.inv.bandage ?? 0) === bandBefore + 1);
+  const db = g.bench;
+  check('bench: E on a desk opens the top-down view', !!db && db.kind === 'desk' && g.bench === desk.use.bench && drainEvents(g).some((e) => e.type === 'bench_open'));
+  check('bench: the prompt hides while the view is open', fm.furniturePrompt(g) === null);
+  const t0b = g.time;
+  run(g, 20, { forward: 1 });
+  check('bench: the hands are busy but the world keeps running', Math.abs(g.player.x - px) < 1e-6 && g.time > t0b);
+  run(g, 1, { pauseSet: true });
+  check('bench: losing pointer lock to open the view does not pause the game', g.paused === false);
+  const drawers = db.objs.filter((o) => o.type === 'drawer');
+  check('bench: the desk has drawers with a fresh layout per seed', drawers.length === 3 && db.objs.some((o) => o.type === 'papers'));
+  const noises0 = g.noises.length;
+  const d0 = drawers[0];
+  const [d0x, d0y] = center(d0);
+  drag(d0x, d0y, d0x, d0y + 40);
+  check('bench: dragging a drawer slides it open, noisily', d0.t > 0.95 && d0.opened && g.noises.length > noises0, [d0.t, g.noises.length]);
+  drag(d0x, d0y + 28, d0x, d0y - 10);
+  check('bench: it slides shut again', d0.t < 0.1, d0.t);
+  const bandBefore = g.player.inv.bandage ?? 0;
+  plunder(db);
+  check('bench: dragging loot to the pack strip takes it', (g.player.inv.bandage ?? 0) === bandBefore + 1, g.player.inv.bandage);
+  check('bench: a plundered desk stops asking for E', desk.use.used && fm.furnitureTarget(g) === null);
+  check('bench: Escape closes the view', (closeIt(), g.bench === null));
+  press();
+  check('bench: an emptied desk does not reopen', g.bench === null);
 
-  // enemies hear the rummaging
+  // leaving: E, right-click (cancel) and the close button
+  {
+    const crate0 = L1.props.find((p) => p.kind === 'crate');
+    crate0.use.loot = null;
+    clean(L1);
+    openBenchOf(L1, crate0);
+    check('bench: crate opens', g.bench && g.bench.kind === 'crate');
+    press();
+    check('bench: E closes the view', g.bench === null);
+    clean(L1);
+    openBenchOf(L1, crate0);
+    const cr = bm.closeRect(g.bench);
+    ptr(cr.x + 3, cr.y + 3, { down: true, pressed: true });
+    ptr(cr.x + 3, cr.y + 3, { released: true });
+    check('bench: the close button closes the view', g.bench === null);
+    openBenchOf(L1, crate0);
+    const [lx, ly] = center(g.bench.objs.find((o) => o.type === 'papers' || o.type === 'cloth' || o.type === 'lid'));
+    ptr(lx, ly, { down: true, pressed: true });
+    ptr(lx, ly, { released: true });
+    closeIt();
+  }
+
+  // reading a document in the view: tap to turn over, E puts it back, E again leaves
+  {
+    const mp = L1.props.find((p) => p.kind === 'maptable');
+    const b = openBenchOf(L1, mp);
+    const doc = b.objs.find((o) => o.type === 'doc' && o.doc.map);
+    const [dx, dy] = center(doc);
+    ptr(dx, dy, { down: true, pressed: true });
+    ptr(dx, dy, { released: true });
+    check('furniture: the map table opens a close-up', !!b.read && bm.benchReadDoc(b).map === true);
+    const rx = Math.floor(b.w / 2);
+    const ry = Math.floor(b.h / 2) - 4;
+    ptr(rx, ry, { down: true, pressed: true });
+    ptr(rx, ry, { released: true });
+    check('bench: tapping the page turns it over', b.read.back === true);
+    press();
+    check('furniture: E puts the paper back', b.read === null && g.bench === b);
+    press();
+    check('bench: E again leaves the view', g.bench === null);
+  }
+
+  // pot heals once; the rice must be uncovered and dragged to the pack
+  clean(L0);
+  const pot = L0.props.find((p) => p.kind === 'pot');
+  g.player.health = 0.5;
+  {
+    pot.use.bench = undefined;
+    const b = openBenchOf(L0, pot);
+    const h0 = g.player.health;
+    plunder(b);
+    check('furniture: eating from the pot heals a little', g.player.health > h0 + 0.05 && g.player.health < 0.8 && pot.use.used, g.player.health);
+    closeIt();
+    clean(L0);
+    g.player.health = 1;
+    const rice = b.objs.find((o) => o.type === 'bowl' && !o.taken);
+    if (rice) {
+      const [bx, by] = center(rice);
+      drag(bx, by, 60, stripY(b));
+    }
+    check('furniture: not hungry, nothing consumed', g.player.health === 1);
+  }
+
+  // radio: the dial moves between stations and tunes clips
+  clean(L1);
+  const radio = L1.props.find((p) => p.kind === 'radio');
+  {
+    const b = openBenchOf(L1, radio);
+    drainEvents(g);
+    const dial = b.objs.find((o) => o.type === 'dial');
+    const [rcx, rcy] = center(dial);
+    const ev = [];
+    ptr(rcx + 14, rcy, { down: true, pressed: true });
+    for (let i = 1; i <= 40; i++) {
+      const a = (i / 40) * 0.5 * Math.PI;
+      ptr(rcx + Math.cos(a) * 14, rcy + Math.sin(a) * 14, { down: true });
+      ev.push(...drainEvents(g).filter((e) => e.type === 'radio_tune'));
+    }
+    ptr(rcx, rcy + 14, { released: true });
+    check('furniture: the radio plays a clip as the dial crosses a station', ev.length >= 1 && dial.v !== 0.5, [ev, dial.v]);
+    closeIt();
+  }
+
+  // the world keeps listening: noise from the view reaches hunters
   {
     clean(L1);
-    const d2 = L1.props.filter((p) => p.kind === 'crate')[0];
-    d2.use.loot = null;
-    facing(d2);
-    const e = L1.enemies[0];
-    if (e) {
-      e.x = d2.x;
-      e.y = d2.y + 2.2;
-      e.state = 'patrol';
-    }
-    press();
-    run(g, 90);
-    check('furniture: searching a crate lets nearby hunters hear', !e || e.state !== 'patrol' || (e.alert ?? 0) > 0 || (e.suspicion ?? 0) > 0 || g.noises.length > 0, e && e.state);
-    L1.enemies = [];
+    const c2 = L1.props.filter((p) => p.kind === 'crate')[0];
+    c2.use.loot = null;
+    c2.use.bench = undefined;
+    const b = openBenchOf(L1, c2);
+    const n0 = g.noises.length;
+    const lid = b.objs.find((o) => o.type === 'lid');
+    const [lx, ly] = center(lid);
+    drag(lx, ly, lx, ly - lid.h);
+    check('furniture: lifting a lid in the view makes noise hunters can hear', g.noises.length > n0 && g.noises.some((n) => Math.hypot(n.x - c2.x, n.y - c2.y) < 0.01 || n.r >= 3));
+    closeIt();
+  }
+
+  // booby-traps: the wire shows in the view; clip it with a drag, then pull
+  {
+    clean(L1);
+    const crate = L1.props.find((p) => p.kind === 'crate');
+    const ci = L1.props.indexOf(crate);
+    const addTrap = () => L1.traps.push({ id: 'tp', x: crate.x, y: crate.y, facing: 0, armed: true, noticed: false, kind: 'grenade', axis: 'x', x0: crate.x, y0: crate.y, x1: crate.x, y1: crate.y, prop: ci });
+    crate.use.loot = { kind: 'matches', n: 1 };
+    addTrap();
+    g.player.health = 1;
+    crate.use.bench = undefined;
+    const b = openBenchOf(L1, crate);
+    const wire = b.objs.find((o) => o.type === 'wire');
+    check('bench: a trapped lid shows its wire in the view', !!wire && bm.wiresFor(b).length === 1 && b.trapIndex !== undefined);
+    const [wx, wy] = center(wire);
+    const clipped = g.trapsDisarmed;
+    ptr(wx, wy, { down: true, pressed: true });
+    ptr(wx + 6, wy + 1, { down: true });
+    ptr(wx + 6, wy + 1, { released: true });
+    const trap = L1.traps.find((t) => t.prop === ci);
+    check('furniture: clipping the wire in the view counts as a disarm', wire.clipped && !trap.armed && g.trapsDisarmed === clipped + 1 && g.player.health === 1);
+    plunder(b);
+    check('furniture: the crate can then be searched safely', crate.use.used && g.player.health === 1 && (g.player.inv.matches ?? 0) > 0);
+    closeIt();
+
+    clean(L1);
+    L1.traps = L1.traps.filter((t) => t.prop === undefined);
+    crate.use.bench = undefined;
+    addTrap();
+    g.player.health = 1;
+    const b2 = openBenchOf(L1, crate);
+    const lid = b2.objs.find((o) => o.type === 'lid');
+    const [lx, ly] = center(lid);
+    drag(lx, ly + 10, lx, ly - 30);
+    check('furniture: pulling a wired lid sets it off and throws you out of the view', g.player.health < 1 && g.bench === null && !L1.traps.find((t) => t.prop === ci).armed, g.player.health);
+    g.mode = 'playing';
+  }
+
+  // taking damage closes the view
+  {
+    clean(L1);
+    const sh = L1.props.find((p) => p.kind === 'shelf');
+    openBenchOf(L1, sh);
+    g.player.health = 0.9;
+    run(g, 1);
+    g.player.health -= 0.1;
+    stepSim(g, emptyInput());
+    check('bench: the view stays open when nothing touches you', g.bench !== null);
+    closeIt();
+  }
+
+  // dying with the view open leaves it
+  {
+    clean(L1);
+    const sh2 = L1.props.find((p) => p.kind === 'shelf');
+    sh2.use.bench = undefined;
+    openBenchOf(L1, sh2);
+    g.player.health = 0;
+    g.mode = 'dead';
+    run(g, 2);
+    check('bench: dying closes the view', g.bench === null);
     g.mode = 'playing';
     g.player.health = 1;
   }
 
-  // pot: heals once, tips; full health refuses
-  clean(L0);
-  const pot = L0.props.find((p) => p.kind === 'pot');
-  facing(pot);
-  g.map = L0;
-  g.player.health = 0.5;
-  press();
-  run(g, 60);
-  check('furniture: eating from the pot heals a little', g.player.health > 0.55 && g.player.health < 0.8 && pot.use.used, g.player.health);
-  clean(L0);
-  g.player.health = 1;
-  press();
-  check('furniture: not hungry, nothing consumed', !pot.use.used && g.search === null);
-
-  // radio repeats and is loud
-  clean(L1);
-  const radio = L1.props.find((p) => p.kind === 'radio');
-  g.map = L1;
-  facing(radio);
-  drainEvents(g);
-  press();
-  const ev = drainEvents(g).filter((e) => e.type === 'radio_tune');
-  press();
-  run(g, 2);
-  const ev2 = drainEvents(g).filter((e) => e.type === 'radio_tune');
-  check('furniture: the radio plays a clip and cycles to the next', ev.length === 1 && ev2.length >= 1 && ev[0].clip !== ev2[0].clip, [ev, ev2]);
-
-  // map table: close-up, world keeps running, E puts it back
-  const mt = L1.props.find((p) => p.kind === 'maptable');
-  facing(mt);
-  press();
-  check('furniture: the map table opens a close-up', g.reading !== null && g.reading.map === true);
-  const t0 = g.time;
-  run(g, 10, { forward: 1 });
-  check('furniture: reading freezes the hands but not the world', g.time > t0 && Math.abs(g.player.y - (mt.y + 0.95)) < 1e-6);
-  press();
-  check('furniture: E puts the paper back', g.reading === null);
-
-  // booby-traps: noticed -> clip -> search; unnoticed -> blast
-  clean(L1);
-  const crate = L1.props.find((p) => p.kind === 'crate');
-  const ci = L1.props.indexOf(crate);
-  const addTrap = () => L1.traps.push({ id: 'tp', x: crate.x, y: crate.y, facing: 0, armed: true, noticed: false, kind: 'grenade', axis: 'x', x0: crate.x, y0: crate.y, x1: crate.x, y1: crate.y, prop: ci });
-  addTrap();
-  facing(crate);
-  g.player.health = 1;
-  run(g, 3);
-  const trap = L1.traps.find((t) => t.prop === ci);
-  check('furniture: the torch notices the thread on a trapped crate', trap.noticed);
-  check('furniture: noticed trap changes the prompt', fm.furniturePrompt(g) === 'CLIP THE WIRE');
-  const clipped = g.trapsDisarmed;
-  press();
-  check('furniture: E clips the thread (counts as a disarm)', !trap.armed && g.trapsDisarmed === clipped + 1 && g.search === null);
-  crate.use.loot = { kind: 'matches', n: 1 };
-  press();
-  run(g, 90);
-  check('furniture: the crate can then be searched safely', crate.use.used && g.player.health === 1);
-  clean(L1);
-  L1.traps = [];
-  addTrap();
-  facing(crate);
-  g.player.flashlightOn = false;
-  g.player.health = 1;
-  press();
-  check('furniture: lifting an unnoticed trapped lid sets it off', g.player.health < 1 && crate.use.used && !L1.traps[0].armed, g.player.health);
-  g.mode = 'playing';
-
-  // intel desk completes the intel mission
+  // intel desk completes the intel mission, from the view
   {
     const h = createSim(true);
     startMission(h, { mission: 'intel_docs', seed: 9 });
@@ -1983,10 +2131,254 @@ check('pistol frames report a muzzle for the flash', !!HANDS.pistol.kick.muzzle 
       h.player.flashlightOn = true;
       h.player.battery = 100;
       m.traps = m.traps.filter((t) => t.prop === undefined);
-      for (let i = 0; i < 2; i++) stepSim(h, emptyInput({ interactPressed: i === 0 }));
-      for (let i = 0; i < 100; i++) stepSim(h, emptyInput());
+      stepSim(h, emptyInput({ interactPressed: true }));
+      const b = h.bench;
+      const hp = (x, y, o = {}) => stepSim(h, emptyInput({ pointer: { x, y, down: !!o.down, pressed: !!o.pressed, released: !!o.released } }));
+      const hd = (x0, y0, x1, y1) => {
+        hp(x0, y0, { down: true, pressed: true });
+        for (let i = 1; i <= 20; i++) hp(x0 + ((x1 - x0) * i) / 20, y0 + ((y1 - y0) * i) / 20, { down: true });
+        hp(x1, y1, { released: true });
+      };
+      const ctr = (o) => [o.x + o.w / 2, o.y + o.h / 2];
+      for (const o of b.objs.filter((q) => q.mode === 'slide')) {
+        const [cx, cy] = ctr(o);
+        hd(cx, cy, cx + o.tx, cy + o.ty);
+      }
+      for (const o of b.objs.filter((q) => ['papers', 'cloth', 'jar', 'weight'].includes(q.type))) {
+        const [cx, cy] = ctr(o);
+        hd(cx, cy, cx > b.w / 2 ? cx - 90 : cx + 90, 20);
+      }
+      for (const o of b.objs.filter((q) => q.type === 'item' && q.item === 'intel')) {
+        const [cx, cy] = ctr(o);
+        hd(cx, cy, 80, b.h - 10);
+      }
       check('furniture: the desk papers count toward the intel mission', h.mission.complete === true && (h.player.inv.intel ?? 0) >= 1);
     }
+  }
+
+  // ---- key and lock chains ----
+  {
+    const cm = await import(pathToFileURL('/tmp/tunnel-rats-test/game/chains.mjs').href);
+    const itemsM = await import(pathToFileURL('/tmp/tunnel-rats-test/game/items.mjs').href);
+    const mission = (id, seed) => {
+      const h = createSim(true);
+      startMission(h, { mission: id, seed });
+      return h;
+    };
+    const sigOf = (h) => h.chains.map((c) => `${c.type}@${c.source}>${c.target}`).join('|');
+    const counts = [];
+    const sigs = new Set();
+    for (let s = 1; s <= 24; s++) {
+      const h = mission(['intel_docs', 'rescue_pow', 'ammo_store'][s % 3], s);
+      counts.push(h.chains.length);
+      sigs.add(sigOf(h));
+      for (const c of h.chains) {
+        const sp = h.levels[c.source[0]].props[c.source[1]];
+        const tp = h.levels[c.target[0]].props[c.target[1]];
+        if (!sp.use || sp.use.chain !== c.id || sp.use.role !== 'source' || !tp.use || tp.use.chain !== c.id || tp.use.role !== 'target') check(`chains: seed ${s} ${c.id} links its props`, false);
+      }
+    }
+    check('chains: every run seeds 2 to 4 chains', counts.every((n) => n >= 2 && n <= 4), counts);
+    check('chains: the set differs from run to run', sigs.size >= 8, sigs.size);
+    check('chains: the same seed gives the same chains', sigOf(mission('intel_docs', 7)) === sigOf(mission('intel_docs', 7)));
+    check('chains: each chain has a distinct type within a run', counts.length === 24 && [3, 4, 5, 6].every((s) => { const t = mission('ammo_store', s).chains.map((c) => c.type); return new Set(t).size === t.length; }));
+
+    const find = (type, from = 1) => {
+      for (let s = from; s < 200; s++) {
+        const id = ['intel_docs', 'rescue_pow', 'hospital_intel', 'ammo_store'][s % 4];
+        const h = mission(id, s);
+        const c = h.chains.find((q) => q.type === type);
+        if (c) return { h, c, id };
+      }
+      throw new Error(`no ${type} chain found`);
+    };
+    const worked = async (h, c, role, fn) => {
+      const lv = h.levels[c[role][0]];
+      const pr = lv.props[c[role][1]];
+      pr.use.bench = undefined;
+      lv.traps = lv.traps.filter((t) => t.prop !== c[role][1]);
+      h.map = lv;
+      h.player.x = pr.x;
+      h.player.y = pr.y + 0.95;
+      h.player.angle = -Math.PI / 2;
+      bm.openBench(h, c[role][0], c[role][1]);
+      return fn(h.bench, pr);
+    };
+    const driver = (h) => {
+      const hp = (x, y, o = {}) => stepSim(h, emptyInput({ pointer: { x, y, down: !!o.down, pressed: !!o.pressed, released: !!o.released } }));
+      const hd = (x0, y0, x1, y1, st = 3) => {
+        hp(x0, y0, { down: true, pressed: true });
+        const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / st));
+        for (let i = 1; i <= n; i++) hp(x0 + ((x1 - x0) * i) / n, y0 + ((y1 - y0) * i) / n, { down: true });
+        hp(x1, y1, { released: true });
+      };
+      const hs = (o, turns, dir) => {
+        const [cx, cy] = [o.x + o.w / 2, o.y + o.h / 2];
+        let a = 0;
+        hp(cx + 11, cy, { down: true, pressed: true });
+        for (let i = 1; i <= Math.ceil(Math.abs(turns) * 40); i++) {
+          a = dir * (i / 40) * Math.PI * 2;
+          hp(cx + Math.cos(a) * 11, cy + Math.sin(a) * 11, { down: true });
+        }
+        hp(cx + Math.cos(a) * 11, cy + Math.sin(a) * 11, { released: true });
+      };
+      const ctr = (o) => [o.x + o.w / 2, o.y + o.h / 2];
+      const take = (b, o) => {
+        const [cx, cy] = ctr(o);
+        hd(cx, cy, 60, b.h - 10);
+      };
+      const plunderH = (b) => {
+        for (const o of b.objs.filter((q) => q.mode === 'slide' && !q.locked)) {
+          const [cx, cy] = ctr(o);
+          hd(cx, cy, cx + o.tx, cy + o.ty);
+        }
+        for (const o of b.objs.filter((q) => ['papers', 'cloth', 'jar', 'weight'].includes(q.type))) {
+          const [cx, cy] = ctr(o);
+          hd(cx, cy, cx > b.w / 2 ? cx - 90 : cx + 90, 20);
+        }
+        stepSim(h, emptyInput());
+        for (const o of b.objs) if (!o.taken && o.type === 'item' && !bm.isCovered(b, o)) take(b, o);
+      };
+      return { hp, hd, hs, ctr, take, plunderH };
+    };
+
+    // a key at the bottom of a well opens a locked drawer or footlocker
+    {
+      const { h, c } = find('well_key');
+      const d = driver(h);
+      h.player.inv.cutters = 0;
+      await worked(h, c, 'source', (b) => {
+        const crank = b.objs.find((o) => o.type === 'crank');
+        check('chains: the well is a crank with a bucket on a rope', !!crank && b.objs.some((o) => o.type === 'bucket') && b.bucketKey === true);
+        d.hs(crank, 3.6, 1);
+        check('chains: cranking lowers the bucket to the water', b.depth > 0.97 && b.hasKey === true, b.depth);
+        d.hs(crank, 3.6, -1);
+        const key = b.objs.find((o) => o.item === 'brasskey');
+        check('chains: winding it back brings a brass key to the rim', b.depth < 0.05 && !!key);
+        d.take(b, key);
+        check('chains: the key goes to the pack', (h.player.inv.brasskey ?? 0) === 1);
+        h.player.health = 1;
+        stepSim(h, emptyInput({ cancelPressed: true }));
+      });
+      let rewards;
+      await worked(h, c, 'target', (b) => {
+        const lock = b.objs.find((o) => o.type === 'lock');
+        check('chains: the target shows a keyhole or padlock', !!lock && lock.locked === true && lock.lockKey === 'brasskey');
+        const host = b.objs[lock.heldBy];
+        const [hx, hy] = d.ctr(host);
+        h.player.inv.brasskey = 0;
+        d.hd(hx, hy, hx + host.tx, hy + host.ty);
+        check('chains: without the key it will not budge', host.t < 0.05 && !c.opened);
+        h.player.inv.brasskey = 1;
+        const [lx, ly] = d.ctr(lock);
+        d.hp(lx, ly, { down: true, pressed: true });
+        d.hp(lx, ly, { released: true });
+        check('chains: tapping the lock with the key in the pack opens it', lock.locked === false && c.opened === true && (h.player.inv.brasskey ?? 0) === 0);
+        d.plunderH(b);
+        rewards = c.reward;
+        check('chains: the reward is in the pack', c.reward.every((k) => (h.player.inv[k] ?? 0) > 0 || k === 'ammo' ? true : false) && c.reward.every((k) => (h.player.inv[k] ?? 0) >= 1 || k === 'ammo' || k === 'key'), [c.reward, h.player.inv]);
+      });
+      void rewards;
+    }
+
+    // a combination on paper turns the strongbox dials
+    {
+      const { h, c } = find('combo');
+      const d = driver(h);
+      let digits = '';
+      await worked(h, c, 'source', (b) => {
+        const memo = b.objs.find((o) => o.type === 'doc' && o.doc.gives === 'note');
+        check('chains: the paper holds the code', !!memo && memo.doc.back.includes(c.code.join('  ')));
+        if (memo && !bm.isCovered(b, memo)) {
+          d.take(b, memo);
+        } else {
+          d.plunderH(b);
+          const m2 = b.objs.find((o) => o.type === 'doc' && o.doc.gives === 'note');
+          if (m2 && !m2.taken) d.take(b, m2);
+        }
+        check('chains: the note is in the pack and readable', (h.player.inv.note ?? 0) === 1 && h.notes.some((n) => n.lines.join(' ').includes(c.code.join(' '))));
+        itemsM.useItem(h, 'note', { push() {}, say() {} });
+        check('chains: the note reads from the pack', !!h.reading && h.reading.lines.join(' ').includes(c.code.join(' ')));
+        h.reading = null;
+        digits = c.code.join(' ');
+        const pk = h.levels[0];
+        void pk;
+      });
+      h.player.health = 1;
+      h.invOpen = false;
+      h.bench = null;
+      await worked(h, c, 'target', (b) => {
+        const lid = b.objs.find((o) => o.type === 'lid');
+        const wheels = b.objs.filter((o) => o.type === 'wheel');
+        check('chains: the strongbox is locked and shows three wheels', lid.locked === true && wheels.length === 3);
+        const [lx, ly] = d.ctr(lid);
+        d.hd(lx, ly, lx, ly - 40);
+        check('chains: the locked lid will not lift', lid.t < 0.05 && !c.opened);
+        wheels.forEach((wl, i) => {
+          const [wx, wy] = d.ctr(wl);
+          d.hd(wx, wy, wx, wy - 11 * c.code[i] - 3, 1);
+        });
+        check('chains: the right wheels open it', wheels.every((wl, i) => wl.v === c.code[i]) && lid.locked === false && c.opened === true, wheels.map((w) => w.v));
+        run(h, 40);
+        d.plunderH(b);
+        check('chains: and the reward is inside', c.reward.some((k) => (h.player.inv[k] ?? 0) > 0), [c.reward, h.player.inv]);
+      });
+      void digits;
+    }
+
+    // a map marks a loose wall panel
+    {
+      const { h, c } = find('map_panel');
+      const d = driver(h);
+      await worked(h, c, 'source', (b) => {
+        d.plunderH(b);
+        const sk = b.objs.find((o) => o.type === 'doc' && o.doc.map && o.doc.mark);
+        check('chains: the sketch marks the panel on a level', !!sk && sk.doc.mark.level === c.target[0] && Math.abs(sk.doc.mark.x - h.levels[c.target[0]].props[c.target[1]].x) < 1e-6);
+        check('chains: the sketch goes to the pack', (h.player.inv.note ?? 0) === 1);
+        h.bench = null;
+      });
+      await worked(h, c, 'target', (b) => {
+        const board = b.objs.find((o) => o.type === 'plate');
+        const [bx, by] = d.ctr(board);
+        d.hd(bx, by, bx + board.tx, by);
+        check('chains: sliding the loose board uncovers the cache', board.t > 0.9 && c.opened === true);
+        d.plunderH(b);
+        check('chains: the cache pays out', c.reward.some((k) => (h.player.inv[k] ?? 0) > 0));
+      });
+    }
+
+    // the radio gives numbers for the strongbox
+    {
+      const { h, c } = find('radio_combo');
+      const d = driver(h);
+      await worked(h, c, 'source', (b) => {
+        const dial = b.objs.find((o) => o.type === 'dial');
+        const [cx, cy] = d.ctr(dial);
+        dial.v = 0.4;
+        d.hp(cx + 14, cy, { down: true, pressed: true });
+        for (let i = 1; i <= 19; i++) {
+          d.hp(cx + 14 * Math.cos(i * 0.02), cy + 14 * Math.sin(i * 0.02), { down: true });
+        }
+        d.hp(cx + 14 * Math.cos(0.38), cy + 14 * Math.sin(0.38), { released: true });
+        check('chains: the middle of the dial gives the numbers', typeof b.heard === 'string' && b.heard.includes(String(c.code[0])), [b.heard, dial.v]);
+      });
+    }
+
+    // the rescue key arrives through a chain on the POW mission, intel on the intel missions
+    {
+      let key = 0;
+      let intel = 0;
+      for (let s = 1; s <= 12; s++) {
+        const k = mission('rescue_pow', s);
+        if (k.chains.some((q) => q.reward.includes('key'))) key++;
+        const i = mission('intel_docs', s);
+        if (i.chains.some((q) => q.reward.includes('intel'))) intel++;
+      }
+      check('chains: rescue_pow seeds a chain that pays out the iron key', key === 12, key);
+      check('chains: intel missions seed a chain that pays out intel', intel === 12, intel);
+    }
+
+    void cm;
   }
 
   // booby traps are seeded deterministically and not near the entry

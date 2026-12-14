@@ -200,6 +200,15 @@ export class Sfx {
         case 'radio_tune':
           this.radioClip(e.clip);
           break;
+        case 'bench_open':
+          this.noise(0.12, 0.04, 500);
+          break;
+        case 'bench_close':
+          this.noise(0.1, 0.03, 420);
+          break;
+        case 'bench':
+          this.benchSound(e.kind, e.v ?? 0);
+          break;
         case 'use_item':
           this.noise(0.18, 0.06, 1100);
           this.tone(240, 0.12, 'triangle', 0.05, 300);
@@ -339,6 +348,53 @@ export class Sfx {
   }
 
   /** A field radio turned through the band: hiss, a drift of tone, and a clipped signal in it. */
+  benchSound(kind: string, v: number): void {
+    switch (kind) {
+      case 'slide':
+        this.noise(0.22, 0.07, 520);
+        this.tone(95, 0.18, 'triangle', 0.03, 70);
+        break;
+      case 'lift':
+        this.noise(0.28, 0.08, 380);
+        this.tone(70, 0.2, 'sine', 0.06, 50);
+        break;
+      case 'click':
+        this.tone(900 + v * 700, 0.02, 'square', 0.015, 600);
+        break;
+      case 'thunk':
+        this.tone(110, 0.1, 'triangle', 0.07, 60);
+        break;
+      case 'rattle':
+        this.noise(0.12, 0.07, 1800);
+        setTimeout(() => this.noise(0.1, 0.06, 2200), 90);
+        break;
+      case 'wheel':
+        this.tone(1300, 0.025, 'square', 0.02, 900);
+        break;
+      case 'crank':
+        this.tone(160 + v * 120, 0.05, 'sawtooth', 0.015, 120);
+        break;
+      case 'paper':
+        this.noise(0.16, 0.05, 3200);
+        break;
+      case 'drop':
+        this.noise(0.05, 0.04, 900);
+        break;
+      case 'unlock':
+        this.tone(1400, 0.05, 'square', 0.04, 1100);
+        setTimeout(() => this.tone(700, 0.1, 'triangle', 0.05, 520), 80);
+        break;
+      case 'splash':
+        this.noise(0.3, 0.09, 900);
+        this.tone(220, 0.2, 'sine', 0.04, 90);
+        break;
+      case 'snip':
+        this.noise(0.05, 0.1, 4200);
+        this.tone(2200, 0.03, 'square', 0.03, 1500);
+        break;
+    }
+  }
+
   radioClip(clip: number): void {
     this.noise(1.5, 0.09, 4200);
     setTimeout(() => this.noise(0.9, 0.06, 2600), 500);

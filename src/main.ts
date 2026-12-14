@@ -14,6 +14,7 @@ import { applyLook, createSim, drainEvents, startMission, stepSim } from './game
 import type { InputFrame, SaveData, SimState } from './game/types';
 import { InputManager } from './input/inputManager';
 import { textToDataUrl } from './render/font';
+import { benchOrigin } from './render/benchView';
 import { Renderer } from './render/renderer';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
@@ -32,6 +33,7 @@ if (typeof save.lastMission === 'string' && (MISSION_IDS as string[]).includes(s
 const input = new InputManager(canvas, uiRoot);
 const renderer = new Renderer(canvas);
 input.packHit = (x, y) => renderer.packHitTest(x, y, sim);
+input.benchPoint = (x, y) => renderer.benchPoint(x, y, sim);
 
 let accum = 0;
 let last = performance.now();
@@ -75,6 +77,8 @@ function heldOnly(frame: InputFrame): InputFrame {
     pausePressed: false,
     pauseSet: false,
     clickPressed: false,
+    cancelPressed: false,
+    pointer: frame.pointer ? { ...frame.pointer, pressed: false, released: false } : undefined,
   };
 }
 
@@ -106,10 +110,12 @@ function frame(now: number): void {
   accum += dt;
 
   input.packOpen = sim.invOpen && sim.mode === 'playing';
+  input.setBench(!!sim.bench && sim.mode === 'playing');
+  sim.view = { w: renderer.size.w, h: renderer.size.h };
   if (sim.mode === 'title') sim.runSeed = (Math.random() * 4294967296) >>> 0;
 
   const look = input.takeLook();
-  if (sim.mode === 'playing' && !sim.invOpen && !sim.card && !sim.paused && !sim.search && !sim.reading && (look.yaw || look.pitch)) applyLook(sim, look.yaw, look.pitch);
+  if (sim.mode === 'playing' && !sim.invOpen && !sim.card && !sim.paused && !sim.bench && !sim.reading && (look.yaw || look.pitch)) applyLook(sim, look.yaw, look.pitch);
 
   let steps = 0;
   if (accum >= DT) {
@@ -199,6 +205,8 @@ declare global {
       start: () => void;
       getPlayer: () => { x: number; y: number; angle: number; pitch: number };
       isLocked: () => boolean;
+      /** Test helper: where a point in the top-down view sits on the screen, in CSS pixels. */
+      benchClient: (x: number, y: number) => { x: number; y: number } | null;
       getRenderSize: () => { w: number; h: number; scale: number };
       /** Test helper: start a mission and place the player. */
       pose: (x: number, y: number, angle: number) => void;
@@ -235,6 +243,13 @@ window.__tunnelRats = {
     pitch: sim.player.pitch,
   }),
   isLocked: () => input.locked,
+  benchClient: (x, y) => {
+    const b = sim.bench;
+    if (!b) return null;
+    const r = renderer.canvas.getBoundingClientRect();
+    const o = benchOrigin(renderer.size.w, renderer.size.h, b);
+    return { x: r.left + ((o.x + x) / renderer.size.w) * r.width, y: r.top + ((o.y + y) / renderer.size.h) * r.height };
+  },
   getRenderSize: () => renderer.size,
   pose: (x, y, angle) => {
     if (sim.mode !== 'playing') startMission(sim);

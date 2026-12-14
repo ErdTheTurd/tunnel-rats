@@ -1,5 +1,5 @@
 import { mulberry32 } from '../game/rng';
-import type { SimState } from '../game/types';
+import type { SimState, TunnelMap } from '../game/types';
 import { drawDisplay } from './display';
 import { drawText, textWidth, wrapText } from './font';
 
@@ -52,7 +52,7 @@ function sheet(w: number, h: number, seed: number): HTMLCanvasElement {
 }
 
 const cache = new Map<string, HTMLCanvasElement>();
-function cached(w: number, h: number, seed: number): HTMLCanvasElement {
+export function cached(w: number, h: number, seed: number): HTMLCanvasElement {
   const k = `${w}x${h}:${seed}`;
   let c = cache.get(k);
   if (!c) {
@@ -63,8 +63,7 @@ function cached(w: number, h: number, seed: number): HTMLCanvasElement {
 }
 
 /** The level's open floor as a pencil sketch: corridors and chambers, no items, no enemies. */
-function sketchMap(g: G, state: SimState, x0: number, y0: number, bw: number, bh: number): void {
-  const { map } = state;
+export function sketchMap(g: G, map: TunnelMap, x0: number, y0: number, bw: number, bh: number, only?: { x: number; y: number }): void {
   const sc = Math.max(1, Math.min(Math.floor(bw / map.width), Math.floor(bh / map.height)));
   const mw = map.width * sc;
   const mh = map.height * sc;
@@ -95,6 +94,11 @@ function sketchMap(g: G, state: SimState, x0: number, y0: number, bw: number, bh
       g.fillRect(ox + Math.round(rx * sc + Math.cos(a) * r), oy + Math.round(ry * sc + Math.sin(a) * (r * 0.8)), 1, 1);
     }
   };
+  if (only) {
+    mark(only.x, only.y, 3 + sc, RED);
+    mark(only.x, only.y, 1, RED, true);
+    return;
+  }
   const store = map.rooms.find((r) => r.kind === 'storeroom');
   if (store) mark((store.x0 + store.x1 + 1) / 2, (store.y0 + store.y1 + 1) / 2, 6 + sc, RED);
   const well = map.rooms.find((r) => r.kind === 'well');
@@ -122,7 +126,7 @@ export function drawReading(g: G, w: number, h: number, state: SimState, touch: 
   let y = py + 28;
   if (r.map) {
     const bh = Math.max(24, ph - 28 - 3 * 10 - 18);
-    sketchMap(g, state, px + 10, y, pw - 20, bh);
+    sketchMap(g, state.map, px + 10, y, pw - 20, bh);
     y += bh + 5;
   }
   for (const raw of r.lines) {
@@ -136,21 +140,3 @@ export function drawReading(g: G, w: number, h: number, state: SimState, touch: 
   drawText(g, hint, px + pw - textWidth(hint, 1) - 10, py + ph - 12, PENCIL, 1);
 }
 
-export function drawSearchBar(g: G, w: number, h: number, state: SimState): void {
-  const s = state.search;
-  if (!s) return;
-  const k = 1 - Math.max(0, s.t) / s.total;
-  const bw = 54;
-  const x = Math.floor((w - bw) / 2);
-  const y = Math.floor(h * 0.6);
-  const label = 'SEARCHING';
-  drawText(g, label, Math.floor((w - textWidth(label, 1)) / 2), y - 11, '#d8c9a0', 1, '#120a05');
-  g.fillStyle = '#120a05';
-  g.fillRect(x - 2, y - 2, bw + 4, 7);
-  g.fillStyle = '#4a3622';
-  g.fillRect(x, y, bw, 3);
-  g.fillStyle = '#d8a850';
-  g.fillRect(x, y, Math.round(bw * k), 3);
-  g.fillStyle = '#7a4a1c';
-  g.fillRect(x, y + 2, Math.round(bw * k), 1);
-}

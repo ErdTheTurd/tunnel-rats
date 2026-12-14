@@ -26,6 +26,7 @@ export const KEYS = {
   controls: ['KeyH', 'F1'],
   pause: ['KeyP'],
   start: ['Enter', 'Space'],
+  cancel: ['Escape'],
 } as const;
 
 export type Action = keyof typeof KEYS;

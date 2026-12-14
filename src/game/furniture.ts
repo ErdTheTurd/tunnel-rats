@@ -1,9 +1,9 @@
-import { give } from './items';
+import { benchExhausted, openBench } from './bench';
 import { hashString, mulberry32 } from './rng';
-import type { ItemKind, Prop, PropKind, PropUse, RoomKind, SimState, Trap, TunnelMap } from './types';
+import type { ItemKind, Prop, PropKind, PropUse, RoomKind, SimState, TunnelMap } from './types';
 
 /** Props E can work. Everything else in the tunnels is scenery. */
-export const USABLE: PropKind[] = ['crate', 'cot', 'stove', 'pot', 'ktable', 'desk', 'maptable', 'shelf', 'radio'];
+export const USABLE: PropKind[] = ['crate', 'cot', 'stove', 'pot', 'ktable', 'desk', 'maptable', 'shelf', 'radio', 'well', 'strongbox', 'footlocker', 'panel'];
 
 export const REACH = 1.05;
 const CONE = 0.85;
@@ -39,19 +39,10 @@ const VERB: Partial<Record<PropKind, string>> = {
   maptable: 'STUDY MAP',
   shelf: 'SEARCH SHELF',
   radio: 'TUNE RADIO',
-};
-
-/** Seconds the hands are busy, and the noise radius (in tunnel steps) of the rummaging. */
-const SEARCH: Partial<Record<PropKind, { t: number; noise: number }>> = {
-  crate: { t: 1.1, noise: 3.5 },
-  cot: { t: 0.8, noise: 2 },
-  stove: { t: 0.6, noise: 2.5 },
-  pot: { t: 0.8, noise: 4 },
-  ktable: { t: 0.7, noise: 3 },
-  desk: { t: 1.0, noise: 2.8 },
-  maptable: { t: 0.3, noise: 0 },
-  shelf: { t: 0.9, noise: 3 },
-  radio: { t: 0.5, noise: 6 },
+  well: 'WORK THE WELL',
+  strongbox: 'TRY THE BOX',
+  footlocker: 'TRY THE LID',
+  panel: 'CHECK THE BOARDS',
 };
 
 export const PAPERS: Record<string, { title: string; lines: string[] }[]> = {
@@ -99,6 +90,10 @@ const KIND_OF: Partial<Record<PropKind, PropUse['kind']>> = {
   ktable: 'eat',
   maptable: 'read',
   radio: 'radio',
+  well: 'well',
+  strongbox: 'lock',
+  footlocker: 'lock',
+  panel: 'panel',
 };
 
 function roomKindAt(map: TunnelMap, x: number, y: number): RoomKind | undefined {
@@ -212,7 +207,7 @@ export function furnitureTarget(state: SimState): FurnitureTarget | null {
   map.props.forEach((pr, index) => {
     const u = pr.use;
     if (!u) return;
-    if (u.used && u.kind !== 'radio' && u.kind !== 'read') return;
+    if (u.bench && benchExhausted(u.bench)) return;
     const dx = pr.x - player.x;
     const dy = pr.y - player.y;
     const d = Math.hypot(dx, dy);
@@ -229,125 +224,18 @@ export function furnitureTarget(state: SimState): FurnitureTarget | null {
   return best;
 }
 
-function trapOn(map: TunnelMap, index: number): Trap | undefined {
-  return map.traps.find((t) => t.prop === index && t.armed);
-}
-
-/** The line on the prompt plate, or null. A noticed charge swaps it for the clip prompt. */
+/** The line on the prompt plate, or null. */
 export function furniturePrompt(state: SimState): string | null {
-  if (state.mode !== 'playing' || state.invOpen || state.search || state.reading) return null;
+  if (state.mode !== 'playing' || state.invOpen || state.bench || state.reading) return null;
   const t = furnitureTarget(state);
   if (!t) return null;
-  const trap = trapOn(state.map, t.index);
-  if (trap?.noticed) return 'CLIP THE WIRE';
   return t.prop.use!.verb;
 }
 
-export interface FurnitureHooks {
-  say: (text: string, t?: number) => void;
-  push: (e: import('./types').SimEvent) => void;
-  noise: (x: number, y: number, r: number) => void;
-  trigger: (trap: Trap) => void;
-  intel: () => void;
-}
-
-/** Begin working the prop in front of you. True if E was spent on it. */
-export function startFurniture(state: SimState, h: FurnitureHooks): boolean {
+/** Begin working the prop in front of you: its top-down view opens and the mouse is free. */
+export function startFurniture(state: SimState): boolean {
   const t = furnitureTarget(state);
   if (!t) return false;
-  const { prop, index } = t;
-  const u = prop.use!;
-  const p = state.player;
-  const trap = trapOn(state.map, index);
-  if (trap) {
-    // Not noticed (a noticed one was clipped before we got here): the lid takes the charge with it.
-    u.used = true;
-    h.say('A thread. Too late.', 2);
-    h.push({ type: 'rummage', kind: prop.kind });
-    h.trigger(trap);
-    return true;
-  }
-  if (u.kind === 'radio') {
-    const clip = (u.clip ?? 0) % 3;
-    u.clip = clip + 1;
-    h.push({ type: 'radio_tune', clip });
-    h.noise(prop.x, prop.y, SEARCH.radio!.noise);
-    h.say(
-      ['Static, then a voice counting numbers. It stops mid-count.', 'A thin whine. Somewhere a key taps, three short and one long.', 'Only hiss. You turn the knob down before it carries.'][clip]!,
-      4,
-    );
-    return true;
-  }
-  if (u.kind === 'read') {
-    state.reading = { title: u.doc!.title, lines: u.doc!.lines, map: !!u.doc!.map };
-    h.push({ type: 'rummage', kind: prop.kind });
-    return true;
-  }
-  if (u.kind === 'eat' && p.health >= 0.99) {
-    h.say(prop.kind === 'pot' ? 'Cold rice, still wrapped in leaf. You are not hungry enough to risk the noise.' : 'Bowls, wiped clean. You are not hungry.', 3);
-    return true;
-  }
-  const spec = SEARCH[prop.kind]!;
-  state.search = { prop: index, t: spec.t, total: spec.t };
-  h.push({ type: 'rummage', kind: prop.kind });
-  h.noise(prop.x, prop.y, spec.noise);
+  openBench(state, state.map.level, t.index);
   return true;
 }
-
-/** Called each tick while the hands are busy. */
-export function stepSearch(state: SimState, dt: number, h: FurnitureHooks): void {
-  const s = state.search;
-  if (!s) return;
-  s.t -= dt;
-  if (s.t > 0) return;
-  state.search = null;
-  const prop = state.map.props[s.prop];
-  const u = prop?.use;
-  if (!prop || !u) return;
-  const p = state.player;
-  u.used = true;
-  const spec = SEARCH[prop.kind]!;
-  if (u.kind === 'eat') {
-    p.health = Math.min(1, p.health + u.heal);
-    h.push({ type: 'eat' });
-    h.say(
-      prop.kind === 'pot'
-        ? 'Rice, cold and gritty. You eat with two fingers, and the pot tips and rings on the floor.'
-        : 'You pick at what is left in the bowls. It is enough to steady your hands.',
-      4,
-    );
-    h.noise(prop.x, prop.y, spec.noise);
-    return;
-  }
-  const loot = u.loot;
-  if (!loot) {
-    h.say(prop.kind === 'stove' ? 'Warm ash. Nothing but ash.' : prop.kind === 'cot' ? 'You run a hand under the blanket. Nothing.' : 'Nothing worth taking.', 3);
-  } else if (loot.kind === 'intel') {
-    give(p, 'intel', 1);
-    h.push({ type: 'pickup', item: 'intel' });
-    state.pickKind = 'intel';
-    p.pickT = 2.2;
-    h.intel();
-  } else if (give(p, loot.kind, loot.n)) {
-    h.push({ type: 'pickup', item: loot.kind });
-    state.pickKind = loot.kind;
-    p.pickT = 2.2;
-    h.say(FOUND[loot.kind] ?? 'You find something.', 3.2);
-  } else {
-    u.used = false;
-    u.loot = loot;
-    h.say('There is something in there, and you cannot carry more of it.', 3);
-    return;
-  }
-  h.noise(prop.x, prop.y, spec.noise);
-  if (u.doc && !u.doc.map) {
-    state.reading = { title: u.doc.title, lines: u.doc.lines, map: false };
-  }
-}
-
-const FOUND: Partial<Record<ItemKind, string>> = {
-  ammo: 'Loose rounds in a rag. You thumb them into a pocket.',
-  bandage: 'A strip of clean linen, rolled tight.',
-  matches: 'A box of matches, mostly dry.',
-  battery: 'A battery, wrapped in oiled paper.',
-};

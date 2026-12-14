@@ -5,7 +5,7 @@ export interface ItemDef {
   /** One line in the pack. */
   desc: string;
   /** What using it from the pack does; passive things only sit there and work. */
-  use?: 'heal' | 'load' | 'light' | 'equip';
+  use?: 'heal' | 'load' | 'light' | 'equip' | 'read';
   /** Verb on the use button. */
   verb?: string;
   mission?: boolean;
@@ -34,6 +34,8 @@ export const ITEM_DEFS: Record<ItemKind, ItemDef> = {
   charge: { name: 'SATCHEL CHARGE', desc: 'PLANT IT ON THE TARGET', max: 2, noun: 'CHARGE' },
   bar: { name: 'PRYING BAR', desc: 'FORCES BARRED HATCHES', max: 1, noun: 'PRYING BAR' },
   key: { name: 'IRON KEY', desc: 'OPENS A BARRED HATCH', max: 1, noun: 'KEY' },
+  brasskey: { name: 'BRASS KEY', desc: 'SMALL AND WORN. FITS A LOCK', max: 1, noun: 'BRASS KEY' },
+  note: { name: 'SCRAP OF PAPER', desc: 'SOMEONE\'S PENCILLED NUMBERS', use: 'read', verb: 'READ', max: 4, noun: 'SCRAP' },
   intel: { name: 'INTEL PAPERS', desc: 'TAKE THEM TO THE EXIT', max: 1, noun: 'PAPERS', mission: true },
   tags: { name: 'DOG TAGS', desc: 'BRING DANNY HOME', max: 1, noun: 'DOG TAGS', mission: true },
   codebook: { name: 'CODEBOOK', desc: 'THEIR CIPHER, ON PAPER', max: 1, noun: 'CODEBOOK', mission: true },
@@ -44,7 +46,7 @@ export const ITEM_DEFS: Record<ItemKind, ItemDef> = {
 
 /** Pack order: tools first, then supplies, then the mission's own papers. */
 export const ITEM_ORDER: ItemKind[] = [
-  'knife', 'cutters', 'bar', 'key', 'charge', 'bandage', 'ammo', 'battery', 'matches',
+  'knife', 'cutters', 'bar', 'key', 'brasskey', 'note', 'charge', 'bandage', 'ammo', 'battery', 'matches',
   'intel', 'tags', 'codebook', 'camera', 'mapcase', 'ledger',
 ];
 
@@ -90,6 +92,8 @@ const PICKUP_LINES: Record<ItemKind, string> = {
   bandage: 'A field dressing, still sealed.',
   matches: 'A tin of matches, dry.',
   battery: 'A fat cell for the torch. Still has a charge.',
+  brasskey: 'A small brass key, green at the teeth.',
+  note: 'Pencilled numbers on a scrap of paper.',
   knife: 'A short knife. Plain steel, wrapped grip.',
   cutters: 'Wire cutters. Now you can clip quietly.',
   charge: 'Another satchel charge.',
@@ -191,6 +195,15 @@ export function useItem(state: SimState, kind: ItemKind, hooks: ItemHooks): bool
       }
       hooks.say(kind === 'battery' ? 'The beam steadies, white again.' : 'A match flares. The torch coughs back to life.', 3);
       break;
+    }
+    case 'read': {
+      const n = state.notes[state.notes.length - 1];
+      if (!n) {
+        hooks.say('Nothing legible.', 2);
+        return false;
+      }
+      state.reading = { title: n.title, lines: n.lines, map: false };
+      return true;
     }
     case 'equip':
       p.knifeOut = !p.knifeOut;
