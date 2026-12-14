@@ -52,8 +52,22 @@ npm test               # sim, save, map shape, look/pitch, font glyph tests
 npm run verify:font    # rasterises the font and compares pixels back to the glyph table
 npm run verify:browser # builds preview/, drives it in Chromium at 1280x800 and 390x844
 npm run verify:traps    # stances, jump and the trap roster at 1280x800 and 390x844 (screenshots to /opt/cursor/artifacts)
-npm run verify:gameplay # enemy in the beam, hatch/trapdoor, trap blast, game over + retry (+ reduced motion)
+npm run verify:gameplay # enemy in the beam, hatch/trapdoor, trap blast, game over -> title (+ reduced motion)
+npm run verify:missions # title -> briefing -> descent -> mission HUDs -> complete screen, desktop + mobile
 ```
+
+## Missions and briefing
+
+Each run draws one of ten missions at random (never the same one twice in a row): rescue the POW
+"Jimmy", recover intel documents, destroy a supply cache with a charge, recover a radio codebook,
+map the network by reaching marked points, collect dog tags, plant a charge in an ammo store and
+get out before it blows, capture an officer's map case, photograph a hospital chamber's medical
+intel, or recon a camera's film. Placement, spawns and enemy count vary by mission and seed.
+
+Flow: title, mission draw, a hand-animated briefing in a sandbagged tent (general, map board with
+pins, typed subtitles, procedural radio/rotor/artillery ambience; skip with any key, click or tap),
+a dusk descent down the shaft, then play. Completing the objective at an exit shows the mission
+complete screen; any end returns to the title. Reduced motion removes swings and shakes.
 
 ## Gameplay
 

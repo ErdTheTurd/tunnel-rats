@@ -14,6 +14,7 @@ export class InputManager {
   private stanceDownPressed = false;
   private stanceUpPressed = false;
   private startPressed = false;
+  private skipPressed = false;
   private mutePressed = false;
   private pointerLocked = false;
   /** Pointer lock was refused or is unsupported (e.g. sandboxed iframe): plain hover turns the view. */
@@ -30,6 +31,9 @@ export class InputManager {
   ) {
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
+    window.addEventListener('pointerdown', () => {
+      this.skipPressed = true;
+    });
     window.addEventListener('blur', () => this.keys.clear());
     canvas.addEventListener('pointerdown', this.onPointerDown);
     canvas.addEventListener('pointermove', this.onPointerMove);
@@ -161,6 +165,7 @@ export class InputManager {
   private onKeyDown = (e: KeyboardEvent): void => {
     if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
     if (e.repeat) return;
+    if (e.code !== 'KeyM') this.skipPressed = true;
     this.keys.add(e.code);
     if (e.code === 'KeyF') this.flashlightPressed = true;
     if (e.code === 'KeyE') this.interactPressed = true;
@@ -249,6 +254,7 @@ export class InputManager {
       stanceDownPressed: this.stanceDownPressed,
       stanceUpPressed: this.stanceUpPressed,
       startPressed: this.startPressed,
+      skipPressed: this.skipPressed,
       mutePressed: this.mutePressed,
     };
 
@@ -258,6 +264,7 @@ export class InputManager {
     this.firePressed = false;
     this.interactPressed = false;
     this.startPressed = false;
+    this.skipPressed = false;
     this.jumpPressed = false;
     this.stanceDownPressed = false;
     this.stanceUpPressed = false;

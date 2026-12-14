@@ -51,6 +51,8 @@ async function scenes(browser, url, tag, ctxOpts, tap, videoDir) {
   await page.waitForTimeout(400);
   const ev = (fn, arg) => page.evaluate(fn, arg);
   const shot = (name) => page.screenshot({ path: join(outDir, `${name}-${tag}.png`) });
+  check(`${tag}: start opens the briefing`, (await ev(() => window.__tunnelRats.getMode())) === 'briefing');
+  await ev(() => window.__tunnelRats.start());
   check(`${tag}: mission started`, (await ev(() => window.__tunnelRats.getMode())) === 'playing');
 
   // --- enemy caught in the flashlight beam ---
@@ -157,7 +159,7 @@ async function scenes(browser, url, tag, ctxOpts, tap, videoDir) {
   await tap(page);
   await page.waitForTimeout(400);
   const again = await ev(() => ({ mode: window.__tunnelRats.getMode(), hp: window.__tunnelRats.sim().player.health }));
-  check(`${tag}: retry from the game-over screen`, again.mode === 'playing' && again.hp === 1, again);
+  check(`${tag}: game over returns to the title`, again.mode === 'title', again);
   const reduced = await ev(() => window.__tunnelRats.sim().reducedMotion);
   check(`${tag}: reduced-motion flag read from the OS`, reduced === (ctxOpts.reducedMotion === 'reduce'), reduced);
   check(`${tag}: no console errors`, errors.length === 0, errors);

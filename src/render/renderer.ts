@@ -1,10 +1,14 @@
 import { FOV } from '../game/constants';
 import { ceilAt, floorAt } from '../game/map';
 import { castRay, type RayHit, WIRE_KINDS } from '../game/sim';
+import { missionDef, objectiveHud, objectPrompt, visibleObjects } from '../game/missions';
+import { MISSION_ART, MISSION_WIDTH } from './missionSprites';
 import type { Enemy, SimState, Trap, TunnelMap } from '../game/types';
 import { EYE_COLOR, enemyBitmap } from './enemies';
-import { drawText, drawTextCentered, GLYPH_H, textWidth } from './font';
+import { drawText, drawTextCentered, GLYPH_H, textWidth, wrapText } from './font';
 import { PAL } from './palette';
+import { Briefing } from './briefing';
+import { Descent } from './descent';
 import { drawTitleScene } from './title';
 import {
   type Bitmap,
@@ -87,6 +91,8 @@ export class Renderer {
   private move = 0;
   private scratch = new Uint8ClampedArray(4);
   private punjiAt = new WeakMap<TunnelMap, Map<number, number>>();
+  private briefing = new Briefing();
+  private descent = new Descent();
   private nowMs = 0;
   private lastNow = 0;
 
@@ -145,6 +151,10 @@ export class Renderer {
     this.lastNow = now;
     if (state.mode === 'title') {
       drawTitleScene(this.bctx, this.w, this.h, now, state.reducedMotion, ui.touch, this.tex.walls[0]!);
+    } else if (state.mode === 'briefing') {
+      this.briefing.render(this.bctx, this.w, this.h, state, ui.touch, state.reducedMotion);
+    } else if (state.mode === 'descent') {
+      this.descent.render(this.bctx, this.w, this.h, state, state.reducedMotion);
     } else {
       this.drawWorld(state, now, dt);
       this.drawHud(state, ui);
@@ -152,6 +162,7 @@ export class Renderer {
         this.drawGameOver(state, ui);
       }
       if (state.mode === 'escaped') this.drawOverlay('DAYLIGHT', 'CLICK OR TAP TO RETURN');
+      if (state.mode === 'complete') this.drawComplete(state, ui);
     }
     this.blit();
   }
@@ -635,6 +646,7 @@ export class Renderer {
       boards.push({ x: e.x, y: e.y, bm, wWorld: dead ? 0.7 : 0.4, hang: false, enemy: e });
     }
     this.trapBoards(state, boards);
+    this.missionBoards(state, boards, now);
     const list = boards
       .map((p) => {
         const ddx = p.x - px0;
@@ -690,6 +702,23 @@ export class Renderer {
       g.fillRect(0, 0, w, h);
     }
     this.drawBlastFx(state, now);
+  }
+
+  private missionBoards(state: SimState, boards: Billboard[], now: number): void {
+    const ms = state.mission;
+    if (!ms) return;
+    for (const o of visibleObjects(state)) {
+      if (o.done) continue;
+      let bm: Bitmap;
+      if (o.kind === 'charge') bm = MISSION_ART.charge[Math.floor(now / 160) % 2 === 0 ? 0 : 1]!;
+      else bm = MISSION_ART[o.kind]!;
+      boards.push({ x: o.x, y: o.y, bm, wWorld: MISSION_WIDTH[o.kind] ?? 0.3, hang: false });
+    }
+    const pow = ms.pow;
+    if (pow && pow.level === state.map.level) {
+      const step = pow.moving ? ((Math.floor(pow.phase) & 1) + 1) : 0;
+      boards.push({ x: pow.x, y: pow.y, bm: MISSION_ART.powStand[step]!, wWorld: 0.38, hang: false });
+    }
   }
 
   /** Billboards for every trap that has a physical device. */
@@ -950,11 +979,50 @@ export class Renderer {
     if (player.swarmT > 0) status.push('STUNG');
     if (player.slowT > 0 && player.swarmT <= 0) status.push('HOBBLED');
     if (player.jumpH > 0.02) status.push('AIRBORNE');
+    const narrow = w < 300;
+    const hudTop = 60 + (narrow && state.mission ? 30 : 0);
     status.forEach((label, i) => {
       const lw = textWidth(label, 1) + 12;
-      this.panel(g, 4, 60 + i * 18, lw, 15);
-      drawText(g, label, 10, 64 + i * 18, label === 'AIRBORNE' ? PAL.textDim : '#d86a4a', 1, sh);
+      this.panel(g, 4, hudTop + i * 18, lw, 15);
+      drawText(g, label, 10, hudTop + 4 + i * 18, label === 'AIRBORNE' ? PAL.textDim : '#d86a4a', 1, sh);
     });
+
+    // The objective: a small plate, top centre on wide screens, under the stance plate on narrow ones.
+    if (state.mission && state.mode === 'playing') {
+      const o = objectiveHud(state);
+      const flash = state.mission.flash > 0 && Math.floor(this.nowMs / 120) % 2 === 0;
+      const lines = [o.title, o.line, o.extra].filter((l) => l.length > 0);
+      const maxChars = narrow ? Math.floor((w - 20) / 6) : Math.max(20, Math.floor((w - 170) / 6));
+      const wrapped: string[] = [];
+      for (const [i, l] of lines.entries()) {
+        if (l.length <= maxChars || i === 0) wrapped.push(l);
+        else wrapped.push(...wrapText(l, maxChars));
+      }
+      const ow = Math.max(...wrapped.map((l) => textWidth(l, 1))) + 12;
+      const oh = wrapped.length * 10 + 5;
+      const ox = narrow ? 4 : Math.max(82, Math.floor((w - ow) / 2));
+      const oy = narrow ? 60 : 4;
+      this.panel(g, ox, oy, ow, oh);
+      if (flash) {
+        g.fillStyle = PAL.blood;
+        g.fillRect(ox, oy, ow, 1);
+        g.fillRect(ox, oy + oh - 1, ow, 1);
+      }
+      wrapped.forEach((l, i) => {
+        const fuse = l.startsWith('FUSE');
+        const colour = i === 0 ? PAL.amber : fuse ? (state.mission!.fuse! < 8 ? '#e0583a' : PAL.lantern) : flash ? '#ffb090' : PAL.text;
+        drawText(g, l, ox + 6, oy + 4 + i * 10, colour, 1, sh);
+      });
+    }
+    if (state.mode === 'playing') {
+      const prompt = objectPrompt(state);
+      if (prompt) {
+        const label = `${ui.touch ? 'USE' : 'E'}  ${prompt}`;
+        const pw = textWidth(label, 1) + 12;
+        this.panel(g, Math.floor((w - pw) / 2), h - 40, pw, 15);
+        drawTextCentered(g, label, w / 2, h - 36, PAL.lantern, 1, sh);
+      }
+    }
 
     // Mouse hint
     if (!ui.touch && state.mode === 'playing') {
@@ -981,10 +1049,54 @@ export class Renderer {
     const tally = `TRAPS CLIPPED ${state.trapsDisarmed}   HUNTERS DOWN ${state.enemiesKilled}`;
     drawTextCentered(g, tally, w / 2, ty + GLYPH_H * scale + 28, PAL.textDim, 1, PAL.textShadow);
     if (state.deadT > 2.0) {
-      const label = ui.touch ? 'TAP TO TRY AGAIN' : 'CLICK OR PRESS E TO TRY AGAIN';
+      const label = ui.touch ? 'TAP FOR THE TITLE' : 'CLICK OR PRESS E FOR THE TITLE';
       const bw = textWidth(label, 1) + 16;
       this.panel(g, Math.floor((w - bw) / 2), ty + GLYPH_H * scale + 50, bw, 17);
       drawTextCentered(g, label, w / 2, ty + GLYPH_H * scale + 55, PAL.lantern, 1, PAL.textShadow);
+    }
+  }
+
+  private drawComplete(state: SimState, ui: RenderUi): void {
+    const g = this.bctx;
+    const { w, h } = this;
+    const ms = state.mission;
+    const t = state.sceneT;
+    const a = Math.min(0.88, t * 0.9);
+    g.fillStyle = `rgba(10,8,5,${a.toFixed(2)})`;
+    g.fillRect(0, 0, w, h);
+    if (a < 0.3 || !ms) return;
+    const def = missionDef(ms.id);
+    const sc = w >= 300 ? 2 : 1;
+    const sh = PAL.textShadow;
+    const maxChars = Math.max(18, Math.floor((w - 28) / 6));
+    const debrief = wrapText(def.debrief, maxChars);
+    const ty = Math.max(14, Math.floor(h * 0.18));
+    drawTextCentered(g, 'MISSION COMPLETE', w / 2, ty, PAL.lantern, sc, sh);
+    drawTextCentered(g, def.name, w / 2, ty + GLYPH_H * sc + 8, PAL.amber, 1, sh);
+    // a ruled strip: the debrief, then the numbers
+    const bw = Math.min(w - 16, maxChars * 6 + 16);
+    const bx = Math.floor((w - bw) / 2);
+    const by = ty + GLYPH_H * sc + 26;
+    const bh = debrief.length * 10 + 8;
+    this.panel(g, bx, by, bw, bh);
+    debrief.forEach((l, i) => drawText(g, l, bx + 8, by + 5 + i * 10, PAL.text, 1, sh));
+    const secs = Math.floor(ms.clock);
+    const time = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
+    const rows: [string, string][] = [
+      ['TIME BELOW', time],
+      ['HUNTERS DOWN', String(state.enemiesKilled)],
+      ['TRAPS CLIPPED', String(state.trapsDisarmed)],
+    ];
+    rows.forEach(([k, v], i) => {
+      const y = by + bh + 12 + i * 12;
+      drawText(g, k, bx + 8, y, PAL.textDim, 1, sh);
+      drawText(g, v, bx + bw - 8 - textWidth(v, 1), y, PAL.text, 1, sh);
+      g.fillStyle = PAL.panelEdge;
+      g.fillRect(bx + 8, y + 9, bw - 16, 1);
+    });
+    if (t > 1.2) {
+      const label = ui.touch ? 'TAP TO RETURN TO THE TITLE' : 'CLICK OR PRESS ANY KEY TO RETURN';
+      drawTextCentered(g, label, w / 2, by + bh + 12 + rows.length * 12 + 10, Math.floor(this.nowMs / 500) % 2 === 0 ? PAL.lantern : PAL.textDim, 1, sh);
     }
   }
 

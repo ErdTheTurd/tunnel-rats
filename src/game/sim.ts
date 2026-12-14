@@ -1,5 +1,8 @@
 import {
+  DESCENT_CLICK,
+  DESCENT_DURATION,
   DT,
+  SKIP_GRACE,
   FLASHLIGHT_RANGE,
   LISTEN_TRIGGER_DIST,
   PISTOL_AMMO_START,
@@ -8,7 +11,6 @@ import {
   JUMP_GRAVITY,
   JUMP_VELOCITY,
   PLAYER_RADIUS,
-  STANCE_CLEARANCE,
   STANCE_EYE,
   STANCE_NOISE_LOUD,
   STANCE_NOISE_SOFT,
@@ -17,10 +19,13 @@ import {
   STRAFE_SPEED,
   TURN_SPEED,
 } from './constants';
+import { exitAllowed, missionInteract, drawMission, setupMission, updateMission, type MissionHooks } from './missions';
+import { mulberry32 } from './rng';
 import { alertEnemies, enemyStereo, updateEnemies, type AiHooks } from './ai';
 import { bfsDistances, createLevels } from './levels';
-import { ceilAt, floorAt, isExit, isSolid } from './map';
-import type { Door, Enemy, InputFrame, PlayerState, SimEvent, SimState, Trap, TrapKind, TunnelMap } from './types';
+import { clearanceAt, floorAt, isExit, isSolid, maxStanceAt } from './map';
+import { briefTimeline } from './cutscene';
+import type { Door, Enemy, InputFrame, MissionId, PlayerState, SimEvent, SimState, Trap, TrapKind, TunnelMap } from './types';
 
 function freshPlayer(map: TunnelMap): PlayerState {
   return {
@@ -74,10 +79,23 @@ export function createSim(reducedMotion = false): SimState {
     deathCause: '',
     enemiesKilled: 0,
     noises: [],
+    mission: null,
+    lastMission: null,
+    sceneT: 0,
+    runSeed: 1,
   };
 }
 
-export function startMission(state: SimState): void {
+export interface StartOptions {
+  mission?: MissionId;
+  seed?: number;
+}
+
+/**
+ * Builds a fresh set of levels and drops the player in. With a mission, the layout is
+ * varied from the seed; without one it is the plain escape map used by the tests.
+ */
+export function startMission(state: SimState, opts: StartOptions = {}): void {
   state.levels = createLevels();
   state.map = state.levels[0]!;
   state.player = freshPlayer(state.map);
@@ -95,10 +113,47 @@ export function startMission(state: SimState): void {
   state.deathCause = '';
   state.enemiesKilled = 0;
   state.noises = [];
-  state.message = 'Move slow. Watch the floor. Listen.';
-  state.messageT = 4;
+  state.message = null;
+  state.messageT = 0;
+  state.mission = null;
+  state.sceneT = 0;
+  if (opts.mission) setupMission(state, opts.mission, opts.seed ?? 1);
   push(state, { type: 'flashlight_toggle', on: true });
 }
+
+/** Title to briefing: draws the mission, builds its layout from the seed and starts the cutscene. */
+export function startRun(state: SimState, seed: number): void {
+  const id = drawMission(mulberry32(seed), state.lastMission);
+  startMission(state, { mission: id, seed });
+  state.lastMission = id;
+  state.runSeed = seed;
+  state.mode = 'briefing';
+  state.sceneT = 0;
+  state.events.push({ type: 'scene', scene: 'briefing' });
+}
+
+function enterDescent(state: SimState): void {
+  state.mode = 'descent';
+  state.sceneT = 0;
+  state.events.push({ type: 'scene', scene: 'descent' });
+}
+
+function enterTunnels(state: SimState): void {
+  state.mode = 'playing';
+  state.sceneT = 0;
+  state.time = 0;
+  state.fade = 1;
+  state.player.flashlightOn = true;
+  state.events.push({ type: 'scene', scene: 'end' });
+}
+
+const missionHooks = (state: SimState): MissionHooks => ({
+  push: (e) => push(state, e),
+  say: (t, secs) => say(state, t, secs),
+  noise: (x, y, r) => makeNoise(state, x, y, r),
+  hurt: (a, c) => hurtPlayer(state, a, c),
+  die: (c) => drain(state, 2, c),
+});
 
 function push(state: SimState, e: SimEvent): void {
   state.events.push(e);
@@ -147,20 +202,7 @@ const hooks = (state: SimState): AiHooks => ({
   noise: (x, y, r) => makeNoise(state, x, y, r),
 });
 
-/** Floor-to-ceiling room at a point, sampled around the body. */
-export function clearanceAt(map: TunnelMap, x: number, y: number): number {
-  let c = 9;
-  for (const [dx, dy] of [[0, 0], [0.16, 0], [-0.16, 0], [0, 0.16], [0, -0.16]] as const) {
-    c = Math.min(c, ceilAt(map, x + dx, y + dy) - floorAt(map, x + dx, y + dy));
-  }
-  return c;
-}
-
-/** Tallest stance the ceiling allows here. */
-export function maxStanceAt(map: TunnelMap, x: number, y: number): 0 | 1 | 2 {
-  const c = clearanceAt(map, x, y);
-  return c >= STANCE_CLEARANCE[2] ? 2 : c >= STANCE_CLEARANCE[1] ? 1 : 0;
-}
+export { clearanceAt, maxStanceAt };
 
 function cellFloor(map: TunnelMap, x: number, y: number): number {
   const cx = Math.floor(x);
@@ -579,6 +621,7 @@ function travel(state: SimState, door: Door): void {
 function interact(state: SimState): void {
   const { player, map } = state;
   if (disarmNearest(state)) return;
+  if (missionInteract(state, missionHooks(state))) return;
   let best: Door | null = null;
   let bestD = 1.25;
   for (const door of map.doors) {
@@ -742,13 +785,40 @@ export function stepSim(state: SimState, input: InputFrame, dt = DT): void {
   for (const n of state.noises) n.t += dt;
 
   if (state.mode === 'title') {
-    if (input.startPressed) startMission(state);
+    if (input.startPressed) startRun(state, state.runSeed);
+    return;
+  }
+
+  const skip = !!input.skipPressed || input.startPressed;
+  if (state.mode === 'briefing') {
+    state.sceneT += dt;
+    if ((skip && state.sceneT > SKIP_GRACE) || state.sceneT >= briefTimeline(state.mission!.id).total) enterDescent(state);
+    return;
+  }
+  if (state.mode === 'descent') {
+    const before = state.sceneT;
+    state.sceneT += dt;
+    const clicked = before < DESCENT_CLICK && state.sceneT >= DESCENT_CLICK;
+    const done = state.sceneT >= DESCENT_DURATION || (skip && state.sceneT > SKIP_GRACE);
+    if (clicked || (done && before < DESCENT_CLICK)) push(state, { type: 'flashlight_toggle', on: true });
+    if (done) enterTunnels(state);
+    return;
+  }
+  if (state.mode === 'complete') {
+    state.sceneT += dt;
+    if (state.sceneT > 1.2 && (skip || input.interactPressed)) {
+      state.mode = 'title';
+      state.sceneT = 0;
+    }
     return;
   }
 
   if (state.mode === 'dead') {
     state.deadT += dt;
-    if (state.deadT > 2.0 && (input.startPressed || input.interactPressed)) startMission(state);
+    if (state.deadT > 2.0 && (input.startPressed || input.interactPressed)) {
+      state.mode = 'title';
+      state.mission = null;
+    }
     return;
   }
   if (state.mode === 'escaped') {
@@ -859,11 +929,20 @@ export function stepSim(state: SimState, input: InputFrame, dt = DT): void {
   if (state.mode === 'playing') updateEnemies(state, dt, hooks(state));
   void FLASHLIGHT_RANGE;
 
+  if (state.mode === 'playing') updateMission(state, dt, missionHooks(state));
+
   if (state.mode === 'playing' && isExit(state.map, p.x, p.y)) {
-    state.mode = 'escaped';
-    state.escaped = true;
-    say(state, 'Daylight. You made it out.', 5);
-    push(state, { type: 'escape' });
+    if (!state.mission) {
+      state.mode = 'escaped';
+      state.escaped = true;
+      say(state, 'Daylight. You made it out.', 5);
+      push(state, { type: 'escape' });
+    } else if (exitAllowed(state, missionHooks(state))) {
+      state.mode = 'complete';
+      state.escaped = true;
+      state.sceneT = 0;
+      push(state, { type: 'escape' });
+    }
   }
 }
 

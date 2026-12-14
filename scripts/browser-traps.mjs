@@ -49,6 +49,8 @@ async function scenes(browser, url, tag, ctxOpts, tap) {
   const ev = (fn, arg) => page.evaluate(fn, arg);
   const shot = (name) => page.screenshot({ path: join(outDir, `${name}-${tag}.png`) });
   const touch = !!ctxOpts.hasTouch;
+  check(`${tag}: start opens the briefing`, (await ev(() => window.__tunnelRats.getMode())) === 'briefing');
+  await ev(() => window.__tunnelRats.start());
   check(`${tag}: mission started`, (await ev(() => window.__tunnelRats.getMode())) === 'playing');
 
   await ev(() => {

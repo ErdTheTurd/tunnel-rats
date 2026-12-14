@@ -44,14 +44,17 @@ export function drawTitleScene(
   const sh = PAL.textShadow;
   // Controls panel
   const rows = touch
-    ? [['STICK', 'CRAWL'], ['DRAG', 'LOOK AROUND'], ['LIGHT', 'FLASHLIGHT']]
+    ? [['STICK', 'CRAWL'], ['DRAG', 'LOOK AROUND'], ['LIGHT', 'FLASHLIGHT'], ['USE', 'CLIP / USE'], ['UP DN', 'STANCE'], ['JUMP', 'HOP']]
     : [
         ['WASD', 'CRAWL'],
         ['MOUSE', 'LOOK'],
         ['ARROWS', 'TURN'],
         ['ESC', 'FREE MOUSE'],
         ['F', 'FLASHLIGHT'],
-        ['E', 'CLIP WIRE'],
+        ['E', 'CLIP / USE'],
+        ['C X', 'STANCE'],
+        ['SPACE', 'JUMP'],
+        ['SHIFT', 'CREEP'],
         ['R', 'FIRE'],
         ['M', 'MUTE'],
       ];

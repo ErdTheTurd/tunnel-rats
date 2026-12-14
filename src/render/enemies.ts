@@ -13,6 +13,7 @@ const CLOTH: Record<number, [string, string, string]> = {
   1: ['#17171c', '#2c2d36', '#474a56'],
   2: ['#2c3024', '#454b36', '#67704f'],
   3: ['#262c33', '#3b4753', '#586a78'],
+  4: ['#2a2e1c', '#434a2c', '#656f45'],
 };
 
 const BASE: Record<string, string> = {
@@ -53,8 +54,8 @@ function toBitmap(c: Canvas, variant: number): Bitmap {
   return { w: c.w, h: c.h, px };
 }
 
-type HeadGear = 'wrap' | 'hat' | 'band' | 'hood';
-const GEAR: HeadGear[] = ['wrap', 'hat', 'band', 'hood'];
+type HeadGear = 'wrap' | 'hat' | 'band' | 'hood' | 'cap';
+const GEAR: HeadGear[] = ['wrap', 'hat', 'band', 'hood', 'cap'];
 
 function head(c: Canvas, cx: number, cy: number, gear: HeadGear, view: 'front' | 'side' | 'back'): void {
   const sideShift = view === 'side' ? 2 : 0;
@@ -97,6 +98,19 @@ function head(c: Canvas, cx: number, cy: number, gear: HeadGear, view: 'front' |
     c.ellipse(cx + sideShift, cy - 5, 11, 3, 'W');
     c.ellipse(cx + sideShift, cy - 6, 7, 3, 'w');
     for (let x = cx - 10; x <= cx + 10; x += 3) c.set(x + sideShift, cy - 5, 'w');
+    c.rect(cx - 3 + sideShift, cy + 3, cx + 3 + sideShift, cy + 4, 'V');
+  } else if (gear === 'cap') {
+    // a peaked officer's cap: olive crown, a dark band, a brass badge and a short brim
+    c.rect(cx - 5 + sideShift, cy - 8, cx + 5 + sideShift, cy - 5, 's');
+    c.rect(cx - 5 + sideShift, cy - 8, cx - 4 + sideShift, cy - 5, 't');
+    c.rect(cx - 5 + sideShift, cy - 5, cx + 5 + sideShift, cy - 4, 'S');
+    if (view === 'front') {
+      c.rect(cx - 6, cy - 3, cx + 6, cy - 3, 'B');
+      c.rect(cx - 1, cy - 7, cx + 1, cy - 6, 'd');
+    } else if (view === 'side') {
+      c.rect(cx + 4, cy - 3, cx + 9, cy - 3, 'B');
+      c.set(cx + 3, cy - 6, 'd');
+    }
     c.rect(cx - 3 + sideShift, cy + 3, cx + 3 + sideShift, cy + 4, 'V');
   } else if (gear === 'band') {
     c.rect(cx - 5 + sideShift, cy - 5, cx + 5 + sideShift, cy - 4, 'z');
@@ -162,6 +176,12 @@ function front(variant: number, step: 0 | 1 | 2, attack: boolean): Bitmap {
     knife(c, 31, 44);
     c.set(31, 36, 'k');
   }
+  if (variant === 4) {
+    c.rect(4, 32, 11, 40, 'b');
+    c.rect(4, 32, 11, 33, 'd');
+    c.rect(7, 35, 8, 36, 'd');
+    c.rect(9, 17, 10, 32, 'w');
+  }
   c.rect(14, 15, 22, 17, 'k');
   head(c, 18, attack ? 9 : 10, GEAR[variant]!, 'front');
   c.ink();
@@ -211,6 +231,11 @@ function back(variant: number, step: 0 | 1 | 2): Bitmap {
   c.rect(17, 18, 18, 30, 'o');
   arm(c, 5, 9, 18, 36);
   arm(c, 27, 31, 18, 36);
+  if (variant === 4) {
+    c.rect(24, 32, 31, 40, 'b');
+    c.rect(24, 32, 31, 33, 'd');
+    c.rect(26, 17, 27, 32, 'w');
+  }
   c.rect(14, 15, 22, 17, 'k');
   head(c, 18, 10, GEAR[variant]!, 'back');
   c.ink();
@@ -267,7 +292,7 @@ export function enemyBitmap(
 /** Every distinct frame, for tests and the sprite-sheet dump. */
 export function allEnemyFrames(): Bitmap[] {
   const out: Bitmap[] = [];
-  for (let v = 0; v < 4; v++) {
+  for (let v = 0; v < 5; v++) {
     for (const view of ['front', 'side', 'back'] as const) {
       for (const step of [0, 1, 2] as const) out.push(enemyBitmap(v, view, step, false, false, false));
     }
