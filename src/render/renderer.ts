@@ -10,6 +10,7 @@ import { ITEM_ART, ITEM_WORLD_W, PROP_ART } from './itemSprites';
 import { BATTERY_MAX, BATTERY_START, ITEM_DEFS, packList, pickupTarget } from '../game/items';
 import { meleeHint } from '../game/melee';
 import { PACK_CLOSE, PACK_USE } from '../game/sim';
+import { drawControlsCard, drawControlsHint, drawPause } from './controlsCard';
 import { DISPLAY_H, drawDisplay } from './display';
 import { drawText, drawTextCentered, textWidth, wrapText } from './font';
 import { drawTitle, fitTitle, titleHeight } from './hudType';
@@ -206,6 +207,8 @@ export class Renderer {
       if (state.mode === 'escaped') this.drawOverlay('DAYLIGHT', 'CLICK OR TAP TO RETURN');
       if (state.mode === 'complete') this.drawComplete(state, ui);
     }
+    if (state.card) drawControlsCard(this.bctx, this.w, this.h, ui.touch);
+    else if (state.paused && state.mode === 'playing') drawPause(this.bctx, this.w, this.h, ui.touch);
     this.blit();
   }
 
@@ -1150,6 +1153,10 @@ export class Renderer {
     }
     this.packRects = [];
     if (state.invOpen) this.drawPack(state, ui);
+    else if (!state.card && !state.paused && state.time < 60) {
+      const a = Math.min(1, (60 - state.time) / 6);
+      drawControlsHint(g, w, ui.muted ? 56 : 38, ui.touch, 0.8 * a);
+    }
     void DISPLAY_H;
   }
 
@@ -1395,7 +1402,7 @@ export class Renderer {
     }
 
     // Mouse hint
-    if (!ui.touch && state.mode === 'playing') {
+    if (!ui.touch && state.mode === 'playing' && !state.paused && !state.card) {
       if (!ui.locked && !ui.hover) {
         drawTextCentered(g, 'CLICK TO LOOK', w / 2, h - 12, PAL.amber, 1, sh);
       }

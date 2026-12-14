@@ -63,6 +63,7 @@ export function drawTitleScene(
         ['R', 'FIRE'],
         ['M', 'MUTE'],
         ['- =', 'VOLUME'],
+        ['H', 'CONTROLS'],
       ];
   const twoCol = !touch;
   const nRows = twoCol ? Math.ceil(rows.length / 2) : rows.length;

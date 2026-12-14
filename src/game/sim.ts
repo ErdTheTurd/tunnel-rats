@@ -93,6 +93,8 @@ export function createSim(reducedMotion = false): SimState {
     sceneT: 0,
     runSeed: 1,
     invOpen: false,
+    card: false,
+    paused: false,
     pickKind: null,
     roomId: '',
     roomT: 0,
@@ -132,6 +134,8 @@ export function startMission(state: SimState, opts: StartOptions = {}): void {
   state.mission = null;
   state.sceneT = 0;
   state.invOpen = false;
+  state.card = false;
+  state.paused = false;
   state.pickKind = null;
   state.roomId = '';
   state.roomT = 0;
@@ -839,6 +843,14 @@ export function stepSim(state: SimState, input: InputFrame, dt = DT): void {
   for (const n of state.noises) n.t += dt;
 
   if (state.mode === 'title') {
+    if (state.card) {
+      if (input.controlsPressed || input.clickPressed) state.card = false;
+      return;
+    }
+    if (input.controlsPressed) {
+      state.card = true;
+      return;
+    }
     if (input.startPressed) startRun(state, state.runSeed);
     return;
   }
@@ -884,6 +896,17 @@ export function stepSim(state: SimState, input: InputFrame, dt = DT): void {
   }
 
   const p = state.player;
+  if (input.controlsPressed) state.card = !state.card;
+  if (input.pausePressed) {
+    state.paused = !state.paused;
+    state.card = false;
+  }
+  if (input.pauseSet && !state.card) state.paused = true;
+  if (state.card || state.paused) {
+    if (state.card && input.clickPressed) state.card = false;
+    else if (state.paused && !state.card && input.clickPressed) state.paused = false;
+    return;
+  }
   if (input.inventoryPressed) {
     state.invOpen = !state.invOpen;
     state.invSel = 0;

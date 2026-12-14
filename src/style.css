@@ -166,6 +166,17 @@ body[data-mode='playing'] #audio-ui {
   }
 }
 
+#btn-help {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 2px solid #4b2616;
+  background: #1c0f09;
+  color: #e6d8b8;
+  font: 700 14px/1 monospace;
+  cursor: pointer;
+}
+
 #btn-mute {
   width: 56px;
   height: 24px;

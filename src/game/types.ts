@@ -398,6 +398,10 @@ export interface SimState {
   sceneT: number;
   runSeed: number;
   invOpen: boolean;
+  /** The controls card is up. */
+  card: boolean;
+  /** Paused (P, or the mouse was released). */
+  paused: boolean;
   /** What was last picked up (for the toast) and the room you are in (for the caption). */
   pickKind: ItemKind | null;
   roomId: string;
@@ -433,6 +437,14 @@ export interface InputFrame {
   mutePressed: boolean;
   /** Any key, click or tap: skips cutscenes. */
   skipPressed?: boolean;
+  /** H or F1: open or close the controls card. */
+  controlsPressed?: boolean;
+  /** P: pause or resume. */
+  pausePressed?: boolean;
+  /** The mouse was released from the game: pause (never resumes). */
+  pauseSet?: boolean;
+  /** A click or tap on the game view (resumes from pause, closes the card). */
+  clickPressed?: boolean;
 }
 
 export interface SaveData {
