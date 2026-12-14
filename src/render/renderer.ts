@@ -18,6 +18,8 @@ import { makeTextureSet, TEX_W, type TextureSet } from './textures';
 export interface RenderUi {
   /** Pointer lock is held. */
   locked: boolean;
+  /** Fallback hover-look is active (no pointer lock available). */
+  hover?: boolean;
   touch: boolean;
   muted: boolean;
 }
@@ -584,9 +586,9 @@ export class Renderer {
 
     // Mouse hint
     if (!ui.touch && state.mode === 'playing') {
-      if (!ui.locked) {
+      if (!ui.locked && !ui.hover) {
         drawTextCentered(g, 'CLICK TO LOOK', w / 2, h - 12, PAL.amber, 1, sh);
-      } else if (state.time < 8) {
+      } else if (ui.locked && state.time < 8) {
         drawTextCentered(g, 'ESC RELEASES MOUSE', w / 2, h - 12, PAL.textDim, 1, sh);
       }
     }

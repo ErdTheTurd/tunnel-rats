@@ -136,6 +136,51 @@ async function desktop(browser, url, videoDir) {
   return { errors, videoPath };
 }
 
+async function lockScenarios(browser, url) {
+  // 1) Normal: one click starts and locks; hover (no button) turns the view; Esc then click relocks.
+  let context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  let page = await context.newPage();
+  await page.goto(url, { waitUntil: 'networkidle' });
+  await page.mouse.click(640, 400);
+  await page.waitForTimeout(400);
+  check('one click starts and locks', (await page.evaluate(() => window.__tunnelRats.isLocked())) === true);
+  let a0 = (await page.evaluate(() => window.__tunnelRats.getPlayer())).angle;
+  for (let i = 1; i <= 10; i++) await page.mouse.move(640 + i * 10, 400);
+  await page.waitForTimeout(200);
+  let a1 = (await page.evaluate(() => window.__tunnelRats.getPlayer())).angle;
+  check('locked: moving mouse with no button turns view', a1 - a0 > 0.1, { a0, a1 });
+  await page.evaluate(() => document.exitPointerLock());
+  await page.waitForTimeout(1300);
+  check('lock lost after release', (await page.evaluate(() => window.__tunnelRats.isLocked())) === false);
+  await page.screenshot({ path: join(outDir, 'lock-lost-click-to-look.png') });
+  await page.mouse.click(640, 400);
+  await page.waitForTimeout(400);
+  check('next click relocks', (await page.evaluate(() => window.__tunnelRats.isLocked())) === true);
+  await context.close();
+
+  // 2) Pointer lock unavailable (as in a sandboxed iframe): plain hover turns the view.
+  context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  await context.addInitScript(() => {
+    HTMLCanvasElement.prototype.requestPointerLock = function () {
+      setTimeout(() => document.dispatchEvent(new Event('pointerlockerror')), 0);
+    };
+  });
+  page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  await page.goto(url, { waitUntil: 'networkidle' });
+  await page.mouse.click(640, 400);
+  await page.waitForTimeout(400);
+  check('fallback: click still starts', (await page.evaluate(() => window.__tunnelRats.getMode())) === 'playing');
+  a0 = (await page.evaluate(() => window.__tunnelRats.getPlayer())).angle;
+  for (let i = 1; i <= 10; i++) await page.mouse.move(640 + i * 10, 400);
+  await page.waitForTimeout(200);
+  a1 = (await page.evaluate(() => window.__tunnelRats.getPlayer())).angle;
+  check('fallback: hover with no button turns view', a1 - a0 > 0.1 && (await page.evaluate(() => window.__tunnelRats.isLocked())) === false, { a0, a1 });
+  check('fallback: no page errors', errors.length === 0, errors);
+  await context.close();
+}
+
 async function mobile(browser, url) {
   const context = await browser.newContext({
     viewport: { width: 390, height: 844 },
@@ -192,6 +237,7 @@ const browser = await chromium.launch({ headless: true });
 
 try {
   const d = await desktop(browser, url, videoDir);
+  await lockScenarios(browser, url);
   const m = await mobile(browser, url);
   const bad = [...d.errors, ...m.errors];
   check('no console errors', bad.length === 0, bad);

@@ -13,9 +13,9 @@ export class InputManager {
   private startPressed = false;
   private mutePressed = false;
   private pointerLocked = false;
-  /** Mouse drag-look, used only if the browser refuses pointer lock. */
-  private mouseDown = false;
-  private lockFailed = false;
+  /** Pointer lock was refused or is unsupported (e.g. sandboxed iframe): plain hover turns the view. */
+  private lockUnavailable = false;
+  private hoverValid = false;
   private lookPointer: number | null = null;
   private lastX = 0;
   private lastY = 0;
@@ -31,11 +31,15 @@ export class InputManager {
     canvas.addEventListener('pointerdown', this.onPointerDown);
     canvas.addEventListener('pointermove', this.onPointerMove);
     canvas.addEventListener('pointerup', this.onPointerUp);
+    canvas.addEventListener('pointerleave', () => {
+      this.hoverValid = false;
+    });
     canvas.addEventListener('pointercancel', this.onPointerUp);
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     document.addEventListener('pointerlockchange', this.onLockChange);
     document.addEventListener('pointerlockerror', () => {
-      this.lockFailed = true;
+      this.lockUnavailable = true;
+      this.hoverValid = false;
     });
 
     this.setupTouch();
@@ -45,6 +49,30 @@ export class InputManager {
 
   get locked(): boolean {
     return this.pointerLocked;
+  }
+
+  /** Fallback look with no button held, because pointer lock can't be had. */
+  get hoverLook(): boolean {
+    return this.lockUnavailable && !this.pointerLocked;
+  }
+
+  private requestLock(): void {
+    if (this.pointerLocked) return;
+    if (typeof this.canvas.requestPointerLock !== 'function') {
+      this.lockUnavailable = true;
+      return;
+    }
+    try {
+      const r = this.canvas.requestPointerLock() as unknown;
+      if (r && typeof (r as Promise<void>).catch === 'function') {
+        (r as Promise<void>).catch(() => {
+          this.lockUnavailable = true;
+          this.hoverValid = false;
+        });
+      }
+    } catch {
+      this.lockUnavailable = true;
+    }
   }
 
   private setTouch(on: boolean): void {
@@ -138,19 +166,7 @@ export class InputManager {
   private onPointerDown = (e: PointerEvent): void => {
     this.startPressed = true;
     if (e.pointerType === 'mouse') {
-      this.mouseDown = true;
-      if (!this.pointerLocked && !this.lockFailed) {
-        try {
-          const r = this.canvas.requestPointerLock?.() as unknown;
-          if (r && typeof (r as Promise<void>).catch === 'function') {
-            (r as Promise<void>).catch(() => {
-              this.lockFailed = true;
-            });
-          }
-        } catch {
-          this.lockFailed = true;
-        }
-      }
+      this.requestLock();
       this.lastX = e.clientX;
       this.lastY = e.clientY;
       return;
@@ -168,8 +184,9 @@ export class InputManager {
     if (e.pointerType === 'mouse') {
       if (this.pointerLocked) {
         this.applyMouse(e.movementX, e.movementY);
-      } else if (this.mouseDown && this.lockFailed) {
-        this.applyMouse(e.clientX - this.lastX, e.clientY - this.lastY);
+      } else if (this.lockUnavailable) {
+        if (this.hoverValid) this.applyMouse(e.clientX - this.lastX, e.clientY - this.lastY);
+        this.hoverValid = true;
       }
       this.lastX = e.clientX;
       this.lastY = e.clientY;
@@ -185,8 +202,7 @@ export class InputManager {
   };
 
   private onPointerUp = (e: PointerEvent): void => {
-    if (e.pointerType === 'mouse') this.mouseDown = false;
-    else if (this.lookPointer === e.pointerId) this.lookPointer = null;
+    if (e.pointerType !== 'mouse' && this.lookPointer === e.pointerId) this.lookPointer = null;
   };
 
   private applyMouse(dx: number, dy: number): void {
@@ -196,6 +212,7 @@ export class InputManager {
 
   private onLockChange = (): void => {
     this.pointerLocked = document.pointerLockElement === this.canvas;
+    if (this.pointerLocked) this.lockUnavailable = false;
   };
 
   sample(): InputFrame {
