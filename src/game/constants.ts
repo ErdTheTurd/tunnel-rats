@@ -14,9 +14,9 @@ export const MOUSE_SENS = 0.0022;
 export const TOUCH_LOOK_SENS = 0.0035;
 
 export const PLAYER_RADIUS = 0.18;
-export const FLASHLIGHT_RANGE = 8.5;
-export const DARK_RANGE = 2.6;
-export const FOV = Math.PI / 2.75;
+export const FLASHLIGHT_RANGE = 9.5;
+export const DARK_RANGE = 3.0;
+export const FOV = Math.PI / 2.55;
 
 export const PISTOL_COOLDOWN = 0.85;
 export const PISTOL_AMMO_START = 6;

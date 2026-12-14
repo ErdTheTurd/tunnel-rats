@@ -82,36 +82,82 @@ export class Renderer {
     g.fillStyle = PAL.clay0;
     g.fillRect(0, 0, VIEW_W, VIEW_H);
 
-    // Handmade period backdrop: dirt bands + tunnel mouth
+    // Dirt bank / jungle-floor bands
     for (let y = 0; y < VIEW_H; y++) {
       const t = y / VIEW_H;
-      g.fillStyle = shade(PAL.clay1, 0.35 + t * 0.5);
+      g.fillStyle = shade(PAL.clay1, 0.4 + t * 0.45);
       if ((y & 1) === 0) g.fillRect(0, y, VIEW_W, 1);
     }
+    // Olive scrub at top of bank
+    g.fillStyle = PAL.oliveDark;
+    for (let x = 0; x < VIEW_W; x += 3) {
+      if ((x * 7) % 5 !== 0) g.fillRect(x, 96 + ((x * 3) % 5), 2, 3);
+    }
 
-    // Tunnel arch silhouette
-    g.fillStyle = PAL.void;
-    g.beginPath();
-    g.moveTo(90, VIEW_H);
-    g.quadraticCurveTo(160, 40, 230, VIEW_H);
-    g.fill();
-    g.fillStyle = shade(PAL.amber, 0.15);
-    g.fillRect(150, 110, 20, 40);
+    // Irregular dirt mound + dug shaft (pixel rim, not a flat rectangle)
+    const cx = 160;
+    const mouthTop = 118;
+    // Mound body
+    for (let y = 110; y < VIEW_H; y++) {
+      for (let x = 70; x < 250; x++) {
+        const dx = (x - cx) / 78;
+        const dy = (y - 130) / 55;
+        const mound = dx * dx + dy * dy;
+        if (mound < 1.0 && y > 108) {
+          const edge = mound > 0.82;
+          const n = ((x * 13) ^ (y * 7)) & 3;
+          if (edge) g.fillStyle = n ? PAL.clay3 : PAL.oliveDark;
+          else if (n === 0) g.fillStyle = PAL.damp;
+          else if (n === 1) g.fillStyle = PAL.clay2;
+          else g.fillStyle = PAL.clay3;
+          g.fillRect(x, y, 1, 1);
+        }
+      }
+    }
+
+    // Dug elliptical mouth with stepped rim
+    for (let y = mouthTop; y < VIEW_H; y++) {
+      for (let x = cx - 48; x <= cx + 48; x++) {
+        const dx = (x - cx) / 42;
+        const dy = (y - (mouthTop + 36)) / 58;
+        const e = dx * dx + dy * dy;
+        if (e < 1) {
+          if (e > 0.78) g.fillStyle = PAL.clay1;
+          else if (e > 0.55) g.fillStyle = '#12100c';
+          else if (e > 0.28) g.fillStyle = '#080706';
+          else g.fillStyle = '#030201';
+          g.fillRect(x, y, 1, 1);
+        }
+      }
+    }
+
+    // Timber props + ladder into the dark
+    g.fillStyle = PAL.rust;
+    g.fillRect(cx - 44, mouthTop + 20, 4, 50);
+    g.fillRect(cx + 40, mouthTop + 20, 4, 50);
+    g.fillStyle = PAL.clay0;
+    g.fillRect(cx - 40, mouthTop + 18, 80, 3);
+    g.fillStyle = PAL.amberDim;
+    for (let r = 0; r < 5; r++) {
+      g.fillRect(cx - 7, mouthTop + 40 + r * 9, 14, 2);
+    }
+    g.fillStyle = shade(PAL.lantern, 0.25);
+    g.fillRect(cx - 3, mouthTop + 48, 6, 22);
 
     // Dither speckles
     g.fillStyle = PAL.clay2;
     for (let i = 0; i < 120; i++) {
-      const x = (i * 47 + ((now * 0.01) | 0)) % VIEW_W;
+      const x = (i * 47 + (state.reducedMotion ? 0 : (now * 0.01) | 0)) % VIEW_W;
       const y = (i * 97) % VIEW_H;
       if ((x + y) % 3 === 0) g.fillRect(x, y, 1, 1);
     }
 
     const title = 'TUNNEL RATS';
     const tw = textWidth(title, 3);
-    drawText(g, title, ((VIEW_W - tw) / 2) | 0, 28, PAL.lantern, 3);
-    drawText(g, 'A CRAWL BENEATH THE JUNGLE', ((VIEW_W - textWidth('A CRAWL BENEATH THE JUNGLE', 1)) / 2) | 0, 52, PAL.textDim, 1);
+    drawText(g, title, ((VIEW_W - tw) / 2) | 0, 22, PAL.lantern, 3);
+    drawText(g, 'A CRAWL BENEATH THE JUNGLE', ((VIEW_W - textWidth('A CRAWL BENEATH THE JUNGLE', 1)) / 2) | 0, 46, PAL.textDim, 1);
 
-    drawText(g, 'SLOW. TENSE. LISTEN.', ((VIEW_W - textWidth('SLOW. TENSE. LISTEN.', 1)) / 2) | 0, 78, PAL.amberDim, 1);
+    drawText(g, 'SLOW. TENSE. LISTEN.', ((VIEW_W - textWidth('SLOW. TENSE. LISTEN.', 1)) / 2) | 0, 62, PAL.amberDim, 1);
 
     const pulse = state.reducedMotion ? 1 : 0.65 + Math.sin(now * 0.003) * 0.35;
     g.globalAlpha = pulse;
@@ -119,14 +165,14 @@ export class Renderer {
       g,
       'CLICK OR PRESS ENTER',
       ((VIEW_W - textWidth('CLICK OR PRESS ENTER', 1)) / 2) | 0,
-      150,
+      88,
       PAL.text,
       1,
     );
     g.globalAlpha = 1;
 
-    drawText(g, 'WASD MOVE   MOUSE LOOK   F LIGHT   E CLIP', 28, 170, PAL.textDim, 1);
-    drawText(g, 'R FIRE   M MUTE   ENTER START', 52, 180, PAL.textDim, 1);
+    drawText(g, 'WASD MOVE   MOUSE LOOK   F LIGHT   E CLIP', 28, 178, PAL.textDim, 1);
+    drawText(g, 'R FIRE   M MUTE   ENTER START', 52, 188, PAL.textDim, 1);
     drawText(g, 'V0.1 FIRST PLAYABLE', 8, 8, PAL.olive, 1);
   }
 
@@ -145,25 +191,29 @@ export class Renderer {
     const bobY = this.bob | 0;
     const mid = ((VIEW_H / 2) | 0) + bobY;
 
-    // Ceiling / floor with flashlight pool (readable tunnel, still dark at edges)
+    // Ceiling / floor: faint ambient + brighter beam pool so tunnel shape reads
+    const lightOn = player.flashlightOn;
     for (let y = 0; y < VIEW_H; y++) {
       for (let x = 0; x < VIEW_W; x++) {
         const i = (y * VIEW_W + x) * 4;
         const nx = (x / VIEW_W) * 2 - 1;
-        const beam = Math.max(0, 1 - Math.abs(nx) * (player.flashlightOn ? 1.15 : 2.2));
+        const beam = Math.max(0, 1 - Math.abs(nx) * (lightOn ? 0.75 : 2.4));
+        const beam2 = beam * beam;
+        // Never pure black with light on — muddy ambient clay
+        const ambient = lightOn ? 0.22 : 0.04;
         if (y < mid) {
           const depth = (mid - y) / (VIEW_H / 2);
-          const lit = (0.08 + beam * 0.22 * (1 - depth * 0.7)) * (player.flashlightOn ? 1 : 0.25);
-          pix[i] = (22 * lit) | 0;
-          pix[i + 1] = (18 * lit) | 0;
-          pix[i + 2] = (12 * lit) | 0;
+          const lit = ambient + beam2 * 0.7 * (1 - depth * 0.45);
+          pix[i] = Math.min(255, (62 * lit) | 0);
+          pix[i + 1] = Math.min(255, (48 * lit) | 0);
+          pix[i + 2] = Math.min(255, (32 * lit) | 0);
         } else {
           const depth = (y - mid) / (VIEW_H / 2);
-          const lit = (0.12 + beam * 0.4 * (1 - depth)) * (player.flashlightOn ? 1 : 0.28);
-          const dither = ((x ^ y) & 1) * 3;
-          pix[i] = Math.min(255, (40 * lit) | 0) + dither;
-          pix[i + 1] = Math.min(255, (32 * lit) | 0) + dither;
-          pix[i + 2] = Math.min(255, (22 * lit) | 0);
+          const lit = ambient + 0.12 + beam2 * 1.05 * (1 - depth * 0.65);
+          const dither = ((x * 3 + y * 7) & 3) === 0 ? 10 : ((x ^ y) & 1) ? 5 : 0;
+          pix[i] = Math.min(255, ((92 * lit) | 0) + dither);
+          pix[i + 1] = Math.min(255, ((72 * lit) | 0) + dither);
+          pix[i + 2] = Math.min(255, (44 * lit) | 0);
         }
         pix[i + 3] = 255;
       }
@@ -173,7 +223,7 @@ export class Renderer {
     for (let col = 0; col < VIEW_W; col++) {
       const camX = (2 * col) / VIEW_W - 1;
       const rayAngle = player.angle + Math.atan(camX * Math.tan(halfFov));
-      const hit = castRay(state, rayAngle, range + 1.5);
+      const hit = castRay(state, rayAngle, range + 2);
       let dist = hit.dist * Math.cos(rayAngle - player.angle);
       if (dist < 0.05) dist = 0.05;
 
@@ -181,14 +231,18 @@ export class Renderer {
       const drawStart = mid - lineH / 2;
       const drawEnd = mid + lineH / 2;
 
-      const beam = Math.max(0.15, 1 - Math.abs(camX) * 0.85);
-      let light = (1 - dist / range) * beam;
+      // Soft cone: near walls stay clearly lit; edges fall off into dark
+      const beam = Math.max(0.55, 1 - Math.abs(camX) * 0.28);
+      let light = (1 - dist / (range * 1.1)) * beam;
       if (light < 0) light = 0;
-      light = light * light * 0.65 + light * 0.35;
-      if (!player.flashlightOn) light *= 0.28;
-      if (hit.side === 1) light *= 0.75;
-      const shadeFactor = 0.18 + light * 0.9;
-      if (dist > range * 0.98) continue;
+      light = Math.pow(light, 0.55);
+      if (!lightOn) light *= 0.2;
+      else light = Math.max(0.34, light);
+      if (hit.side === 1) light *= 0.88;
+      // Distance boost: within ~5 tiles, clay must read
+      if (lightOn && dist < 5) light = Math.max(light, 0.72 - dist * 0.06);
+      const shadeFactor = lightOn ? 0.5 + light * 0.85 : 0.1 + light * 0.65;
+      if (dist > range * 0.99) continue;
 
       const texX = ((hit.wallX * TEX_W) | 0) & (TEX_W - 1);
       const yStart = Math.max(0, drawStart | 0);
@@ -197,9 +251,10 @@ export class Renderer {
         const texY = ((((y - drawStart) / lineH) * TEX_W) | 0) & (TEX_W - 1);
         const ti = (texY * TEX_W + texX) * 4;
         const oi = (y * VIEW_W + col) * 4;
-        pix[oi] = Math.min(255, (wall[ti]! * shadeFactor) | 0);
-        pix[oi + 1] = Math.min(255, (wall[ti + 1]! * shadeFactor) | 0);
-        pix[oi + 2] = Math.min(255, (wall[ti + 2]! * shadeFactor) | 0);
+        const lift = lightOn ? 36 : 0;
+        pix[oi] = Math.min(255, ((wall[ti]! + lift) * shadeFactor) | 0);
+        pix[oi + 1] = Math.min(255, ((wall[ti + 1]! + lift) * shadeFactor) | 0);
+        pix[oi + 2] = Math.min(255, ((wall[ti + 2]! + lift) * shadeFactor) | 0);
         pix[oi + 3] = 255;
       }
     }
@@ -208,12 +263,12 @@ export class Renderer {
     this.drawTrapOverlay(state, bobY, range);
     this.drawWeapon(state, now);
 
-    // Vignette / claustrophobia
-    g.fillStyle = 'rgba(0,0,0,0.35)';
-    g.fillRect(0, 0, 18, VIEW_H);
-    g.fillRect(VIEW_W - 18, 0, 18, VIEW_H);
-    if (!player.flashlightOn) {
-      g.fillStyle = 'rgba(0,0,0,0.45)';
+    // Soft edge vignette — keep beam center clear
+    g.fillStyle = 'rgba(0,0,0,0.22)';
+    g.fillRect(0, 0, 10, VIEW_H);
+    g.fillRect(VIEW_W - 10, 0, 10, VIEW_H);
+    if (!lightOn) {
+      g.fillStyle = 'rgba(0,0,0,0.5)';
       g.fillRect(0, 0, VIEW_W, VIEW_H);
     }
   }
@@ -227,26 +282,27 @@ export class Renderer {
       const dx = trap.x - player.x;
       const dy = trap.y - player.y;
       const dist = Math.hypot(dx, dy);
-      if (dist > range || dist < 0.2) continue;
+      if (dist > Math.min(range, 4.5) || dist < 0.15) continue;
       let ang = Math.atan2(dy, dx) - player.angle;
       while (ang > Math.PI) ang -= Math.PI * 2;
       while (ang < -Math.PI) ang += Math.PI * 2;
-      if (Math.abs(ang) > FOV * 0.55) continue;
+      if (Math.abs(ang) > FOV * 0.6) continue;
 
       const screenX = ((0.5 + ang / FOV) * VIEW_W) | 0;
       const lineH = (VIEW_H / dist) | 0;
       const mid = (VIEW_H / 2 + bobY) | 0;
-      // Thin tripwire across lower third of view when close / noticed
-      if (dist < 2.2 || trap.noticed) {
-        g.fillStyle = trap.noticed ? PAL.wire : shade(PAL.wire, 0.45);
-        const y = mid + (lineH * 0.18) | 0;
-        const half = Math.max(8, (40 / dist) | 0);
+      // Readable tripwire within a few tiles
+      if (dist < 3.2 || trap.noticed) {
+        const y = mid + ((lineH * 0.12) | 0);
+        const half = Math.max(14, (55 / dist) | 0);
+        g.fillStyle = trap.noticed ? PAL.wire : shade(PAL.wire, 0.7);
         g.fillRect(screenX - half, y, half * 2, 1);
-        if (trap.noticed) {
-          g.fillStyle = PAL.amber;
-          g.fillRect(screenX - half, y - 1, 1, 3);
-          g.fillRect(screenX + half, y - 1, 1, 3);
-        }
+        g.fillStyle = shade(PAL.lantern, trap.noticed ? 0.55 : 0.3);
+        g.fillRect(screenX - half, y - 1, half * 2, 1);
+        // Stake posts
+        g.fillStyle = PAL.amber;
+        g.fillRect(screenX - half, y - 2, 2, 5);
+        g.fillRect(screenX + half - 1, y - 2, 2, 5);
       }
     }
   }

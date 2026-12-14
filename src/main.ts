@@ -99,6 +99,8 @@ declare global {
       getMode: () => string;
       start: () => void;
       getPlayer: () => { x: number; y: number; angle: number };
+      /** Test/preview helper: place near tripwire looking at it. */
+      poseNearTrap: () => void;
     };
   }
 }
@@ -111,4 +113,17 @@ window.__tunnelRats = {
     y: sim.player.y,
     angle: sim.player.angle,
   }),
+  poseNearTrap: () => {
+    startMission(sim);
+    const trap = sim.map.traps[0];
+    if (!trap) return;
+    // Narrow shaft, looking south at the wire — walls + clay + trap all read.
+    sim.player.x = 3.0;
+    sim.player.y = trap.y - 1.55;
+    sim.player.angle = Math.PI / 2;
+    sim.player.flashlightOn = true;
+    trap.noticed = true;
+    sim.message = 'Tripwire. Thin as fishing line. Stop.';
+    sim.messageT = 4;
+  },
 };

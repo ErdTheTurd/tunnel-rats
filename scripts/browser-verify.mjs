@@ -60,20 +60,9 @@ async function capture(browser, name, viewport, url, mobile = false) {
   await page.waitForTimeout(400);
   await page.screenshot({ path: join(outDir, `${name}-title.png`) });
 
-  await page.evaluate(() => window.__tunnelRats?.start());
-  await page.waitForTimeout(300);
-  // Place a readable mid-corridor vantage for the artifact shot, then crawl.
-  await page.evaluate(() => {
-    const s = window.__tunnelRats;
-    if (!s) return;
-    // Nudge via movement only — keep sim honest; look down the shaft.
-    const p = s.getPlayer();
-    void p;
-  });
-  await page.keyboard.down('KeyW');
-  await page.waitForTimeout(900);
-  await page.keyboard.up('KeyW');
-  await page.waitForTimeout(250);
+  // Pose near tripwire with light on so tunnel clay + wire read in the shot.
+  await page.evaluate(() => window.__tunnelRats?.poseNearTrap());
+  await page.waitForTimeout(450);
   await page.screenshot({ path: join(outDir, `${name}-gameplay.png`) });
 
   const mode = await page.evaluate(() => window.__tunnelRats?.getMode());

@@ -16,8 +16,9 @@ globalThis.localStorage = {
   },
 };
 
-const saveMod = await import(pathToFileURL('/tmp/tunnel-rats-test/save.mjs').href);
-const simMod = await import(pathToFileURL('/tmp/tunnel-rats-test/sim.mjs').href);
+const saveMod = await import(pathToFileURL('/tmp/tunnel-rats-test/game/save.mjs').href);
+const simMod = await import(pathToFileURL('/tmp/tunnel-rats-test/game/sim.mjs').href);
+const fontMod = await import(pathToFileURL('/tmp/tunnel-rats-test/render/font.mjs').href);
 
 const {
   loadSave,
@@ -205,6 +206,27 @@ startMission(branchSim);
 let floorCount = 0;
 for (const c of branchSim.map.cells) if (c !== 'wall') floorCount++;
 check('map has branching floor space', floorCount > 40, floorCount);
+
+// --- font glyphs ---
+const { glyphOf } = fontMod;
+const n = glyphOf('N');
+const m = glyphOf('M');
+check('N glyph exists', Array.isArray(n) && n.length === 5, n);
+check('N differs from M', JSON.stringify(n) !== JSON.stringify(m), { n, m });
+check('N has diagonal pattern', n[1] === 0b110 && n[2] === 0b101 && n[3] === 0b011 && n[0] === 0b101 && n[4] === 0b101, n);
+const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+const seen = new Map();
+let dup = null;
+for (const ch of alphabet) {
+  const key = JSON.stringify(glyphOf(ch));
+  if (seen.has(key)) {
+    dup = `${seen.get(key)}/${ch}`;
+    break;
+  }
+  seen.set(key, ch);
+}
+check('all letters+digits have unique glyphs', dup === null, dup);
+check('W differs from M', JSON.stringify(glyphOf('W')) !== JSON.stringify(m), glyphOf('W'));
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

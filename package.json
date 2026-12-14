@@ -8,7 +8,7 @@
     "build": "tsc && vite build",
     "build:preview": "tsc && vite build --base ./ --outDir preview",
     "preview": "vite preview",
-    "test": "esbuild src/game/save.ts src/game/sim.ts --bundle --platform=node --format=esm --outdir=/tmp/tunnel-rats-test --out-extension:.js=.mjs && node scripts/run-tests.mjs"
+    "test": "esbuild src/game/save.ts src/game/sim.ts src/render/font.ts --bundle --platform=node --format=esm --outdir=/tmp/tunnel-rats-test --outbase=src --out-extension:.js=.mjs && node scripts/run-tests.mjs"
   },
   "devDependencies": {
     "esbuild": "^0.25.0",
