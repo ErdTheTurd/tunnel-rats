@@ -233,6 +233,8 @@ export interface PlayerState {
   ammo: number;
   flashlightOn: boolean;
   pistolCd: number;
+  /** Seconds left on the reach-out animation after an E press. */
+  reachT: number;
   crawling: boolean;
   /** Vertical look as a y-shear amount (radians-ish, small). */
   pitch: number;

@@ -53,6 +53,7 @@ npm run verify:font    # rasterises the font and compares pixels back to the gly
 npm run verify:browser # builds preview/, drives it in Chromium at 1280x800 and 390x844
 npm run verify:traps    # stances, jump and the trap roster at 1280x800 and 390x844 (screenshots to /opt/cursor/artifacts)
 npm run verify:gameplay # enemy in the beam, hatch/trapdoor, trap blast, game over -> title (+ reduced motion)
+npm run verify:hands    # hands in every stance, fire and reach, plus trap readability in the beam
 npm run verify:missions # title -> briefing -> descent -> mission HUDs -> complete screen, desktop + mobile
 ```
 

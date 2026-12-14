@@ -36,6 +36,7 @@ function freshPlayer(map: TunnelMap): PlayerState {
     ammo: PISTOL_AMMO_START,
     flashlightOn: true,
     pistolCd: 0,
+    reachT: 0,
     crawling: false,
     pitch: 0,
     z: floorAt(map, map.spawnX, map.spawnY),
@@ -270,6 +271,8 @@ function blastDamage(kind: TrapKind, d: number): number {
 }
 
 /** Wire traps are set off by crossing a thin line stretched between two stakes. */
+const REACH_TIME = 0.45;
+
 export const WIRE_KINDS: TrapKind[] = ['tripwire', 'grenade', 'canwire', 'arrow', 'mace', 'deadfall', 'whip'];
 const isWire = (k: TrapKind): boolean => WIRE_KINDS.includes(k);
 
@@ -620,6 +623,7 @@ function travel(state: SimState, door: Door): void {
 
 function interact(state: SimState): void {
   const { player, map } = state;
+  player.reachT = REACH_TIME;
   if (disarmNearest(state)) return;
   if (missionInteract(state, missionHooks(state))) return;
   let best: Door | null = null;
@@ -832,6 +836,7 @@ export function stepSim(state: SimState, input: InputFrame, dt = DT): void {
   state.time += dt;
   const p = state.player;
   if (p.pistolCd > 0) p.pistolCd = Math.max(0, p.pistolCd - dt);
+  if (p.reachT > 0) p.reachT = Math.max(0, p.reachT - dt);
 
   if (input.flashlightPressed) {
     p.flashlightOn = !p.flashlightOn;

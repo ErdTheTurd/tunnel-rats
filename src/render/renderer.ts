@@ -5,6 +5,7 @@ import { missionDef, objectiveHud, objectPrompt, visibleObjects } from '../game/
 import { MISSION_ART, MISSION_WIDTH } from './missionSprites';
 import type { Enemy, SimState, Trap, TunnelMap } from '../game/types';
 import { EYE_COLOR, enemyBitmap } from './enemies';
+import { crawlFrame, HAND_W, type HandFrame, HANDS } from './hands';
 import { drawText, drawTextCentered, GLYPH_H, textWidth, wrapText } from './font';
 import { PAL } from './palette';
 import { Briefing } from './briefing';
@@ -16,8 +17,6 @@ import {
   BAR,
   CANTEEN,
   CRATE,
-  HAND_LIGHT,
-  HAND_PISTOL,
   MAT,
   MEDKIT,
   ROOTS,
@@ -70,6 +69,35 @@ interface Billboard {
   /** World units: lowers a hanging sprite, or raises a floor sprite. */
   dz?: number;
   enemy?: Enemy;
+  /** 1 = booby-trap device (glints, lifted contrast); 2 = a subtle tell that must read at the beam edge. */
+  trap?: 1 | 2;
+}
+
+const MASKS = new WeakMap<Bitmap, Uint8Array>();
+
+/** Per-pixel flags for trap art: 1 = bare metal or pale wire that glints, 2 = an edge facing the light. */
+function litMask(bm: Bitmap): Uint8Array {
+  let m = MASKS.get(bm);
+  if (m) return m;
+  m = new Uint8Array(bm.w * bm.h);
+  const clear = (x: number, y: number): boolean => {
+    if (x < 0 || y < 0 || x >= bm.w || y >= bm.h) return true;
+    const c = bm.px[y * bm.w + x];
+    return !c || c[0] + c[1] + c[2] < 60;
+  };
+  for (let y = 0; y < bm.h; y++) {
+    for (let x = 0; x < bm.w; x++) {
+      const c = bm.px[y * bm.w + x];
+      if (!c || c[0] + c[1] + c[2] < 60) continue;
+      const lum = (c[0] + c[1] + c[2]) / 3;
+      let f = 0;
+      if (lum > 150 && Math.max(c[0], c[1], c[2]) - Math.min(c[0], c[1], c[2]) < 52) f |= 1;
+      if (clear(x - 1, y) || clear(x, y - 1)) f |= 2;
+      m[y * bm.w + x] = f;
+    }
+  }
+  MASKS.set(bm, m);
+  return m;
 }
 
 export class Renderer {
@@ -596,8 +624,11 @@ export class Renderer {
         const sc = focal / perp;
         const yWire = Math.round(mid + (eyeZ - (fz + 0.1 - sag)) * sc);
         const b = bright(col, yWire, d) * 1.5;
-        if (b < 0.06) continue;
-        const lv = Math.min(1, b);
+        // With the light off a wire is only a hint, a few pixels of grey close by.
+        if (b < 0.06 && (d > 3.2 || (col & 1) === 0)) continue;
+        const lv = Math.min(1, Math.max(b, 0.1));
+        // A taut wire catches the beam in short bright runs that slide as you turn.
+        const sparkle = b > 0.3 && (reduced || Math.sin(col * 0.42 + now * 0.0021 + trap.x * 7) > 0.15);
         const near = perp < 1.4;
         const put = (y: number, r: number, gn: number, bl: number, k: number) => {
           if (y < 0 || y >= h) return;
@@ -613,11 +644,18 @@ export class Renderer {
           const bottom = Math.round(mid + (eyeZ - fz) * sc);
           for (let y = top; y <= bottom; y++) {
             const edge = y === top || y === bottom || s < 0.012 || s > 0.988;
-            put(y, edge ? 70 : 150, edge ? 44 : 100, edge ? 24 : 58, lv);
+            const tip = y - top < 2;
+            put(y, tip ? 235 : edge ? 70 : 150, tip ? 210 : edge ? 44 : 100, tip ? 160 : edge ? 24 : 58, lv);
           }
         } else {
-          put(yWire, 238, 232, 205, lv);
-          if (near) put(yWire + 1, 120, 112, 90, lv);
+          if (sparkle) {
+            put(yWire, 255, 252, 232, 1);
+            put(yWire - 1, 255, 238, 190, lv * 0.55);
+            if (near) put(yWire + 1, 200, 190, 150, lv * 0.7);
+          } else {
+            put(yWire, 238, 232, 205, lv);
+            if (near) put(yWire + 1, 120, 112, 90, lv);
+          }
         }
       }
     }
@@ -645,7 +683,9 @@ export class Renderer {
       const bm = enemyBitmap(e.variant, view, stepN, attack, dead, flip);
       boards.push({ x: e.x, y: e.y, bm, wWorld: dead ? 0.7 : 0.4, hang: false, enemy: e });
     }
+    const trapFrom = boards.length;
     this.trapBoards(state, boards);
+    for (let i = trapFrom; i < boards.length; i++) boards[i]!.trap ??= 1;
     this.missionBoards(state, boards, now);
     const list = boards
       .map((p) => {
@@ -673,6 +713,8 @@ export class Renderer {
       const y1 = Math.ceil(yTop + screenH);
       const dist = Math.hypot(sp.p.x - px0, sp.p.y - py0);
       const flash = sp.p.enemy ? sp.p.enemy.hitFlash > 0 : false;
+      const kind = sp.p.trap ?? 0;
+      const mask = kind ? litMask(bm) : null;
       for (let cx = Math.max(0, x0); cx < Math.min(w, x1); cx++) {
         if (sp.depth >= this.zbuf[cx]!) continue;
         const u = Math.min(bm.w - 1, Math.floor(((cx - x0) / (x1 - x0)) * bm.w));
@@ -680,14 +722,44 @@ export class Renderer {
           const v = Math.min(bm.h - 1, Math.floor(((cy - y0) / (y1 - y0)) * bm.h));
           const c = bm.px[v * bm.w + u];
           if (!c) continue;
-          const bb = bright(cx, cy, dist) * 1.1;
+          let bb = bright(cx, cy, dist) * 1.1;
+          let cr = c[0];
+          let cg = c[1];
+          let cb = c[2];
+          let glint = false;
+          if (kind) {
+            // Trap parts stay faintly there with the light off, read with more contrast under it,
+            // and catch the beam on their metal and their lit edges.
+            const m = mask![v * bm.w + u]!;
+            if (kind === 2) bb = bb * 1.5 + 0.035;
+            else {
+              bb = bb * 1.3 + 0.055;
+              cr = Math.min(255, (cr - 46) * 1.2 + 50);
+              cg = Math.min(255, (cg - 46) * 1.2 + 50);
+              cb = Math.min(255, (cb - 46) * 1.2 + 50);
+              if (m & 2 && bb > 0.28) {
+                bb = Math.min(1.1, bb + 0.16);
+                cr *= 1.14;
+                cg *= 1.1;
+                cb *= 1.04;
+              }
+              if (m & 1 && bb > 0.4) glint = reduced || Math.sin(now * 0.0034 + cx * 0.83 + cy * 0.47 + sp.p.x * 5) > 0.2;
+            }
+          }
           let q = Math.floor(bb * LEVELS + BAYER_T[cy & 3]![cx & 3]!) / LEVELS;
           // Eyes catch the beam and glint even at the edge of it.
           if (c === EYE_COLOR && bb > 0.12) q = Math.max(q, 0.95);
           const oi = (cy * w + cx) * 4;
-          pix[oi] = Math.min(255, c[0] * q * 1.08 + (flash ? 90 : 0));
-          pix[oi + 1] = Math.min(255, c[1] * q * 0.97 + (flash ? 70 : 0));
-          pix[oi + 2] = Math.min(255, c[2] * q * 0.84 + (flash ? 50 : 0));
+          if (glint) {
+            const gq = Math.min(0.9, 0.45 + bb * 0.4);
+            pix[oi] = 255 * gq;
+            pix[oi + 1] = 244 * gq;
+            pix[oi + 2] = 206 * gq;
+            continue;
+          }
+          pix[oi] = Math.min(255, cr * q * 1.08 + (flash ? 90 : 0));
+          pix[oi + 1] = Math.min(255, cg * q * 0.97 + (flash ? 70 : 0));
+          pix[oi + 2] = Math.min(255, cb * q * 0.84 + (flash ? 50 : 0));
         }
       }
     }
@@ -695,7 +767,7 @@ export class Renderer {
     g.putImageData(this.frame, 0, 0);
 
     if (lightOn) this.drawMotes(g, now, beamCx, beamCy, reduced);
-    this.drawHands(state, now, amp, phase, lightOn);
+    this.drawHands(state, now, phase, lightOn);
 
     if (state.player.pistolCd > 0.74) {
       g.fillStyle = 'rgba(255,226,150,0.14)';
@@ -730,6 +802,14 @@ export class Renderer {
       const fired = t.triggered ? t.firedT ?? 0 : -1;
       const floorH = floorAt(map, t.x, t.y);
       const room = ceilAt(map, t.x, t.y) - floorH;
+      if (t.armed) {
+        const side = (Math.round(t.x * 3 + t.y * 7) & 1) === 0 ? 1 : -1;
+        if (t.kind === 'mace' || t.kind === 'deadfall' || t.kind === 'viper') {
+          boards.push({ ...at(side * 0.3), bm: TRAP_ART.cutVine, wWorld: 0.06, hang: true, dz: 0.32, trap: 2 });
+        } else if (WIRE_KINDS.includes(t.kind)) {
+          boards.push({ ...at(side * 0.42), bm: TRAP_ART.dirt, wWorld: 0.16, hang: false, trap: 2 });
+        }
+      }
       switch (t.kind) {
         case 'viper':
           if (t.armed || (fired >= 0 && fired < 0.8)) boards.push({ ...at(0), bm: TRAP_ART.viper, wWorld: 0.13, hang: true, dz: fired >= 0 ? -0.1 : 0 });
@@ -743,7 +823,7 @@ export class Renderer {
         case 'mace': {
           if (!t.armed && !(fired >= 0 && fired < 3)) break;
           const off = fired < 0 ? 0.36 : 0.36 * Math.cos((Math.PI * fired) / 0.45) * Math.exp(-fired / 1.4);
-          boards.push({ ...at(off), bm: TRAP_ART.mace, wWorld: 0.26, hang: true });
+          boards.push({ ...at(off), bm: TRAP_ART.mace, wWorld: 0.3, hang: true });
           break;
         }
         case 'whip':
@@ -879,34 +959,46 @@ export class Renderer {
     }
   }
 
-  private drawHands(state: SimState, now: number, amp: number, phase: number, lightOn: boolean): void {
+  private drawHands(state: SimState, now: number, phase: number, lightOn: boolean): void {
     const g = this.bctx;
     const { w, h } = this;
     const { player } = state;
     const dim = lightOn ? 1 : 0.38;
-    // Arms alternate with the crawl cycle: one reaches while the other drags back.
-    const sl = Math.sin(phase);
-    const reachL = sl * amp;
-    const reachR = -sl * amp;
-    const breathe = state.reducedMotion ? 0 : Math.sin(now * 0.0016) * 0.6;
+    const reduced = state.reducedMotion;
+    const moving = !reduced && this.move > 0.2;
+    const breathe = reduced ? 0 : Math.sin(now * 0.0016) * 0.7;
+    const bob = moving ? Math.sin(phase * 2) * 1.2 : 0;
+    const stance = player.stance;
 
-    // flashlight arm (right)
-    const rx = w - HAND_LIGHT.w - 4 + Math.round(reachR * 2);
-    const ry = h - 70 + Math.round(-reachR * 4 + breathe);
-    if (lightOn) {
-      g.fillStyle = 'rgba(255,225,140,0.22)';
-      g.fillRect(rx + 22, ry - 3, 22, 7);
+    // Right hand: the torch. Crawling, the arms take turns planting forward and dragging back.
+    let torch: HandFrame;
+    let tdy = breathe + (stance > 0 ? bob : 0);
+    if (player.reachT > 0) {
+      torch = HANDS.torch.reach;
+      tdy -= Math.sin((player.reachT / 0.45) * Math.PI) * 4;
+    } else if (stance === 0) {
+      torch = HANDS.torch.crawl[moving ? crawlFrame(phase, 0.5) : 0]!;
+    } else {
+      torch = HANDS.torch.stance[stance]!;
     }
-    this.drawBitmap(g, HAND_LIGHT, rx, ry, dim);
+    this.drawBitmap(g, torch.bm, w - HAND_W - 1, h - 92 + Math.round(tdy), dim);
 
-    // pistol arm (left)
-    const kick = player.pistolCd > 0.74 ? 5 : player.pistolCd > 0.6 ? 2 : 0;
-    const lx = 2 + Math.round(reachL * 2);
-    const ly = h - 68 + Math.round(-reachL * 4 + breathe) + kick;
-    this.drawBitmap(g, HAND_PISTOL, lx, ly, dim);
-    if (player.pistolCd > 0.74) {
-      const mx = lx + 31;
-      const my = ly + 1;
+    // Left hand: the pistol. Fires with a raise-and-kick, lowers out of the way while the other hand reaches.
+    const cd = player.pistolCd;
+    let pistol: HandFrame;
+    let pdy = breathe * 0.8 + (stance > 0 ? bob : 0);
+    if (cd > 0.7) pistol = HANDS.pistol.kick;
+    else if (cd > 0.5) pistol = HANDS.pistol.settle;
+    else if (player.reachT > 0) pistol = HANDS.pistol.lowered;
+    else if (stance === 0) pistol = HANDS.pistol.crawl[moving ? crawlFrame(phase, 0) : 0]!;
+    else pistol = HANDS.pistol.stance[stance]!;
+    if (cd > 0.5 && stance === 0) pdy += 3;
+    const lx = 1;
+    const ly = h - 92 + Math.round(pdy);
+    this.drawBitmap(g, pistol.bm, lx, ly, dim);
+    if (cd > 0.74 && pistol.muzzle) {
+      const mx = lx + Math.round(pistol.muzzle.x);
+      const my = ly + Math.round(pistol.muzzle.y);
       g.fillStyle = '#fff2c0';
       g.fillRect(mx - 1, my - 7, 3, 9);
       g.fillRect(mx - 5, my - 3, 11, 3);
