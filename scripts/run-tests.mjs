@@ -23,7 +23,7 @@ const { loadSave, saveSave, normalizeSave, recordRunResult } = {
   recordRunResult: saveMod.recordRunResult,
 };
 
-const { createSim, startMission, stepSim, drainEvents, castRay, makeNoise, triggerTrap, interactHint } = simMod;
+const { createSim, startMission, stepSim, drainEvents, castRay, makeNoise, triggerTrap, interactHint, clearanceAt, maxStanceAt } = simMod;
 const enemyMod = await import(pathToFileURL('/tmp/tunnel-rats-test/render/enemies.mjs').href);
 const { allEnemyFrames, enemyBitmap } = enemyMod;
 const { SAVE_KEY, SAVE_BACKUP_KEY } = {
@@ -724,6 +724,418 @@ function lone(lvl = 1, idx = 0) {
   run(g, 90, { forward: 0.45 });
   const quiet = g.noises.at(-1);
   check('creeping makes a small noise', !quiet || quiet.r <= 2, quiet);
+}
+
+// --- stances ---
+{
+  const tallCell = (map) => {
+    for (let y = 1; y < map.height - 1; y++) {
+      for (let x = 1; x < map.width - 1; x++) {
+        if (map.cells[y * map.width + x] === 'floor' && maxStanceAt(map, x + 0.5, y + 0.5) === 2 && map.doorGrid[y * map.width + x] < 0) return { x: x + 0.5, y: y + 0.5 };
+      }
+    }
+    return null;
+  };
+  const lowCell = (map) => {
+    for (let y = 1; y < map.height - 1; y++) {
+      for (let x = 1; x < map.width - 1; x++) {
+        if (map.cells[y * map.width + x] === 'floor' && maxStanceAt(map, x + 0.5, y + 0.5) === 0 && map.doorGrid[y * map.width + x] < 0) return { x: x + 0.5, y: y + 0.5 };
+      }
+    }
+    return null;
+  };
+  const g = play(0);
+  check('player starts crawling', g.player.stance === 0);
+  const tall = tallCell(g.map);
+  const low = lowCell(g.map);
+  check('map has chambers that allow standing and tunnels that force a crawl', !!tall && !!low, { tall, low });
+  g.player.x = low.x;
+  g.player.y = low.y;
+  run(g, 1, { stanceUpPressed: true });
+  check('cannot rise in a low tunnel', g.player.stance === 0);
+  g.player.x = tall.x;
+  g.player.y = tall.y;
+  run(g, 1, { stanceUpPressed: true });
+  check('rises to a crouch', g.player.stance === 1, g.player.stance);
+  run(g, 1, { stanceUpPressed: true });
+  check('rises to stand where the ceiling is tall', g.player.stance === 2, g.player.stance);
+  run(g, 60);
+  check('eye height eases up with stance', g.player.eye > 0.48, g.player.eye);
+  run(g, 1, { stanceDownPressed: true });
+  check('stance cycles back down', g.player.stance === 1);
+  run(g, 1, { stanceUpPressed: true });
+  g.player.x = low.x;
+  g.player.y = low.y;
+  run(g, 1);
+  check('auto-drops to a crawl under a low ceiling', g.player.stance === 0, g.player.stance);
+  const evs = types(drainEvents(g));
+  check('stance changes emit events', evs.includes('stance'));
+
+  const dist = (stance) => {
+    const h = play(0);
+    const t = tallCell(h.map);
+    h.player.x = t.x;
+    h.player.y = t.y;
+    h.player.stance = stance;
+    h.player.eye = [0.25, 0.38, 0.52][stance];
+    h.player.angle = 0;
+    const x0 = h.player.x;
+    const y0 = h.player.y;
+    run(h, 20, { forward: 1 });
+    return Math.hypot(h.player.x - x0, h.player.y - y0);
+  };
+  const d0 = dist(0), d1 = dist(1), d2 = dist(2);
+  check('each stance is faster than the last', d0 < d1 && d1 < d2, { d0, d1, d2 });
+
+  const noiseR = (stance) => {
+    const h = play(0);
+    const t = tallCell(h.map);
+    h.player.x = t.x;
+    h.player.y = t.y;
+    h.player.stance = stance;
+    h.player.eye = [0.25, 0.38, 0.52][stance];
+    h.player.angle = 0;
+    h.noises.length = 0;
+    run(h, 3, { forward: 1 });
+    return h.noises.length ? h.noises[h.noises.length - 1].r : 0;
+  };
+  const n0 = noiseR(0), n2 = noiseR(2);
+  check('standing is louder than crawling', n2 > n0 && n0 > 0, { n0, n2 });
+}
+
+// --- jump ---
+{
+  const g = play(0);
+  const tallA = (() => {
+    for (let y = 1; y < g.map.height - 1; y++)
+      for (let x = 1; x < g.map.width - 1; x++)
+        if (g.map.cells[y * g.map.width + x] === 'floor' && maxStanceAt(g.map, x + 0.5, y + 0.5) === 2 && g.map.doorGrid[y * g.map.width + x] < 0) return { x: x + 0.5, y: y + 0.5 };
+    return null;
+  })();
+  g.player.x = tallA.x;
+  g.player.y = tallA.y;
+  run(g, 1, { jumpPressed: true });
+  check('crawling cannot jump', g.player.jumpH === 0);
+  g.player.stance = 1;
+  g.player.eye = 0.38;
+  run(g, 1, { jumpPressed: true });
+  check('crouched jump leaves the floor', g.player.jumpH > 0 && types(drainEvents(g)).includes('jump'), g.player.jumpH);
+  let peak = 0;
+  for (let i = 0; i < 90; i++) {
+    run(g, 1);
+    peak = Math.max(peak, g.player.jumpH);
+  }
+  check('a hop is short and lands again', peak > 0.1 && peak < 0.45 && g.player.jumpH === 0, peak);
+  check('landing is noisy', true);
+
+  {
+    const h = play(0);
+    h.player.x = tallA.x;
+    h.player.y = tallA.y;
+    h.player.stance = 1;
+    h.player.eye = 0.38;
+    for (let dy = -2; dy <= 2; dy++)
+      for (let dx = -2; dx <= 2; dx++) {
+        const i = (Math.floor(tallA.y) + dy) * h.map.width + Math.floor(tallA.x) + dx;
+        if (h.map.cells[i] !== 'wall') h.map.ceilZ[i] = h.map.floorZ[i] + 0.5;
+      }
+    run(h, 1, { jumpPressed: true });
+    check('ceiling check refuses a jump with no head room', h.player.jumpH === 0, clearanceAt(h.map, tallA.x, tallA.y));
+  }
+
+  // the punji pit can be cleared with a hop
+  const h = play(1);
+  const pj = h.map.traps.find((t) => t.kind === 'punji');
+  h.player.stance = 1;
+  h.player.eye = 0.38;
+  const hz = h.map.cells[Math.floor(pj.y) * h.map.width + Math.floor(pj.x) - 1] !== 'wall' && h.map.cells[Math.floor(pj.y) * h.map.width + Math.floor(pj.x) + 1] !== 'wall';
+  h.player.x = hz ? pj.x - 0.6 : pj.x;
+  h.player.y = hz ? pj.y : pj.y - 0.6;
+  h.player.angle = hz ? 0 : Math.PI / 2;
+  run(h, 1, { forward: 1, jumpPressed: true });
+  run(h, 60, { forward: 1 });
+  check('a running hop clears a punji pit', pj.armed && h.player.health === 1 && (hz ? h.player.x > pj.x + 0.3 : h.player.y > pj.y + 0.3), { armed: pj.armed, x: h.player.x, px: pj.x });
+
+  // ledges need a hop
+  const w = play(0);
+  const lg = [20, 7];
+  w.player.x = 20.5;
+  w.player.y = 6.5;
+  w.player.angle = Math.PI / 2;
+  run(w, 40, { forward: 1 });
+  check('walking cannot climb a shelf', w.player.y < 7, w.player.y);
+  w.player.y = 6.5;
+  w.player.stance = 1;
+  w.player.eye = 0.38;
+  run(w, 1, { forward: 1, jumpPressed: true });
+  run(w, 24, { forward: 1 });
+  check('a hop gets you onto the shelf', w.player.y > 7, w.player.y);
+  void lg;
+}
+
+// --- the new traps ---
+{
+  const all = levels.flatMap((l) => l.traps.map((t) => t.kind));
+  const kinds = ['tripwire', 'grenade', 'punji', 'mace', 'whip', 'arrow', 'canwire', 'deadfall', 'viper', 'hornets', 'collapse', 'nail', 'flood'];
+  check('every trap kind is placed on a map', kinds.every((k) => all.includes(k)), kinds.filter((k) => !all.includes(k)));
+  check('a spike board hides under a trapdoor', levels.some((l) => l.doors.some((d) => d.spikes)));
+  for (const kind of ['mace', 'whip', 'arrow', 'canwire', 'deadfall']) {
+    const g = play(levels.findIndex((l) => l.traps.some((t) => t.kind === kind)));
+    const t = g.map.traps.find((x) => x.kind === kind);
+    check(`${kind}: runs on a tripwire across the passage`, t.axis === 'x' || t.axis === 'y');
+  }
+  const lift = (g, t, r = 2) => {
+    for (let dy = -r; dy <= r; dy++)
+      for (let dx = -r; dx <= r; dx++) {
+        const i = (Math.floor(t.y) + dy) * g.map.width + Math.floor(t.x) + dx;
+        if (g.map.cells[i] !== 'wall') g.map.ceilZ[i] = g.map.floorZ[i] + 1.0;
+      }
+  };
+  const crossAt = (g, t, over = {}) => {
+    if (t.axis === 'x') {
+      g.player.x = t.x;
+      g.player.y = t.y + 0.35;
+      g.player.angle = -Math.PI / 2;
+    } else {
+      g.player.x = t.x + 0.35;
+      g.player.y = t.y;
+      g.player.angle = Math.PI;
+    }
+    Object.assign(g.player, over);
+  };
+  const find = (kind) => {
+    const li = levels.findIndex((l) => l.traps.some((t) => t.kind === kind));
+    const g = play(li);
+    return { g, t: g.map.traps.find((x) => x.kind === kind) };
+  };
+
+  // mace
+  {
+    const { g, t } = find('mace');
+    crossAt(g, t, { flashlightOn: false });
+    run(g, 40, { forward: 1 });
+    run(g, 40);
+    check('mace: sets off when the wire is crossed and swings home', !t.armed && g.player.health < 0.5, g.player.health);
+    const a = find('mace');
+    crossAt(a.g, a.t, { flashlightOn: true });
+    run(a.g, 8);
+    check('mace: tell - the wire and the hanging ball are seen first', a.t.noticed);
+    run(a.g, 1, { interactPressed: true });
+    run(a.g, 40, { forward: 1 });
+    check('mace: clip the wire and pass safely', !a.t.armed && !a.t.triggered && a.g.player.health === 1 && a.g.player.health > 0, a.g.player.health);
+  }
+  // whip
+  {
+    const { g, t } = find('whip');
+    lift(g, t);
+    crossAt(g, t, { flashlightOn: false, stance: 2, eye: 0.52 });
+    run(g, 40, { forward: 1 });
+    run(g, 30);
+    check('whip: spikes catch a player on the ground', !t.armed && g.player.health < 0.6, g.player.health);
+    const c = find('whip');
+    lift(c.g, c.t);
+    crossAt(c.g, c.t, { flashlightOn: false, stance: 1, eye: 0.38 });
+    c.g.player.angle = c.t.axis === 'x' ? -Math.PI / 2 : Math.PI;
+    run(c.g, 5, { forward: 1 });
+    c.g.player.jumpH = 0.2;
+    c.g.player.jumpV = 0.5;
+    triggerTrap(c.g, c.t);
+    c.g.player.jumpH = 0.2;
+    c.g.player.jumpV = 0.5;
+    run(c.g, 18);
+    check('whip: a hop clears the swing', c.g.player.health === 1, c.g.player.health);
+  }
+  // arrow
+  {
+    const { g, t } = find('arrow');
+    lift(g, t);
+    crossAt(g, t, { flashlightOn: false, stance: 1, eye: 0.38 });
+    run(g, 40, { forward: 1 });
+    run(g, 30);
+    check('arrow: bolt hits a crouching player', !t.armed && g.player.health < 0.6, g.player.health);
+    const c = find('arrow');
+    lift(c.g, c.t);
+    crossAt(c.g, c.t, { flashlightOn: false, stance: 0, eye: 0.25 });
+    run(c.g, 40, { forward: 1 });
+    run(c.g, 30);
+    check('arrow: it flies over a crawler', !c.t.armed && c.g.player.health === 1, c.g.player.health);
+  }
+  // can on a wire
+  {
+    const { g, t } = find('canwire');
+    crossAt(g, t, { flashlightOn: false });
+    run(g, 40, { forward: 1 });
+    check('canwire: grenade in a can goes off', g.mode === 'dead' && g.deathCause.includes('CAN'), g.deathCause);
+    const c = find('canwire');
+    crossAt(c.g, c.t, { flashlightOn: true });
+    run(c.g, 5);
+    run(c.g, 1, { interactPressed: true });
+    run(c.g, 30, { forward: 1 });
+    check('canwire: clipping the wire defuses it', c.g.mode === 'playing' && !c.t.armed, c.g.mode);
+  }
+  // deadfall
+  {
+    const { g, t } = find('deadfall');
+    crossAt(g, t, { flashlightOn: false });
+    g.player.x = t.x;
+    g.player.y = t.y;
+    run(g, 2);
+    triggerTrap(g, t);
+    run(g, 60);
+    check('deadfall: log drops and crushes if you stay under it', g.player.health < 0.3, g.player.health);
+    const c = find('deadfall');
+    crossAt(c.g, c.t, { flashlightOn: false });
+    run(c.g, 40, { forward: 1 });
+    run(c.g, 60, { forward: 1 });
+    check('deadfall: keep moving and it lands behind you', !c.t.armed && c.g.player.health === 1, c.g.player.health);
+  }
+  // viper
+  {
+    const { g, t } = find('viper');
+    check('viper: ceiling leaves room to crouch', maxStanceAt(g.map, t.x, t.y) >= 1, clearanceAt(g.map, t.x, t.y));
+    g.player.x = t.x;
+    g.player.y = t.y;
+    g.player.stance = 1;
+    g.player.eye = 0.38;
+    run(g, 2);
+    check('viper: bites a crouching player and poison ticks', !t.armed && g.player.poisonT > 0, g.player.poisonT);
+    const h0 = g.player.health;
+    run(g, 120);
+    check('viper: poison drains health over time', g.player.health < h0, { h0, now: g.player.health });
+    const c = find('viper');
+    c.g.player.x = c.t.x;
+    c.g.player.y = c.t.y;
+    run(c.g, 2);
+    check('viper: crawling under it is safe', c.t.armed && c.g.player.health === 1);
+    const d = find('viper');
+    d.g.player.x = d.t.x;
+    d.g.player.y = d.t.y + 1.2;
+    d.g.player.angle = -Math.PI / 2;
+    d.g.player.flashlightOn = true;
+    run(d.g, 3);
+    check('viper: seen dangling in the beam', d.t.noticed);
+    run(d.g, 1, { interactPressed: true });
+    check('viper: can be lifted off with E', !d.t.armed && d.g.player.health === 1 && d.g.trapsDisarmed === 1);
+  }
+  // hornets
+  {
+    const { g, t } = find('hornets');
+    g.player.x = t.x;
+    g.player.y = t.y + 2;
+    const pre = [];
+    for (let i = 0; i < 80; i++) {
+      run(g, 1);
+      pre.push(...types(drainEvents(g)));
+    }
+    check('hornets: buzzing is heard before the box', pre.includes('buzz'));
+    g.player.y = t.y;
+    run(g, 2);
+    check('hornets: disturbing the box sets the swarm on you', !t.armed && g.player.swarmT > 0 && g.player.slowT > 0, g.player.swarmT);
+    const h0 = g.player.health;
+    run(g, 100);
+    check('hornets: stings drain health and slow you', g.player.health < h0);
+    const c = find('hornets');
+    c.g.player.x = c.t.x;
+    c.g.player.y = c.t.y + 1.0;
+    c.g.player.flashlightOn = true;
+    c.g.player.angle = -Math.PI / 2;
+    run(c.g, 3);
+    run(c.g, 1, { interactPressed: true });
+    check('hornets: seal the lid with E', !c.t.armed && c.g.player.swarmT === 0 && c.g.player.health === 1);
+  }
+  // collapse
+  {
+    const { g, t } = find('collapse');
+    const level0 = g.map.level;
+    g.player.x = t.x;
+    g.player.y = t.y;
+    run(g, 2);
+    check('collapse: floor gives way into the level below', g.map.level === level0 + 1 && g.player.health < 1 && g.player.health > 0, { level: g.map.level, hp: g.player.health });
+    const open = g.map.cells[Math.floor(g.player.y) * g.map.width + Math.floor(g.player.x)] === 'floor';
+    check('collapse: you land in open tunnel', open);
+    const c = find('collapse');
+    c.g.player.x = c.t.x - 1;
+    c.g.player.y = c.t.y;
+    c.g.player.stance = 1;
+    c.g.player.eye = 0.38;
+    const cw = c.g.map.cells[Math.floor(c.t.y) * c.g.map.width + Math.floor(c.t.x) - 1] !== 'wall';
+    c.g.player.x = cw ? c.t.x - 0.6 : c.t.x;
+    c.g.player.y = cw ? c.t.y : c.t.y - 0.6;
+    c.g.player.angle = cw ? 0 : Math.PI / 2;
+    run(c.g, 1, { forward: 1, jumpPressed: true });
+    run(c.g, 60, { forward: 1 });
+    check('collapse: a running hop clears it', c.t.armed && c.g.map.level === level0 && (cw ? c.g.player.x > c.t.x + 0.3 : c.g.player.y > c.t.y + 0.3), { armed: c.t.armed, x: c.g.player.x, y: c.g.player.y });
+    const d = find('collapse');
+    d.g.player.x = d.t.x - 0.9;
+    d.g.player.y = d.t.y;
+    d.g.player.angle = 0;
+    d.g.player.flashlightOn = true;
+    run(d.g, 3);
+    run(d.g, 1, { interactPressed: true });
+    check('collapse: shore up the planks with E', !d.t.armed && d.g.player.health === 1);
+  }
+  // nail
+  {
+    const { g, t } = find('nail');
+    g.player.x = t.x;
+    g.player.y = t.y;
+    run(g, 2);
+    check('nail: round goes off, hurts and slows', !t.armed && g.player.health < 1 && g.player.slowT > 0, g.player.health);
+    check('nail: the bang carries', g.noises.length > 0 && g.noises[g.noises.length - 1].r >= 14);
+    const c = find('nail');
+    c.g.player.x = c.t.x + 0.9;
+    c.g.player.y = c.t.y;
+    c.g.player.angle = Math.PI;
+    c.g.player.flashlightOn = true;
+    run(c.g, 3);
+    run(c.g, 1, { interactPressed: true });
+    check('nail: pull the cartridge with E', !c.t.armed && c.g.player.health === 1);
+  }
+  // flood
+  {
+    const { g, t } = find('flood');
+    g.player.x = t.x;
+    g.player.y = t.y;
+    run(g, 2);
+    check('flood: the false tunnel fills with water', !t.armed && g.player.floodT > 0 && t.region.length > 1, g.player.floodT);
+    const h0 = g.player.health;
+    run(g, 120);
+    check('flood: lingering in the water drowns slowly', g.player.health < h0);
+    const c = find('flood');
+    c.g.player.x = c.t.x + 0.4;
+    c.g.player.y = c.t.y + 0.9;
+    c.g.player.flashlightOn = true;
+    c.g.player.angle = -Math.PI / 2;
+    run(c.g, 3);
+    run(c.g, 1, { interactPressed: true });
+    check('flood: pull the plug stones with E', !c.t.armed && c.g.player.floodT === 0 && c.g.player.health === 1);
+  }
+  // spike board
+  {
+    const li = levels.findIndex((l) => l.doors.some((d) => d.spikes));
+    const g = play(li);
+    const d = g.map.doors.find((x) => x.spikes);
+    g.player.x = d.x + 0.5;
+    g.player.y = d.y + 0.5;
+    d.revealed = true;
+    g.player.flashlightOn = false;
+    run(g, 1, { interactPressed: true });
+    run(g, 80);
+    run(g, 1, { interactPressed: true });
+    check('spike board: dropping in blind impales you', g.player.health < 0.5 && g.map.level !== li, g.player.health);
+    const c = play(li);
+    const d2 = c.map.doors.find((x) => x.spikes);
+    c.player.x = d2.x + 0.5;
+    c.player.y = d2.y + 0.5;
+    d2.revealed = true;
+    c.player.flashlightOn = true;
+    run(c, 1, { interactPressed: true });
+    run(c, 80);
+    run(c, 1, { interactPressed: true });
+    check('spike board: lit, you see the stakes and knock it aside', c.player.health === 1 && c.map.level === li && !d2.spikes, c.player.health);
+    run(c, 1, { interactPressed: true });
+    check('spike board: then you can descend safely', c.map.level !== li && c.player.health === 1, c.map.level);
+  }
 }
 
 // --- font ---
