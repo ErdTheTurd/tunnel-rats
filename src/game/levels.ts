@@ -1,96 +1,7 @@
-import type { CellKind, Door, Enemy, ListenPoint, Prop, Trap, TunnelMap } from './types';
+import { LEVEL_LOW, LEVEL_ROOMS, LEVEL_ROWS, PATROLS } from './layout';
+import type { CellKind, Door, Enemy, ItemKind, ListenPoint, PickupItem, Prop, Room, RoomKind, Trap, TunnelMap } from './types';
 
-/**
- * Two dug levels, 52x36 each. Legend:
- *  # clay   . floor   E spawn   X exit   L listening spot
- *  T tripwire (mine)   G tripwire grenade   U punji pit under a cover
- *  e hunter   C crate   B canteen   P timber support   R root cluster
- *  A ammo   K prying bar   S sleeping mat   M aid kit
- *  h wooden hatch   H bamboo hatch   J barred hatch (needs the bar)
- *  a arrow trap  c grenade in a can  m spiked mace  w bamboo whip  d deadfall
- *  r hanging viper  x hornet box  k collapsing floor  n cartridge on a nail  f flooded false tunnel
- *  V hidden floor trapdoor with a spike board beneath
- *  v hidden floor trapdoor   ^ hidden ceiling hatch (pairs with v in the level above)
- */
-const LEVEL0_ROWS = [
-  '####################################################',
-  '####################################################',
-  '###.E.########################......################',
-  '###...###########.....#######..C.....#########....##',
-  '####.###########.......##........e...########......#',
-  '####T###########..S.S..##P###............####.S.S..#',
-  '####P########...........d.###.B...A..###...w.......#',
-  '####...######h##..S..K.#######......#########......#',
-  '###....####...###.....#######################..B...#',
-  '###f##R####.#################################....A.#',
-  '###B##...##.######......######################....##',
-  '########......R##........###..G...##################',
-  '###########a##.##........###L####.####......########',
-  '###########.##.c.....C....m..####.###...A....#######',
-  '#########...#####..U.....########...J......C.#######',
-  '#########k#######.....e..############........#######',
-  '#########.########......#############.....A..#######',
-  '#########..#########.#################......########',
-  '##########.#########.###############################',
-  '#########.v.######..R###############################',
-  '#####..n....######.#################################',
-  '#####.############.#################################',
-  '#####T############.r..###.....######################',
-  '####..###############.##.B.....#####################',
-  '####.################.....P......###################',
-  '####.###################.......#.......#############',
-  '####A###################...V...#######.####......###',
-  '####.###################.......#######G###........##',
-  '###......################.....########.###.C..x...##',
-  '##....R...############################.......A....##',
-  '##.CC.....################################........##',
-  '##........################################......B.##',
-  '##.....B..#################################......###',
-  '###......###########################################',
-  '####################################################',
-  '####################################################',
-];
-
-const LEVEL1_ROWS = [
-  '####################################################',
-  '####################################################',
-  '####################################################',
-  '####################################################',
-  '#######.......###.....##############################',
-  '######.......A.#........L...########################',
-  '######..S......#..C....####...######################',
-  '######.................######...####################',
-  '######..S......#.....B.########....#################',
-  '######.C..x.B..#...C...###########.#################',
-  '#######.......###.....############.#################',
-  '##########.######################P..w..####......###',
-  '##########.###########################.###.R......##',
-  '##########.###########################.U.d........##',
-  '##########.###############################..e.....##',
-  '##########...#############################...U....##',
-  '############.#############################.....e..##',
-  '############.############################.........##',
-  '########......###########################.#......###',
-  '#######...^....#######################....##########',
-  '#######........#######################.#############',
-  '#######..M........####################T#############',
-  '#######.....B..##.####################.#############',
-  '#######........##...R#############.H.....###########',
-  '########......######.#####P...####.#####.###########',
-  '####################.####......###.#####.###########',
-  '####################..m....^....a.e#####..G..#######',
-  '####################.####......#############.#######',
-  '####################r####......#############c#######',
-  '####################.#####....##############...#####',
-  '#################.........####################...###',
-  '#######......#..n.#######.A.#################.....##',
-  '######..A......#########.C...################..B..##',
-  '######.C..R.B.##########.....################...X.##',
-  '#######......############...##################...###',
-  '####################################################',
-];
-
-export const LEVEL_ROWS: string[][] = [LEVEL0_ROWS, LEVEL1_ROWS];
+export { LEVEL_ROWS };
 
 export function hash2(x: number, y: number, salt = 0): number {
   let n = (Math.imul(x + 1, 73856093) ^ Math.imul(y + 7, 19349663) ^ Math.imul(salt + 3, 83492791)) >>> 0;
@@ -144,11 +55,57 @@ const SPOT_MARKS: Record<string, Trap['kind']> = { r: 'viper', x: 'hornets', k: 
 
 /** Raised shelves, as [x0, y0, x1, y1, height]. Reached by hopping from a crouch or stand. */
 const LEDGES: number[][][] = [
-  [[20, 7, 22, 7, 0.27]],
-  [[12, 5, 14, 5, 0.27]],
+  [[21, 7, 22, 7, 0.27]],
+  [[30, 6, 31, 6, 0.27]],
 ];
 
-function buildLevel(level: number, rows: string[]): TunnelMap {
+/** Ceiling height above the floor, and the room's floor offset, by kind. Tunnels keep their rough noise. */
+const ROOM_PROFILE: Record<RoomKind, { ceil: number; floor: number }> = {
+  entry: { ceil: 0.95, floor: 0 },
+  sleeping: { ceil: 0.92, floor: 0 },
+  kitchen: { ceil: 1.08, floor: 0 },
+  vent: { ceil: 0.8, floor: 0 },
+  junction: { ceil: 0.9, floor: 0 },
+  well: { ceil: 1.25, floor: -0.12 },
+  shrine: { ceil: 0.92, floor: 0.1 },
+  storeroom: { ceil: 0.94, floor: 0 },
+  collapse: { ceil: 0.74, floor: 0 },
+  aid: { ceil: 0.94, floor: 0 },
+  radio: { ceil: 0.88, floor: 0 },
+  officer: { ceil: 0.92, floor: 0.04 },
+  conference: { ceil: 1.02, floor: 0.08 },
+  cell: { ceil: 0.82, floor: -0.06 },
+  ammo: { ceil: 0.96, floor: 0 },
+  exit: { ceil: 1.22, floor: 0 },
+  lantern: { ceil: 0.78, floor: 0 },
+};
+
+const ROOM_WALL: Partial<Record<RoomKind, number>> = {
+  kitchen: 8,
+  shrine: 8,
+  aid: 9,
+  conference: 9,
+  officer: 9,
+  well: 10,
+  radio: 4,
+  ammo: 4,
+  cell: 3,
+};
+
+const ITEM_MARKS: Record<string, ItemKind> = { A: 'ammo', M: 'bandage', K: 'bar', i: 'matches', j: 'battery', q: 'knife', z: 'cutters', Q: 'charge', y: 'key' };
+const PROP_MARKS: Record<string, { kind: Prop['kind']; solidR: number }> = {
+  l: { kind: 'lantern', solidR: 0 },
+  O: { kind: 'shrine', solidR: 0.3 },
+  F: { kind: 'stove', solidR: 0.4 },
+  g: { kind: 'vent', solidR: 0 },
+  W: { kind: 'well', solidR: 0.42 },
+  D: { kind: 'table', solidR: 0.4 },
+  Z: { kind: 'rubble', solidR: 0.4 },
+  I: { kind: 'cot', solidR: 0.3 },
+  N: { kind: 'sacks', solidR: 0.36 },
+};
+
+function buildLevel(level: number, rows: string[], rooms: Room[], low: [number, number][]): TunnelMap {
   const height = rows.length;
   const width = rows[0]!.length;
   const at = (x: number, y: number): string => (x < 0 || y < 0 || x >= width || y >= height ? '#' : rows[y]![x] ?? '#');
@@ -157,7 +114,8 @@ function buildLevel(level: number, rows: string[]): TunnelMap {
   const listenPoints: ListenPoint[] = [];
   const props: Prop[] = [];
   const doors: Door[] = [];
-  const enemySpots: { x: number; y: number }[] = [];
+  const items: PickupItem[] = [];
+  const entries: { x: number; y: number }[] = [];
   const doorGrid: number[] = new Array(width * height).fill(-1);
   const marks = new Map<string, string>();
   let spawnX = 1.5;
@@ -175,6 +133,10 @@ function buildLevel(level: number, rows: string[]): TunnelMap {
         case 'E':
           spawnX = cx;
           spawnY = cy;
+          entries.unshift({ x: cx, y: cy });
+          break;
+        case 'Y':
+          entries.push({ x: cx, y: cy });
           break;
         case 'L':
           listenPoints.push({ id: `scrape-${level}-${x}-${y}`, x: cx, y: cy, fired: false });
@@ -192,20 +154,8 @@ function buildLevel(level: number, rows: string[]): TunnelMap {
         case 'P':
           marks.set(`${x},${y}`, ch);
           break;
-        case 'A':
-          props.push({ kind: 'ammo', x: cx, y: cy, solidR: 0, pickup: true });
-          break;
-        case 'K':
-          props.push({ kind: 'bar', x: cx, y: cy, solidR: 0, pickup: true });
-          break;
-        case 'M':
-          props.push({ kind: 'medkit', x: cx, y: cy, solidR: 0, pickup: true });
-          break;
         case 'S':
           props.push({ kind: 'mat', x: cx, y: cy, solidR: 0 });
-          break;
-        case 'e':
-          enemySpots.push({ x: cx, y: cy });
           break;
         case 'T':
         case 'G':
@@ -271,6 +221,10 @@ function buildLevel(level: number, rows: string[]): TunnelMap {
         default:
           break;
       }
+      const itemKind = ITEM_MARKS[ch];
+      if (itemKind) items.push({ id: items.length, kind: itemKind, x: cx, y: cy, taken: false });
+      const prop = PROP_MARKS[ch];
+      if (prop) props.push({ kind: prop.kind, x: cx, y: cy, solidR: prop.solidR });
       if (DOOR_MARKS.has(ch)) {
         const kind = ch === 'v' || ch === 'V' ? 'floor' : ch === '^' ? 'ceiling' : 'hatch';
         const door: Door = {
@@ -293,6 +247,10 @@ function buildLevel(level: number, rows: string[]): TunnelMap {
     }
   }
 
+  const roomOf = new Int16Array(width * height).fill(-1);
+  rooms.forEach((r, n) => {
+    for (let y = r.y0; y <= r.y1; y++) for (let x = r.x0; x <= r.x1; x++) roomOf[y * width + x] = n;
+  });
   const baseFloor = new Array<number>(width * height).fill(0);
   const baseCeil = new Array<number>(width * height).fill(0.7);
   const openNeighbours = (x: number, y: number): number => {
@@ -308,7 +266,14 @@ function buildLevel(level: number, rows: string[]): TunnelMap {
     for (let x = 0; x < width; x++) {
       const i = y * width + x;
       const n = openNeighbours(x, y);
+      const room = roomOf[i]! >= 0 ? rooms[roomOf[i]!]! : null;
       const drift = (smoothNoise(x + level * 17, y, 6, 21) - 0.5) * 0.34;
+      if (room) {
+        const prof = ROOM_PROFILE[room.kind];
+        baseFloor[i] = drift * 0.25 + prof.floor + (hash2(x, y, 1) - 0.5) * 0.03;
+        baseCeil[i] = baseFloor[i]! + prof.ceil + (hash2(x, y, 2) - 0.5) * 0.06;
+        continue;
+      }
       baseFloor[i] = drift + (hash2(x, y, 1) - 0.5) * 0.04;
       let c = 0.62 + (smoothNoise(x, y + level * 9, 4, 33) - 0.5) * 0.3 + (hash2(x, y, 2) - 0.5) * 0.08;
       if (n >= 7) c += 0.34;
@@ -353,12 +318,31 @@ function buildLevel(level: number, rows: string[]): TunnelMap {
     }
   }
 
+  for (const [x, y] of low) {
+    const i = y * width + x;
+    if (cells[i] === 'wall') continue;
+    floorZ[i] = Math.round(floorZ[i]! * 20) / 20;
+    ceilZ[i] = floorZ[i]! + 0.47;
+  }
+
   const wallTex = new Array<number>(width * height).fill(0);
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       if (cells[y * width + x] !== 'wall') continue;
       const r = hash2(x, y, 9);
       wallTex[y * width + x] = r < 0.45 ? 0 : r < 0.75 ? 1 : 3;
+    }
+  }
+  for (const room of rooms) {
+    const tex = ROOM_WALL[room.kind];
+    if (tex === undefined) continue;
+    for (let y = room.y0 - 1; y <= room.y1 + 1; y++) {
+      for (let x = room.x0 - 1; x <= room.x1 + 1; x++) {
+        if (at(x, y) !== '#') continue;
+        const i = y * width + x;
+        const keep = room.kind === 'cell' || room.kind === 'radio' || room.kind === 'ammo' ? hash2(x, y, 4) < 0.4 : hash2(x, y, 4) < 0.1;
+        if (!keep) wallTex[i] = tex;
+      }
     }
   }
   for (const [key, kind] of marks) {
@@ -387,6 +371,9 @@ function buildLevel(level: number, rows: string[]): TunnelMap {
     spawnX,
     spawnY,
     spawnAngle: Math.PI / 2,
+    items,
+    rooms,
+    entries,
     traps,
     listenPoints,
     doors,
@@ -400,7 +387,13 @@ function buildLevel(level: number, rows: string[]): TunnelMap {
     trap.region = [];
     for (let i = 0; i < d.length; i++) if (d[i]! >= 0) trap.region.push({ x: i % width, y: Math.floor(i / width) });
   }
-  enemySpots.forEach((s, n) => map.enemies.push(makeEnemy(map, level * 10 + n, s.x, s.y)));
+  PATROLS.filter((r) => r.level === level).forEach((route, n) => {
+    const [first, ...rest] = route.points;
+    const e = makeEnemy(map, level * 10 + n, first![0] + 0.5, first![1] + 0.5);
+    e.patrol = [first!, ...rest].map(([x, y]) => ({ x: x + 0.5, y: y + 0.5 }));
+    e.facing = Math.atan2(e.patrol[1]!.y - e.y, e.patrol[1]!.x - e.x);
+    map.enemies.push(e);
+  });
   return map;
 }
 
@@ -512,7 +505,7 @@ export function makeEnemy(map: TunnelMap, id: number, x: number, y: number): Ene
 }
 
 export function createLevels(): TunnelMap[] {
-  const levels = LEVEL_ROWS.map((rows, i) => buildLevel(i, rows));
+  const levels = LEVEL_ROWS.map((rows, i) => buildLevel(i, rows, LEVEL_ROOMS[i]!, LEVEL_LOW[i]!));
   for (const a of levels) {
     for (const d of a.doors) {
       if (d.kind !== 'floor') continue;

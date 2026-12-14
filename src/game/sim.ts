@@ -25,6 +25,8 @@ import { alertEnemies, enemyStereo, updateEnemies, type AiHooks } from './ai';
 import { bfsDistances, createLevels } from './levels';
 import { clearanceAt, floorAt, isExit, isSolid, maxStanceAt } from './map';
 import { briefTimeline } from './cutscene';
+import { BATTERY_START, packList, pickupNearest, updateBattery, useItem, count as itemCount, type ItemHooks } from './items';
+import { startMelee, strikeKind, updateMelee, type MeleeHooks } from './melee';
 import type { Door, Enemy, InputFrame, MissionId, PlayerState, SimEvent, SimState, Trap, TrapKind, TunnelMap } from './types';
 
 function freshPlayer(map: TunnelMap): PlayerState {
@@ -36,6 +38,13 @@ function freshPlayer(map: TunnelMap): PlayerState {
     ammo: PISTOL_AMMO_START,
     flashlightOn: true,
     pistolCd: 0,
+    reachT: 0,
+    inv: {},
+    battery: BATTERY_START,
+    melee: null,
+    meleeCd: 0,
+    knifeOut: false,
+    pickT: 0,
     crawling: false,
     pitch: 0,
     z: floorAt(map, map.spawnX, map.spawnY),
@@ -83,6 +92,11 @@ export function createSim(reducedMotion = false): SimState {
     lastMission: null,
     sceneT: 0,
     runSeed: 1,
+    invOpen: false,
+    pickKind: null,
+    roomId: '',
+    roomT: 0,
+    invSel: 0,
   };
 }
 
@@ -117,6 +131,11 @@ export function startMission(state: SimState, opts: StartOptions = {}): void {
   state.messageT = 0;
   state.mission = null;
   state.sceneT = 0;
+  state.invOpen = false;
+  state.pickKind = null;
+  state.roomId = '';
+  state.roomT = 0;
+  state.invSel = 0;
   if (opts.mission) setupMission(state, opts.mission, opts.seed ?? 1);
   push(state, { type: 'flashlight_toggle', on: true });
 }
@@ -168,6 +187,14 @@ export function drainEvents(state: SimState): SimEvent[] {
 function say(state: SimState, text: string, t = 3): void {
   state.message = text;
   state.messageT = t;
+}
+
+function itemHooks(state: SimState): ItemHooks {
+  return { push: (e) => push(state, e), say: (t, d) => say(state, t, d) };
+}
+
+function meleeHooks(state: SimState): MeleeHooks {
+  return { push: (e) => push(state, e), say: (t, d) => say(state, t, d), noise: (x, y, r) => makeNoise(state, x, y, r) };
 }
 
 /** Sound carries through the tunnels by walking distance, not through clay. */
@@ -270,6 +297,8 @@ function blastDamage(kind: TrapKind, d: number): number {
 }
 
 /** Wire traps are set off by crossing a thin line stretched between two stakes. */
+const REACH_TIME = 0.45;
+
 export const WIRE_KINDS: TrapKind[] = ['tripwire', 'grenade', 'canwire', 'arrow', 'mace', 'deadfall', 'whip'];
 const isWire = (k: TrapKind): boolean => WIRE_KINDS.includes(k);
 
@@ -545,8 +574,12 @@ function disarmNearest(state: SimState): boolean {
       trap.armed = false;
       trap.triggered = false;
       state.trapsDisarmed += 1;
-      say(state, 'Disarmed.', 2.8);
       push(state, { type: 'trap_click' });
+      if (trap.kind === 'punji' || itemCount(player, 'cutters') > 0) say(state, 'Disarmed.', 2.8);
+      else {
+        say(state, 'No cutters. You work the wire loose by hand, and it rings.', 3.4);
+        makeNoise(state, player.x, player.y, 5);
+      }
       return true;
     }
   }
@@ -620,8 +653,13 @@ function travel(state: SimState, door: Door): void {
 
 function interact(state: SimState): void {
   const { player, map } = state;
+  player.reachT = REACH_TIME;
   if (disarmNearest(state)) return;
   if (missionInteract(state, missionHooks(state))) return;
+  if (pickupNearest(state, itemHooks(state))) {
+    player.pickT = 2.2;
+    return;
+  }
   let best: Door | null = null;
   let bestD = 1.25;
   for (const door of map.doors) {
@@ -674,27 +712,6 @@ function interact(state: SimState): void {
       if (state.mode !== 'playing') return;
     }
     travel(state, best);
-  }
-}
-
-function updatePickups(state: SimState): void {
-  const { player, map } = state;
-  for (let i = map.props.length - 1; i >= 0; i--) {
-    const prop = map.props[i]!;
-    if (!prop.pickup) continue;
-    if (dist(player.x, player.y, prop.x, prop.y) > 0.5) continue;
-    map.props.splice(i, 1);
-    push(state, { type: 'pickup', item: prop.kind });
-    if (prop.kind === 'ammo') {
-      player.ammo = Math.min(12, player.ammo + 4);
-      say(state, 'Four rounds in a rag. Loose, but good.', 3);
-    } else if (prop.kind === 'medkit') {
-      player.health = Math.min(1, player.health + 0.45);
-      say(state, 'Field dressing and a morphine syrette. You breathe.', 3);
-    } else if (prop.kind === 'bar') {
-      player.hasBar = true;
-      say(state, 'A steel prying bar. Heavy. Something here is locked.', 3.5);
-    }
   }
 }
 
@@ -773,6 +790,34 @@ function firePistol(state: SimState): void {
 /**
  * One fixed timestep. Pure: no DOM. Events queue here and are drained by the host.
  */
+/** Virtual pack slots for touch: the USE button and the close button. */
+export const PACK_USE = 1000;
+export const PACK_CLOSE = 1001;
+
+/** The pack is open: the world holds its breath while you choose. */
+function runPack(state: SimState, input: InputFrame): void {
+  const list = packList(state.player);
+  const n = list.length;
+  if (n === 0) {
+    state.invSel = 0;
+    return;
+  }
+  if (input.menuNav) {
+    const next = state.invSel + input.menuNav;
+    state.invSel = Math.abs(input.menuNav) > 1 ? Math.max(0, Math.min(n - 1, next)) : ((next % n) + n) % n;
+  }
+  state.invSel = Math.max(0, Math.min(n - 1, state.invSel));
+  let use = input.interactPressed;
+  const pick = input.menuPick ?? -1;
+  if (pick === PACK_USE) use = true;
+  else if (pick === PACK_CLOSE) state.invOpen = false;
+  else if (pick >= 0 && pick < n) {
+    if (state.invSel === pick) use = true;
+    state.invSel = pick;
+  }
+  if (use) useItem(state, list[state.invSel]!.kind, itemHooks(state));
+}
+
 export function stepSim(state: SimState, input: InputFrame, dt = DT): void {
   if (state.messageT > 0) {
     state.messageT = Math.max(0, state.messageT - dt);
@@ -829,15 +874,42 @@ export function stepSim(state: SimState, input: InputFrame, dt = DT): void {
     return;
   }
 
-  state.time += dt;
   const p = state.player;
+  if (input.inventoryPressed) {
+    state.invOpen = !state.invOpen;
+    state.invSel = 0;
+  }
+  if (state.invOpen) {
+    runPack(state, input);
+    return;
+  }
+
+  state.time += dt;
   if (p.pistolCd > 0) p.pistolCd = Math.max(0, p.pistolCd - dt);
+  if (p.reachT > 0) p.reachT = Math.max(0, p.reachT - dt);
+  if (p.pickT > 0) p.pickT = Math.max(0, p.pickT - dt);
+  updateBattery(state, dt, itemHooks(state));
+  const here = state.map.rooms.find((r) => p.x >= r.x0 && p.x < r.x1 + 1 && p.y >= r.y0 && p.y < r.y1 + 1);
+  const hereId = here ? `${state.map.level}:${here.id}` : state.roomId;
+  if (hereId !== state.roomId) {
+    state.roomId = hereId;
+    state.roomT = here ? 3.4 : 0;
+  }
+  if (state.roomT > 0) state.roomT = Math.max(0, state.roomT - dt);
 
   if (input.flashlightPressed) {
-    p.flashlightOn = !p.flashlightOn;
-    push(state, { type: 'flashlight_toggle', on: p.flashlightOn });
+    if (p.flashlightOn || p.battery > 0) {
+      p.flashlightOn = !p.flashlightOn;
+      push(state, { type: 'flashlight_toggle', on: p.flashlightOn });
+    } else {
+      push(state, { type: 'battery_dead' });
+      say(state, 'The torch is dead. Batteries or matches.', 3);
+    }
   }
   if (input.firePressed) firePistol(state);
+  if (input.meleePressed) startMelee(state, strikeKind(state), meleeHooks(state));
+  if (input.shovePressed) startMelee(state, 'shove', meleeHooks(state));
+  updateMelee(state, dt, meleeHooks(state));
   if (input.interactPressed) interact(state);
 
   p.angle += input.turn * TURN_SPEED * dt + input.lookDelta;
@@ -924,7 +996,6 @@ export function stepSim(state: SimState, input: InputFrame, dt = DT): void {
   updateTraps(state, ox, oy);
   updateTrapTimers(state, dt);
   updateDoors(state, dt);
-  updatePickups(state);
   updateListen(state);
   if (state.mode === 'playing') updateEnemies(state, dt, hooks(state));
   void FLASHLIGHT_RANGE;

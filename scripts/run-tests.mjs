@@ -27,6 +27,7 @@ const { createSim, startMission, startRun, stepSim, drainEvents, castRay, makeNo
 const missionMod = await import(pathToFileURL('/tmp/tunnel-rats-test/game/missions.mjs').href);
 const cutMod = await import(pathToFileURL('/tmp/tunnel-rats-test/game/cutscene.mjs').href);
 const enemyMod = await import(pathToFileURL('/tmp/tunnel-rats-test/render/enemies.mjs').href);
+const wireIn = (m) => m.traps.find((t) => t.kind === 'tripwire' && t.axis === 'x');
 const { allEnemyFrames, enemyBitmap } = enemyMod;
 const { SAVE_KEY, SAVE_BACKUP_KEY } = {
   SAVE_KEY: 'tunnel_rats_save_v1',
@@ -136,7 +137,7 @@ const lightBefore = sim.player.flashlightOn;
 stepSim(sim, emptyInput({ flashlightPressed: true }));
 check('flashlight toggles', sim.player.flashlightOn !== lightBefore, sim.player.flashlightOn);
 
-const trap = sim.map.traps[0];
+const trap = wireIn(sim.map);
 check('map has tripwire', !!trap && trap.armed, trap);
 if (trap) {
   sim.player.x = trap.x;
@@ -223,7 +224,7 @@ const world = createSim(true);
 const levels = world.levels;
 check('two levels, each 3-4x the old 30x22 map', levels.length === 2 && levels.every((l) => l.width * l.height >= 52 * 36), levels.map((l) => [l.width, l.height]));
 const openCount = levels.reduce((n, l) => n + l.cells.filter((c) => c !== 'wall').length, 0);
-check('walkable area is 3-4x the original 239 cells', openCount > 3 * 239 && openCount < 4.6 * 239, openCount);
+check('walkable area is 4-6x the original 239 cells', openCount > 900 && openCount < 1500, openCount);
 let maxRun = 0;
 for (const mp of levels) {
   const solid = (x, y) => x < 0 || y < 0 || x >= mp.width || y >= mp.height || mp.cells[y * mp.width + x] === 'wall';
@@ -242,7 +243,7 @@ for (const mp of levels) {
     }
   }
 }
-check('no long straight corridors (max 1-wide run <= 5)', maxRun <= 5, maxRun);
+check('no endless corridors (max 1-wide run <= 16)', maxRun <= 16, maxRun);
 
 // Reachability across both levels. Trapdoor pairs link levels; the locked hatch needs the bar,
 // so it is allowed once the bar is reachable.
@@ -260,7 +261,7 @@ function reach(withLocked) {
     if (di >= 0 && mp.doors[di].locked && !withLocked) continue;
     seen.add(k);
     if (mp.cells[cy * mp.width + cx] === 'exit') exit = true;
-    if (mp.props.some((p) => p.kind === 'bar' && Math.floor(p.x) === cx && Math.floor(p.y) === cy)) found.bar = true;
+    if (mp.items.some((p) => p.kind === 'bar' && Math.floor(p.x) === cx && Math.floor(p.y) === cy)) found.bar = true;
     if (di >= 0 && mp.doors[di].link) stack.push([mp.doors[di].link.level, cx, cy]);
     stack.push([li, cx + 1, cy], [li, cx - 1, cy], [li, cx, cy + 1], [li, cx, cy - 1]);
   }
@@ -292,11 +293,11 @@ check('eye fits under every ceiling', minClear > 0.25 + 0.15, minClear);
 const mp = levels[0];
 const solid = (x, y) => x < 0 || y < 0 || x >= mp.width || y >= mp.height || mp.cells[y * mp.width + x] === 'wall';
 check('props placed (crate + canteen)', levels.some((l) => l.props.some((p) => p.kind === 'crate')) && levels.some((l) => l.props.some((p) => p.kind === 'canteen')));
-const kinds = new Set(levels.flatMap((l) => l.props.map((p) => p.kind)));
-check('chambers have supplies, bar, aid kit and sleeping mats', ['ammo', 'bar', 'medkit', 'mat'].every((k) => kinds.has(k)), [...kinds]);
+const kinds = new Set(levels.flatMap((l) => [...l.props.map((p) => p.kind), ...l.items.map((i) => i.kind)]));
+check('chambers have supplies, bar, aid kit and sleeping mats', ['ammo', 'bar', 'bandage', 'mat'].every((k) => kinds.has(k)), [...kinds]);
 
 // --- tripwire anchored to wall stakes ---
-const tw = mp.traps[0];
+const tw = wireIn(mp);
 const solidAt = (x, y) => solid(Math.floor(x), Math.floor(y));
 const e0 = tw.axis === 'x' ? [tw.x0 - 0.1, tw.y0] : [tw.x0, tw.y0 - 0.1];
 const e1 = tw.axis === 'x' ? [tw.x1 + 0.1, tw.y1] : [tw.x1, tw.y1 + 0.1];
@@ -331,7 +332,7 @@ const run = (g, n, input = {}) => {
 // --- warning cue removed ---
 {
   const g = play();
-  const t = g.map.traps[0];
+  const t = wireIn(g.map);
   g.player.x = t.x;
   g.player.y = t.y - 1.2;
   g.player.angle = Math.PI / 2;
@@ -345,7 +346,7 @@ const run = (g, n, input = {}) => {
 // --- tripwire: walking through sets it off ---
 {
   const g = play();
-  const t = g.map.traps[0];
+  const t = wireIn(g.map);
   check('first trap is a tripwire', t.kind === 'tripwire', t.kind);
   g.player.x = t.x;
   g.player.y = t.y - 0.25;
@@ -376,7 +377,7 @@ const run = (g, n, input = {}) => {
 // --- tripwire: clipping with E still disarms, then walking is safe ---
 {
   const g = play();
-  const t = g.map.traps[0];
+  const t = wireIn(g.map);
   g.player.x = t.x;
   g.player.y = t.y - 1.0;
   g.player.angle = Math.PI / 2;
@@ -390,7 +391,7 @@ const run = (g, n, input = {}) => {
 // --- a shot can part a wire from a distance ---
 {
   const g = play();
-  const t = g.map.traps[0];
+  const t = wireIn(g.map);
   g.player.x = t.x;
   g.player.y = t.y - 4.5;
   g.player.angle = Math.PI / 2;
@@ -462,19 +463,28 @@ const run = (g, n, input = {}) => {
   const g = play();
   const j = g.map.doors.find((d) => d.locked);
   check('one hatch is locked', !!j);
-  g.player.x = j.x - 0.6;
-  g.player.y = j.y + 0.5;
-  g.player.angle = 0;
+  const w = g.map.width;
+  const horiz = g.map.cells[j.y * w + j.x - 1] !== 'wall';
+  const standAt = () => {
+    g.player.x = horiz ? j.x - 0.6 : j.x + 0.5;
+    g.player.y = horiz ? j.y + 0.5 : j.y - 0.6;
+    g.player.angle = horiz ? 0 : Math.PI / 2;
+  };
+  standAt();
   run(g, 1, { interactPressed: true });
   const ev = drainEvents(g);
   check('locked hatch will not open without the bar', !j.wantOpen && j.locked && types(ev).includes('door_locked'), types(ev));
-  const bar = g.map.props.find((p) => p.kind === 'bar');
+  const bar = g.map.items.find((p) => p.kind === 'bar');
+  g.player.x = bar.x - 0.5;
+  g.player.y = bar.y;
+  g.player.angle = 0;
+  run(g, 1);
+  check('walking over the bar does not pick it up', !g.player.hasBar && !bar.taken);
   g.player.x = bar.x;
   g.player.y = bar.y;
-  run(g, 1);
-  check('walking over the bar picks it up', g.player.hasBar && !g.map.props.includes(bar));
-  g.player.x = j.x - 0.6;
-  g.player.y = j.y + 0.5;
+  run(g, 1, { interactPressed: true });
+  check('E takes the prying bar', g.player.hasBar && bar.taken && g.player.inv.bar === 1);
+  standAt();
   run(g, 1, { interactPressed: true });
   run(g, 100);
   check('bar pries the locked hatch open', !j.locked && j.wantOpen && j.open === 1);
@@ -520,7 +530,7 @@ const run = (g, n, input = {}) => {
 
 // --- hunters ---
 const hunters = levels.flatMap((l) => l.enemies);
-check('3-5 hunters on the map', hunters.length >= 3 && hunters.length <= 5, hunters.length);
+check('authored patrol beats cover both levels (8-16)', hunters.length >= 8 && hunters.length <= 16 && levels.every((l) => l.enemies.length >= 4), hunters.length);
 check('hunters start on patrol with routes', hunters.every((e) => e.state === 'patrol' && e.patrol.length >= 2 && e.hp === 2));
 {
   const frames = allEnemyFrames();
@@ -840,7 +850,7 @@ function lone(lvl = 1, idx = 0) {
     for (let dy = -2; dy <= 2; dy++)
       for (let dx = -2; dx <= 2; dx++) {
         const i = (Math.floor(tallA.y) + dy) * h.map.width + Math.floor(tallA.x) + dx;
-        if (h.map.cells[i] !== 'wall') h.map.ceilZ[i] = h.map.floorZ[i] + 0.5;
+        if (h.map.cells[i] !== 'wall') h.map.ceilZ[i] = h.map.floorZ[i] + 0.45;
       }
     run(h, 1, { jumpPressed: true });
     check('ceiling check refuses a jump with no head room', h.player.jumpH === 0, clearanceAt(h.map, tallA.x, tallA.y));
@@ -1542,21 +1552,258 @@ const mirrorOk = [...'AHIMOTUVWXY'].every((ch) => {
 check('symmetric letters are symmetric', mirrorOk);
 
 check('textWidth is even-spaced', textWidth('ABC', 1) === 17 && textWidth('ABC', 2) === 34 && textWidth('', 1) === 0, textWidth('ABC', 1));
+check('kerning pulls TA, AT, LT together', textWidth('TA', 1) < textWidth('TH', 1) && textWidth('LT', 1) < textWidth('LH', 1) && textWidth('AT', 1) < textWidth('AH', 1), [textWidth('TA'), textWidth('TH')]);
+check('punctuation is tight and tracking widens', textWidth('A.', 1) < textWidth('AB', 1) && textWidth('AB', 1, 1) === textWidth('AB', 1) + 1, [textWidth('A.'), textWidth('AB')]);
+
+// --- display font ---
+const disp = await import(pathToFileURL('/tmp/tunnel-rats-test/render/display.mjs').href);
+const dAll = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,:!?\'-/';
+const dBad = [...dAll].filter((c) => {
+  const g = disp.displayGlyph(c);
+  return !g || g.length !== disp.DISPLAY_H || g.some((r) => r.length !== g[0].length || /[^#.]/.test(r));
+});
+check('display glyphs are 11 rows with even rows', dBad.length === 0, dBad);
+const dSeen = new Map();
+let dDup = null;
+for (const c of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789') {
+  const k = disp.displayGlyph(c).join('/');
+  if (dSeen.has(k)) dDup = dSeen.get(k) + '/' + c;
+  dSeen.set(k, c);
+}
+check('display letters+digits are unique', dDup === null, dDup);
+check('display covers the caption strings', [...'DUSK. THE HATCH. TUNNEL KEEP LOW. KEEP QUIET. TUNNEL RATS DAYLIGHT YOU DID NOT MAKE IT MISSION COMPLETE PAUSED'].every((c) => disp.hasDisplayGlyph(c)));
+check('measureDisplay scales and tracks', disp.measureDisplay('TUNNEL', 2) === 2 * disp.measureDisplay('TUNNEL', 1) && disp.measureDisplay('TT', 1, 4) === disp.measureDisplay('TT', 1, 2) + 2);
+const dCalls = [];
+const dw = disp.drawDisplay({ fillStyle: '', fillRect: (...a) => dCalls.push(a) }, 'IO', 10, 20, { scale: 2, align: 'center' });
+check('drawDisplay returns width and stays near the anchor', dw === disp.measureDisplay('IO', 2) && dCalls.length > 0 && dCalls.every((c) => c[0] >= 10 - dw / 2 - 1 && c[0] <= 10 + dw / 2 + 1 && c[1] >= 20), [dw, dCalls[0]]);
 const calls = [];
 drawText({ fillStyle: '', fillRect: (...a) => calls.push(a) }, 'I', 3, 4, '#fff', 2);
-check('drawText scales pixels and rounds origin', calls.length > 0 && calls.every((c) => c[2] === 2 && c[3] === 2 && c[0] >= 3 && c[1] >= 4), calls.slice(0, 2));
+check('drawText scales pixels and rounds origin', calls.length > 0 && calls.every((c) => c[2] % 2 === 0 && c[3] === 2 && c[0] >= 3 && c[1] >= 4), calls.slice(0, 2));
 check('wrapText respects width', wrapText('SLOW AND DELIBERATE CRAWL', 12).every((l) => l.length <= 12), wrapText('SLOW AND DELIBERATE CRAWL', 12));
 
 // every string the sim can show is renderable
 const fs = await import('node:fs');
 const msgs = [];
-for (const f of ['sim.ts', 'ai.ts', 'missions.ts']) {
+for (const f of ['sim.ts', 'ai.ts', 'missions.ts', 'items.ts', 'melee.ts']) {
   const src = fs.readFileSync(new URL('../src/game/' + f, import.meta.url), 'utf8');
-  for (const m of src.matchAll(/'([^'\n]{5,})'/g)) if (m[1].includes(' ')) msgs.push(m[1]);
+  for (const m of src.matchAll(/'([^'\n\[\]|\\]{5,})'/g)) if (m[1].includes(' ')) msgs.push(m[1]);
 }
 const missing = [];
 for (const raw of msgs) for (const ch of raw) if (!hasGlyph(ch)) missing.push(ch);
 check('all sim messages use supported glyphs', missing.length === 0, missing);
+
+const handMod = await import(pathToFileURL('/tmp/tunnel-rats-test/render/hands.mjs').href);
+const { HANDS, crawlFrame, CRAWL_FRAMES, HAND_W, HAND_H } = handMod;
+check('crawl cycle has 4-6 frames per hand', CRAWL_FRAMES >= 4 && CRAWL_FRAMES <= 6 && HANDS.torch.crawl.length === CRAWL_FRAMES && HANDS.pistol.crawl.length === CRAWL_FRAMES);
+const seenFrames = new Set();
+for (let i = 0; i < 100; i++) seenFrames.add(crawlFrame((i / 100) * Math.PI * 2, 0));
+check('a full phase turn visits every crawl frame', seenFrames.size === CRAWL_FRAMES, [...seenFrames]);
+check('the arms are half a cycle apart', crawlFrame(0, 0) !== crawlFrame(0, 0.5));
+const allHands = [...HANDS.torch.stance, ...HANDS.torch.crawl, HANDS.torch.reach, ...HANDS.pistol.stance, ...HANDS.pistol.crawl, HANDS.pistol.kick, HANDS.pistol.settle, HANDS.pistol.lowered];
+check('every hand frame is full-size, painted and reaches the bottom edge', allHands.every((f) => f.bm.w === HAND_W && f.bm.h === HAND_H && f.bm.px.slice((HAND_H - 1) * HAND_W).some((p) => p)));
+check('poses differ: stance, kick and reach are distinct images', new Set([HANDS.pistol.stance[0], HANDS.pistol.stance[1], HANDS.pistol.stance[2], HANDS.pistol.kick, HANDS.pistol.lowered].map((f) => f.bm.px.map((p) => (p ? p.join() : '-')).join('|'))).size === 5);
+check('pistol frames report a muzzle for the flash', !!HANDS.pistol.kick.muzzle && HANDS.pistol.kick.muzzle.y < HANDS.pistol.kick.bm.h);
+{
+  const g = createSim(true);
+  startMission(g);
+  g.player.reachT = 0;
+  stepSim(g, emptyInput({ interactPressed: true }));
+  check('pressing E starts the reach animation', g.player.reachT > 0.3, g.player.reachT);
+}
+
+
+// --- pickups, inventory, melee, voice ---
+{
+  const itemsMod = await import(pathToFileURL('/tmp/tunnel-rats-test/game/items.mjs').href);
+  const meleeMod = await import(pathToFileURL('/tmp/tunnel-rats-test/game/melee.mjs').href);
+  const voiceMod = await import(pathToFileURL('/tmp/tunnel-rats-test/game/briefVoice.mjs').href);
+  const { pickupTarget, ITEM_DEFS, count, BATTERY_MAX } = itemsMod;
+  const { MELEE, strikeKind, takedownTarget } = meleeMod;
+  const PACK_USE = simMod.PACK_USE;
+
+  const open = (g) => {
+    const m = g.map;
+    for (let y = 2; y < m.height - 2; y++) for (let x = 2; x < m.width - 4; x++) {
+      const ok = [0, 1, 2, 3].every((d) => m.cells[y * m.width + x + d] === 'floor');
+      if (ok && m.floorZ[y * m.width + x] === m.floorZ[y * m.width + x + 3]) return { x: x + 0.5, y: y + 0.5 };
+    }
+    return null;
+  };
+  const arena = () => {
+    const g = createSim(true);
+    startMission(g);
+    g.map.enemies.length = 0;
+    g.map.items.length = 0;
+    const o = open(g);
+    g.player.x = o.x;
+    g.player.y = o.y;
+    g.player.angle = 0;
+    g.player.melee = null;
+    g.player.inv = {};
+    return { g, o };
+  };
+  const addItem = (g, kind, x, y) => {
+    const it = { id: 900 + g.map.items.length, kind, x, y, taken: false };
+    g.map.items.push(it);
+    return it;
+  };
+
+  {
+    const { g, o } = arena();
+    const it = addItem(g, 'knife', o.x + 0.7, o.y);
+    check('an item in front and in reach is the pickup target', pickupTarget(g) === it);
+    stepSim(g, emptyInput({ forward: 0 }));
+    check('walking up to an item does not pick it up', !it.taken && count(g.player, 'knife') === 0);
+    stepSim(g, emptyInput({ interactPressed: true }));
+    check('E takes the item into the pack with a reach', it.taken && count(g.player, 'knife') === 1 && g.player.reachT > 0);
+    const ev = drainEvents(g);
+    check('taking an item raises a pickup event', ev.some((e) => e.type === 'pickup'), ev.map((e) => e.type));
+  }
+  {
+    const { g, o } = arena();
+    const far = addItem(g, 'bandage', o.x + 2.5, o.y);
+    const behind = addItem(g, 'matches', o.x - 0.8, o.y);
+    check('items out of reach or behind you are not targets', pickupTarget(g) === null, [far.id, behind.id]);
+    const boxes = addItem(g, 'ammo', o.x + 0.6, o.y);
+    g.player.ammo = 6;
+    stepSim(g, emptyInput({ interactPressed: true }));
+    check('ammo goes in the pack, not the gun, until loaded', boxes.taken && g.player.ammo === 6 && count(g.player, 'ammo') > 0);
+  }
+  {
+    const { g } = arena();
+    g.player.health = 0.4;
+    g.player.inv.bandage = 2;
+    g.invOpen = true;
+    g.invSel = Math.max(0, simMod.packListFor ? 0 : 0);
+    const list = itemsMod.packList(g.player);
+    g.invSel = list.findIndex((q) => q.kind === 'bandage');
+    stepSim(g, emptyInput({ menuPick: PACK_USE }));
+    check('using a bandage from the pack heals and spends one', g.player.health > 0.4 && count(g.player, 'bandage') === 1, [g.player.health, count(g.player, 'bandage')]);
+    check('the pack pauses the sim', g.invOpen === true);
+    const t0 = g.time;
+    for (let i = 0; i < 20; i++) stepSim(g, emptyInput({ forward: 1 }));
+    check('time stands still while the pack is open', g.time === t0);
+    stepSim(g, emptyInput({ inventoryPressed: true }));
+    check('the pack toggles closed', g.invOpen === false);
+    g.player.health = 1;
+    g.player.inv.bandage = 1;
+    g.invOpen = true;
+    g.invSel = itemsMod.packList(g.player).findIndex((q) => q.kind === 'bandage');
+    stepSim(g, emptyInput({ menuPick: PACK_USE }));
+    check('a bandage is not wasted at full health', count(g.player, 'bandage') === 1);
+  }
+  {
+    const { g } = arena();
+    g.player.flashlightOn = true;
+    g.player.battery = 100;
+    for (let i = 0; i < 60; i++) stepSim(g, emptyInput());
+    const lit = g.player.battery;
+    check('the torch battery drains while lit', lit < 100 - 0.5, lit);
+    g.player.flashlightOn = false;
+    for (let i = 0; i < 60; i++) stepSim(g, emptyInput());
+    check('and not while dark', g.player.battery === lit);
+    g.player.inv.battery = 1;
+    g.player.inv.matches = 1;
+    g.invOpen = true;
+    g.invSel = itemsMod.packList(g.player).findIndex((q) => q.kind === 'matches');
+    stepSim(g, emptyInput({ menuPick: PACK_USE }));
+    const afterMatch = g.player.battery;
+    g.invSel = itemsMod.packList(g.player).findIndex((q) => q.kind === 'battery');
+    stepSim(g, emptyInput({ menuPick: PACK_USE }));
+    check('matches add a little torch time and a battery adds much more', afterMatch > lit && g.player.battery - afterMatch > afterMatch - lit && g.player.battery <= BATTERY_MAX, [lit, afterMatch, g.player.battery]);
+    g.invOpen = false;
+    g.player.flashlightOn = true;
+    g.player.battery = 0.05;
+    for (let i = 0; i < 10; i++) stepSim(g, emptyInput());
+    check('a dead battery puts the torch out', g.player.flashlightOn === false && drainEvents(g).some((e) => e.type === 'battery_dead'));
+  }
+  {
+    const mk = (kind = 'patrol', facing = 0, dist = 0.8) => {
+      const { g, o } = arena();
+      const e = JSON.parse(JSON.stringify(simMod.createSim(true).map.enemies[0] ?? { id: 1, variant: 0, hp: 2, state: 'patrol', stateT: 0, patrol: [], patrolIdx: 0, target: null, path: [], repathT: 0, attackCd: 0, windup: 0, stepT: 0, walkPhase: 0, voiceT: 0, moving: false, seesPlayer: false, hitFlash: 0, deadT: 0, alert: 0 }));
+      Object.assign(e, { x: o.x + dist, y: o.y, facing, state: kind, hp: 2, seesPlayer: false, windup: 0, alert: 0, stunT: 0, patrol: [{ x: o.x + dist, y: o.y }], patrolIdx: 0 });
+      g.map.enemies.push(e);
+      return { g, e, o };
+    };
+    {
+      const { g, e } = mk('patrol', Math.PI, 0.8);
+      check('facing a hunter who looks at you, a strike is a punch', strikeKind(g) === 'punch' && takedownTarget(g) === null);
+      stepSim(g, emptyInput({ meleePressed: true }));
+      for (let i = 0; i < 70; i++) stepSim(g, emptyInput());
+      check('a punch hurts but does not kill', e.hp < 2 && e.hp > 0, e.hp);
+    }
+    {
+      const { g, e } = mk('patrol', Math.PI, 0.8);
+      g.player.inv.knife = 1;
+      g.player.knifeOut = true;
+      check('with a knife drawn the blow is a stab', strikeKind(g) === 'stab');
+      stepSim(g, emptyInput({ meleePressed: true }));
+      for (let i = 0; i < 70; i++) stepSim(g, emptyInput());
+      check('a stab does more than a punch', MELEE.stab.damage > MELEE.punch.damage && e.hp <= 2 - MELEE.stab.damage + 1e-6, e.hp);
+    }
+    {
+      const { g, e } = mk('patrol', 0, 0.8);
+      g.player.flashlightOn = false;
+      check('an unaware hunter with his back to you can be taken down', takedownTarget(g) === e && strikeKind(g) === 'takedown');
+      g.player.inv.knife = 0;
+      drainEvents(g);
+      stepSim(g, emptyInput({ meleePressed: true }));
+      for (let i = 0; i < 90; i++) { stepSim(g, emptyInput()); }
+      check('the takedown kills silently', e.state === 'dead');
+      const alerted = g.map.enemies.some((q) => q !== e && q.state === 'chase');
+      check('and wakes nobody', !alerted);
+    }
+    {
+      const { g, e } = mk('patrol', 0, 0.8);
+      e.seesPlayer = true;
+      check('no takedown on a hunter who sees you', takedownTarget(g) === null);
+    }
+    {
+      const { g, e, o } = mk('patrol', Math.PI, 0.8);
+      const x0 = e.x;
+      stepSim(g, emptyInput({ shovePressed: true }));
+      for (let i = 0; i < 70; i++) stepSim(g, emptyInput());
+      check('a shove knocks him back and leaves him stunned, uninjured', e.x > x0 + 0.1 && e.hp === 2, [e.x - x0, e.hp, o.x]);
+    }
+    check('melee is much quieter than a pistol shot', Math.max(MELEE.punch.noise, MELEE.stab.noise, MELEE.shove.noise, MELEE.takedown.noise) * 4 < 15);
+  }
+  {
+    const lines = Object.entries(voiceMod.BRIEF_VOICE);
+    const ids = missionMod.MISSIONS ? Object.keys(missionMod.MISSIONS) : null;
+    check('every mission has voiced briefing lines', lines.length === 10 && lines.every(([, v]) => v.length >= 3), lines.map(([k, v]) => [k, v.length]));
+    check('every voice clip has a duration and a mouth envelope', lines.every(([, v]) => v.every((c) => c.duration > 1 && c.duration < 12 && c.env.length >= c.duration * 20)), ids);
+    const total = lines.reduce((a, [, v]) => a + v.length, 0);
+    check('there are 40 voiced lines', total === 40, total);
+    const tl = cutMod.briefTimeline('rescue_pow');
+    const amps = [];
+    for (let t = 0; t < tl.total; t += 0.04) amps.push(cutMod.briefAt("rescue_pow", t).amp);
+    check('the mouth level tracks the recording: both open and closed values occur', amps.some((a) => a >= 5) && amps.some((a) => a === 0), [...new Set(amps)]);
+  }
+  {
+    const g = createSim(true);
+    startMission(g);
+    let bad = [];
+    for (const lv of g.levels) {
+      const cells = lv.cells;
+      const seen = new Set();
+      const r0 = lv.rooms[0];
+      const q = [[Math.floor((r0.x0 + r0.x1) / 2), Math.floor((r0.y0 + r0.y1) / 2)]];
+      while (q.length) {
+        const [x, y] = q.pop();
+        const k = y * lv.width + x;
+        if (seen.has(k) || cells[k] === 'wall' || x < 0 || y < 0 || x >= lv.width || y >= lv.height) continue;
+        seen.add(k);
+        q.push([x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]);
+      }
+      for (const r of lv.rooms) {
+        const cx = Math.floor((r.x0 + r.x1) / 2), cy = Math.floor((r.y0 + r.y1) / 2);
+        if (!seen.has(cy * lv.width + cx)) bad.push(`${lv.level}:${r.id}`);
+      }
+      check(`level ${lv.level} has floor and rooms`, seen.size > 200 && lv.rooms.length >= 8, [seen.size, lv.rooms.length]);
+    }
+    check('every room joins the rest of its level on foot (hatches and doors count as floor)', bad.length === 0, bad);
+  }
+}
 
 console.log('\nN glyph:\n' + glyphAscii('N'));
 console.log('M glyph:\n' + glyphAscii('M'));

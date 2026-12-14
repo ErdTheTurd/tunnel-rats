@@ -1,7 +1,8 @@
 import { briefAt, type BriefFrame, type BriefShot } from '../game/cutscene';
 import { missionDef } from '../game/missions';
 import type { MissionObject, SimState } from '../game/types';
-import { drawText, GLYPH_H, textWidth, wrapText } from './font';
+import { drawText, GLYPH_H, textWidth } from './font';
+import { drawSubtitle } from './subtitles';
 import { PAL } from './palette';
 import { layoutScene, SH, SW } from './sceneLayout';
 
@@ -490,7 +491,7 @@ function faceFor(frame: BriefFrame, reduced: boolean): Face {
   const speaking = frame.speaking;
   const syll = Math.floor(t * 9.5 + hash2(Math.floor(t * 2.3), frame.lineIdx) * 3);
   const open = (hash2(syll, frame.lineIdx + 5) * 3) | 0;
-  const mouth = speaking ? ((open === 0 ? 1 : open) as 1 | 2) : 0;
+  const mouth: 0 | 1 | 2 = frame.amp >= 0 ? (frame.amp >= 5 ? 2 : frame.amp >= 2 ? 1 : 0) : speaking ? ((open === 0 ? 1 : open) as 1 | 2) : 0;
   const blink = t % 3.35 > 3.22 || (t % 7.1 > 6.97);
   const emphasis = speaking && Math.floor(t * 1.6) % 3 === 1;
   const eyeDx = [0, -1, 1, 0][frame.lineIdx % 4]!;
@@ -1101,30 +1102,7 @@ export class Briefing {
     const tag = `BRIEFING  ${missionName(state)}`;
     drawText(g, tag, 6, portrait ? Math.max(6, dy - 14) : 5, PAL.textDim, 1, sh);
 
-    // subtitles, typed out
-    const maxChars = Math.max(18, Math.floor((w - 16) / (6 * sc)));
-    const lines = wrapText(frame.full, maxChars);
-    const lh = (GLYPH_H + 4) * sc;
-    const boxH = lines.length * lh + 8;
-    const boxY = portrait ? dy + dh + 10 : dy + dh - bar - boxH - 2;
-    if (frame.full.length > 0 && frame.t > 0.5) {
-      g.fillStyle = portrait ? 'rgba(0,0,0,0)' : 'rgba(8,5,3,0.72)';
-      g.fillRect(0, boxY, w, boxH);
-      let left = frame.typed.length;
-      lines.forEach((ln, i) => {
-        const shown = ln.slice(0, Math.max(0, Math.min(ln.length, left)));
-        left -= ln.length + 1;
-        if (shown.length === 0) return;
-        drawText(g, shown, 8, boxY + 4 + i * lh, PAL.text, sc, sh);
-      });
-      if (frame.speaking && Math.floor(frame.t * 4) % 2 === 0) {
-        const lastIdx = Math.max(0, lines.findIndex((_, i) => lines.slice(0, i + 1).join(' ').length >= frame.typed.length));
-        const before = lines.slice(0, lastIdx).join(' ').length + (lastIdx > 0 ? 1 : 0);
-        const cx = 8 + textWidth(lines[lastIdx]!.slice(0, frame.typed.length - before), sc) + 2 * sc;
-        g.fillStyle = PAL.amber;
-        g.fillRect(cx, boxY + 4 + lastIdx * lh, 3 * sc, GLYPH_H * sc);
-      }
-    }
+    drawSubtitle(g, frame, { w, portrait, dy, dh, bar, sc });
 
     const skip = touch ? 'TAP TO SKIP' : 'ANY KEY TO SKIP';
     if (state.sceneT > 0.8) drawText(g, skip, w - textWidth(skip, 1) - 6, h - 12, PAL.textDim, 1, sh);

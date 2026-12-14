@@ -5,7 +5,14 @@ import { missionDef, objectiveHud, objectPrompt, visibleObjects } from '../game/
 import { MISSION_ART, MISSION_WIDTH } from './missionSprites';
 import type { Enemy, SimState, Trap, TunnelMap } from '../game/types';
 import { EYE_COLOR, enemyBitmap } from './enemies';
-import { drawText, drawTextCentered, GLYPH_H, textWidth, wrapText } from './font';
+import { crawlFrame, HAND_W, type HandFrame, HANDS, meleeBeat } from './hands';
+import { ITEM_ART, ITEM_WORLD_W, PROP_ART } from './itemSprites';
+import { BATTERY_MAX, BATTERY_START, ITEM_DEFS, packList, pickupTarget } from '../game/items';
+import { meleeHint } from '../game/melee';
+import { PACK_CLOSE, PACK_USE } from '../game/sim';
+import { DISPLAY_H, drawDisplay } from './display';
+import { drawText, drawTextCentered, textWidth, wrapText } from './font';
+import { drawTitle, fitTitle, titleHeight } from './hudType';
 import { PAL } from './palette';
 import { Briefing } from './briefing';
 import { Descent } from './descent';
@@ -16,8 +23,6 @@ import {
   BAR,
   CANTEEN,
   CRATE,
-  HAND_LIGHT,
-  HAND_PISTOL,
   MAT,
   MEDKIT,
   ROOTS,
@@ -49,6 +54,8 @@ interface SpriteDef {
   wWorld: number;
   hang: boolean;
   lift: number;
+  /** Light sources: their bright parts glow whatever the torch is doing. */
+  emit?: boolean;
 }
 
 const SPRITE_DEFS: Record<string, SpriteDef> = {
@@ -59,6 +66,7 @@ const SPRITE_DEFS: Record<string, SpriteDef> = {
   bar: { bm: BAR, wWorld: 0.34, hang: false, lift: 0 },
   medkit: { bm: MEDKIT, wWorld: 0.2, hang: false, lift: 0 },
   mat: { bm: MAT, wWorld: 0.62, hang: false, lift: 0 },
+  ...Object.fromEntries(Object.entries(PROP_ART).map(([k, v]) => [k, { bm: v.bm, wWorld: v.wWorld, hang: v.hang, lift: 0, emit: v.emit }])),
 };
 
 interface Billboard {
@@ -70,6 +78,38 @@ interface Billboard {
   /** World units: lowers a hanging sprite, or raises a floor sprite. */
   dz?: number;
   enemy?: Enemy;
+  /** 1 = booby-trap device (glints, lifted contrast); 2 = a subtle tell that must read at the beam edge. */
+  trap?: 1 | 2;
+  /** Something you can pick up: catches the beam with a glint. */
+  item?: number;
+  emit?: boolean;
+}
+
+const MASKS = new WeakMap<Bitmap, Uint8Array>();
+
+/** Per-pixel flags for trap art: 1 = bare metal or pale wire that glints, 2 = an edge facing the light. */
+function litMask(bm: Bitmap): Uint8Array {
+  let m = MASKS.get(bm);
+  if (m) return m;
+  m = new Uint8Array(bm.w * bm.h);
+  const clear = (x: number, y: number): boolean => {
+    if (x < 0 || y < 0 || x >= bm.w || y >= bm.h) return true;
+    const c = bm.px[y * bm.w + x];
+    return !c || c[0] + c[1] + c[2] < 60;
+  };
+  for (let y = 0; y < bm.h; y++) {
+    for (let x = 0; x < bm.w; x++) {
+      const c = bm.px[y * bm.w + x];
+      if (!c || c[0] + c[1] + c[2] < 60) continue;
+      const lum = (c[0] + c[1] + c[2]) / 3;
+      let f = 0;
+      if (lum > 150 && Math.max(c[0], c[1], c[2]) - Math.min(c[0], c[1], c[2]) < 52) f |= 1;
+      if (clear(x - 1, y) || clear(x, y - 1)) f |= 2;
+      m[y * bm.w + x] = f;
+    }
+  }
+  MASKS.set(bm, m);
+  return m;
 }
 
 export class Renderer {
@@ -94,6 +134,7 @@ export class Renderer {
   private briefing = new Briefing();
   private descent = new Descent();
   private nowMs = 0;
+  private itemPrompt: { x: number; y: number; text: string } | null = null;
   private lastNow = 0;
 
   constructor(canvas: HTMLCanvasElement) {
@@ -158,6 +199,7 @@ export class Renderer {
     } else {
       this.drawWorld(state, now, dt);
       this.drawHud(state, ui);
+      if (state.mode === 'playing') this.drawPlayingExtras(state, ui);
       if (state.mode === 'dead') {
         this.drawGameOver(state, ui);
       }
@@ -425,7 +467,7 @@ export class Renderer {
       const variant = map.wallTex[hit.mapY * map.width + hit.mapX] ?? 0;
       const wallTex = tex.walls[variant]!;
       const texX = ((hit.wallX * TEX_W) | 0) & (TEX_W - 1);
-      const isDoorTex = variant >= 5;
+      const isDoorTex = variant >= 5 && variant <= 7;
       const wallH = topZ - botZ;
       const sideDim = hit.side === 1 ? 0.88 : 1;
 
@@ -596,8 +638,11 @@ export class Renderer {
         const sc = focal / perp;
         const yWire = Math.round(mid + (eyeZ - (fz + 0.1 - sag)) * sc);
         const b = bright(col, yWire, d) * 1.5;
-        if (b < 0.06) continue;
-        const lv = Math.min(1, b);
+        // With the light off a wire is only a hint, a few pixels of grey close by.
+        if (b < 0.06 && (d > 3.2 || (col & 1) === 0)) continue;
+        const lv = Math.min(1, Math.max(b, 0.1));
+        // A taut wire catches the beam in short bright runs that slide as you turn.
+        const sparkle = b > 0.3 && (reduced || Math.sin(col * 0.42 + now * 0.0021 + trap.x * 7) > 0.15);
         const near = perp < 1.4;
         const put = (y: number, r: number, gn: number, bl: number, k: number) => {
           if (y < 0 || y >= h) return;
@@ -613,11 +658,18 @@ export class Renderer {
           const bottom = Math.round(mid + (eyeZ - fz) * sc);
           for (let y = top; y <= bottom; y++) {
             const edge = y === top || y === bottom || s < 0.012 || s > 0.988;
-            put(y, edge ? 70 : 150, edge ? 44 : 100, edge ? 24 : 58, lv);
+            const tip = y - top < 2;
+            put(y, tip ? 235 : edge ? 70 : 150, tip ? 210 : edge ? 44 : 100, tip ? 160 : edge ? 24 : 58, lv);
           }
         } else {
-          put(yWire, 238, 232, 205, lv);
-          if (near) put(yWire + 1, 120, 112, 90, lv);
+          if (sparkle) {
+            put(yWire, 255, 252, 232, 1);
+            put(yWire - 1, 255, 238, 190, lv * 0.55);
+            if (near) put(yWire + 1, 200, 190, 150, lv * 0.7);
+          } else {
+            put(yWire, 238, 232, 205, lv);
+            if (near) put(yWire + 1, 120, 112, 90, lv);
+          }
         }
       }
     }
@@ -628,7 +680,13 @@ export class Renderer {
     const boards: Billboard[] = [];
     for (const pr of map.props) {
       const def = SPRITE_DEFS[pr.kind]!;
-      boards.push({ x: pr.x, y: pr.y, bm: def.bm, wWorld: def.wWorld, hang: def.hang });
+      boards.push({ x: pr.x, y: pr.y, bm: def.bm, wWorld: def.wWorld, hang: def.hang, emit: def.emit, dz: pr.kind === 'lantern' ? 0.34 : pr.kind === 'vent' ? 0 : undefined });
+    }
+    const target = state.mode === 'playing' && !state.invOpen ? pickupTarget(state) : null;
+    this.itemPrompt = null;
+    for (const it of map.items) {
+      if (it.taken) continue;
+      boards.push({ x: it.x, y: it.y, bm: ITEM_ART[it.kind], wWorld: ITEM_WORLD_W[it.kind], hang: false, item: it.id + 1, dz: 0.012 });
     }
     for (const e of map.enemies) {
       const ang = Math.atan2(py0 - e.y, px0 - e.x);
@@ -645,7 +703,9 @@ export class Renderer {
       const bm = enemyBitmap(e.variant, view, stepN, attack, dead, flip);
       boards.push({ x: e.x, y: e.y, bm, wWorld: dead ? 0.7 : 0.4, hang: false, enemy: e });
     }
+    const trapFrom = boards.length;
     this.trapBoards(state, boards);
+    for (let i = trapFrom; i < boards.length; i++) boards[i]!.trap ??= 1;
     this.missionBoards(state, boards, now);
     const list = boards
       .map((p) => {
@@ -673,6 +733,9 @@ export class Renderer {
       const y1 = Math.ceil(yTop + screenH);
       const dist = Math.hypot(sp.p.x - px0, sp.p.y - py0);
       const flash = sp.p.enemy ? sp.p.enemy.hitFlash > 0 : false;
+      const kind = sp.p.trap ?? (sp.p.item ? 3 : 0);
+      const mask = kind ? litMask(bm) : null;
+      let beamOnItem = 0;
       for (let cx = Math.max(0, x0); cx < Math.min(w, x1); cx++) {
         if (sp.depth >= this.zbuf[cx]!) continue;
         const u = Math.min(bm.w - 1, Math.floor(((cx - x0) / (x1 - x0)) * bm.w));
@@ -680,22 +743,91 @@ export class Renderer {
           const v = Math.min(bm.h - 1, Math.floor(((cy - y0) / (y1 - y0)) * bm.h));
           const c = bm.px[v * bm.w + u];
           if (!c) continue;
-          const bb = bright(cx, cy, dist) * 1.1;
+          let bb = bright(cx, cy, dist) * 1.1;
+          if (sp.p.emit) bb += 0.2 / (1 + dist * 0.35);
+          let cr = c[0];
+          let cg = c[1];
+          let cb = c[2];
+          let glint = false;
+          if (kind === 3) {
+            const m = mask![v * bm.w + u]!;
+            bb = bb * 1.25 + 0.03;
+            if (bb > 0.3) beamOnItem = Math.max(beamOnItem, bb);
+            if (m & 2 && bb > 0.26) {
+              bb = Math.min(1.1, bb + 0.14);
+              cr *= 1.12;
+              cg *= 1.08;
+            }
+            if (m & 3 && bb > 0.34) glint = reduced || Math.sin(now * 0.005 + cx * 0.9 + cy * 0.6 + sp.p.x * 5) > 0.35;
+          } else if (kind) {
+            // Trap parts stay faintly there with the light off, read with more contrast under it,
+            // and catch the beam on their metal and their lit edges.
+            const m = mask![v * bm.w + u]!;
+            if (kind === 2) bb = bb * 1.5 + 0.035;
+            else {
+              bb = bb * 1.3 + 0.055;
+              cr = Math.min(255, (cr - 46) * 1.2 + 50);
+              cg = Math.min(255, (cg - 46) * 1.2 + 50);
+              cb = Math.min(255, (cb - 46) * 1.2 + 50);
+              if (m & 2 && bb > 0.28) {
+                bb = Math.min(1.1, bb + 0.16);
+                cr *= 1.14;
+                cg *= 1.1;
+                cb *= 1.04;
+              }
+              if (m & 1 && bb > 0.4) glint = reduced || Math.sin(now * 0.0034 + cx * 0.83 + cy * 0.47 + sp.p.x * 5) > 0.2;
+            }
+          }
           let q = Math.floor(bb * LEVELS + BAYER_T[cy & 3]![cx & 3]!) / LEVELS;
+          if (sp.p.emit && cr + cg + cb > 450) {
+            q = 0.96;
+            cr = Math.min(255, cr * 1.05 + 16);
+          }
           // Eyes catch the beam and glint even at the edge of it.
           if (c === EYE_COLOR && bb > 0.12) q = Math.max(q, 0.95);
           const oi = (cy * w + cx) * 4;
-          pix[oi] = Math.min(255, c[0] * q * 1.08 + (flash ? 90 : 0));
-          pix[oi + 1] = Math.min(255, c[1] * q * 0.97 + (flash ? 70 : 0));
-          pix[oi + 2] = Math.min(255, c[2] * q * 0.84 + (flash ? 50 : 0));
+          if (glint) {
+            const gq = Math.min(0.9, 0.45 + bb * 0.4);
+            pix[oi] = 255 * gq;
+            pix[oi + 1] = 244 * gq;
+            pix[oi + 2] = 206 * gq;
+            continue;
+          }
+          pix[oi] = Math.min(255, cr * q * 1.08 + (flash ? 90 : 0));
+          pix[oi + 1] = Math.min(255, cg * q * 0.97 + (flash ? 70 : 0));
+          pix[oi + 2] = Math.min(255, cb * q * 0.84 + (flash ? 50 : 0));
         }
       }
     }
 
     g.putImageData(this.frame, 0, 0);
 
+    for (const sp of list) {
+      if (!sp.p.item) continue;
+      const bm = sp.p.bm;
+      const sc = focal / sp.depth;
+      const sx = w / 2 + sp.lat * sc;
+      const screenH = ((sp.p.wWorld * bm.h) / bm.w) * sc;
+      const yTop = mid + (eyeZ - floorAt(map, sp.p.x, sp.p.y) - (sp.p.dz ?? 0)) * sc - screenH;
+      const cxp = Math.round(sx);
+      const cyp = Math.round(yTop + screenH * 0.4);
+      if (cxp < 0 || cxp >= w || sp.depth >= this.zbuf[cxp]!) continue;
+      const lit = bright(cxp, cyp, Math.hypot(sp.p.x - px0, sp.p.y - py0));
+      const isTarget = target && target.id === sp.p.item - 1;
+      if (lit > 0.32 || isTarget) {
+        const tw = reduced ? 1 : 0.5 + 0.5 * Math.sin(now * 0.009 + sp.p.x * 11 + sp.p.y * 3);
+        const arm = Math.max(1, Math.min(4, Math.round(1 + tw * 2 + (isTarget ? 1 : 0) - sp.depth * 0.2)));
+        g.fillStyle = `rgba(255,248,214,${(0.35 + 0.6 * tw).toFixed(2)})`;
+        g.fillRect(cxp - arm, cyp, arm * 2 + 1, 1);
+        g.fillRect(cxp, cyp - arm, 1, arm * 2 + 1);
+        g.fillStyle = 'rgba(255,255,255,0.9)';
+        g.fillRect(cxp, cyp, 1, 1);
+      }
+      if (isTarget) this.itemPrompt = { x: cxp, y: Math.round(yTop) - 4, text: `TAKE ${ITEM_DEFS[target.kind].noun}` };
+    }
+
     if (lightOn) this.drawMotes(g, now, beamCx, beamCy, reduced);
-    this.drawHands(state, now, amp, phase, lightOn);
+    this.drawHands(state, now, phase, lightOn);
 
     if (state.player.pistolCd > 0.74) {
       g.fillStyle = 'rgba(255,226,150,0.14)';
@@ -730,6 +862,14 @@ export class Renderer {
       const fired = t.triggered ? t.firedT ?? 0 : -1;
       const floorH = floorAt(map, t.x, t.y);
       const room = ceilAt(map, t.x, t.y) - floorH;
+      if (t.armed) {
+        const side = (Math.round(t.x * 3 + t.y * 7) & 1) === 0 ? 1 : -1;
+        if (t.kind === 'mace' || t.kind === 'deadfall' || t.kind === 'viper') {
+          boards.push({ ...at(side * 0.3), bm: TRAP_ART.cutVine, wWorld: 0.06, hang: true, dz: 0.32, trap: 2 });
+        } else if (WIRE_KINDS.includes(t.kind)) {
+          boards.push({ ...at(side * 0.42), bm: TRAP_ART.dirt, wWorld: 0.16, hang: false, trap: 2 });
+        }
+      }
       switch (t.kind) {
         case 'viper':
           if (t.armed || (fired >= 0 && fired < 0.8)) boards.push({ ...at(0), bm: TRAP_ART.viper, wWorld: 0.13, hang: true, dz: fired >= 0 ? -0.1 : 0 });
@@ -743,7 +883,7 @@ export class Renderer {
         case 'mace': {
           if (!t.armed && !(fired >= 0 && fired < 3)) break;
           const off = fired < 0 ? 0.36 : 0.36 * Math.cos((Math.PI * fired) / 0.45) * Math.exp(-fired / 1.4);
-          boards.push({ ...at(off), bm: TRAP_ART.mace, wWorld: 0.26, hang: true });
+          boards.push({ ...at(off), bm: TRAP_ART.mace, wWorld: 0.3, hang: true });
           break;
         }
         case 'whip':
@@ -879,34 +1019,56 @@ export class Renderer {
     }
   }
 
-  private drawHands(state: SimState, now: number, amp: number, phase: number, lightOn: boolean): void {
+  private drawHands(state: SimState, now: number, phase: number, lightOn: boolean): void {
     const g = this.bctx;
     const { w, h } = this;
     const { player } = state;
     const dim = lightOn ? 1 : 0.38;
-    // Arms alternate with the crawl cycle: one reaches while the other drags back.
-    const sl = Math.sin(phase);
-    const reachL = sl * amp;
-    const reachR = -sl * amp;
-    const breathe = state.reducedMotion ? 0 : Math.sin(now * 0.0016) * 0.6;
+    const reduced = state.reducedMotion;
+    const moving = !reduced && this.move > 0.2;
+    const breathe = reduced ? 0 : Math.sin(now * 0.0016) * 0.7;
+    const bob = moving ? Math.sin(phase * 2) * 1.2 : 0;
+    const stance = player.stance;
 
-    // flashlight arm (right)
-    const rx = w - HAND_LIGHT.w - 4 + Math.round(reachR * 2);
-    const ry = h - 70 + Math.round(-reachR * 4 + breathe);
-    if (lightOn) {
-      g.fillStyle = 'rgba(255,225,140,0.22)';
-      g.fillRect(rx + 22, ry - 3, 22, 7);
+    // Right hand: the torch. Crawling, the arms take turns planting forward and dragging back.
+    const melee = player.melee;
+    const beat = melee ? meleeBeat(melee.kind, Math.min(0.999, melee.t / melee.dur)) : null;
+    let torch: HandFrame;
+    let tdy = breathe + (stance > 0 ? bob : 0);
+    if (beat) {
+      torch = HANDS.torch.stance[stance === 0 ? 1 : stance]!;
+      tdy += beat.ry;
+    } else if (player.reachT > 0) {
+      torch = HANDS.torch.reach;
+      tdy -= Math.sin((player.reachT / 0.45) * Math.PI) * 4;
+    } else if (stance === 0) {
+      torch = HANDS.torch.crawl[moving ? crawlFrame(phase, 0.5) : 0]!;
+    } else {
+      torch = HANDS.torch.stance[stance]!;
     }
-    this.drawBitmap(g, HAND_LIGHT, rx, ry, dim);
+    const showRight = beat?.right && (melee!.kind !== 'takedown' || player.knifeOut || beat.right);
+    this.drawBitmap(g, showRight ? beat!.right! : torch.bm, w - HAND_W - 1 + (showRight ? beat!.rx : 0), h - 92 + Math.round(tdy), dim);
 
-    // pistol arm (left)
-    const kick = player.pistolCd > 0.74 ? 5 : player.pistolCd > 0.6 ? 2 : 0;
-    const lx = 2 + Math.round(reachL * 2);
-    const ly = h - 68 + Math.round(-reachL * 4 + breathe) + kick;
-    this.drawBitmap(g, HAND_PISTOL, lx, ly, dim);
-    if (player.pistolCd > 0.74) {
-      const mx = lx + 31;
-      const my = ly + 1;
+    // Left hand: the pistol. Fires with a raise-and-kick, lowers out of the way while the other hand reaches.
+    const cd = player.pistolCd;
+    let pistol: HandFrame;
+    let pdy = breathe * 0.8 + (stance > 0 ? bob : 0);
+    if (beat?.left) {
+      pistol = HANDS.pistol.lowered;
+      pdy = 0;
+    } else if (cd > 0.7) pistol = HANDS.pistol.kick;
+    else if (cd > 0.5) pistol = HANDS.pistol.settle;
+    else if (player.reachT > 0) pistol = HANDS.pistol.lowered;
+    else if (stance === 0) pistol = HANDS.pistol.crawl[moving ? crawlFrame(phase, 0) : 0]!;
+    else pistol = HANDS.pistol.stance[stance]!;
+    if (cd > 0.5 && stance === 0) pdy += 3;
+    const lx = 1;
+    const ly = h - 92 + Math.round(pdy);
+    if (beat?.left) this.drawBitmap(g, beat.left, lx + beat.lx, ly + beat.ly + (stance === 0 ? 4 : 0), dim);
+    else this.drawBitmap(g, pistol.bm, lx, ly, dim);
+    if (!beat && cd > 0.74 && pistol.muzzle) {
+      const mx = lx + Math.round(pistol.muzzle.x);
+      const my = ly + Math.round(pistol.muzzle.y);
       g.fillStyle = '#fff2c0';
       g.fillRect(mx - 1, my - 7, 3, 9);
       g.fillRect(mx - 5, my - 3, 11, 3);
@@ -915,6 +1077,206 @@ export class Renderer {
       g.fillRect(mx - 8, my - 2, 4, 1);
       g.fillRect(mx + 5, my - 2, 4, 1);
     }
+  }
+
+  private drawBitmapScaled(g: CanvasRenderingContext2D, bm: Bitmap, x0: number, y0: number, sc: number, dim = 1): void {
+    for (let y = 0; y < bm.h; y++) {
+      for (let x = 0; x < bm.w; x++) {
+        const c = bm.px[y * bm.w + x];
+        if (!c) continue;
+        g.fillStyle = `rgb(${(c[0] * dim) | 0},${(c[1] * dim) | 0},${(c[2] * dim) | 0})`;
+        g.fillRect(x0 + x * sc, y0 + y * sc, sc, sc);
+      }
+    }
+  }
+
+  private chip(g: CanvasRenderingContext2D, x: number, y: number, label: string): number {
+    const cw = textWidth(label, 1) + 7;
+    g.fillStyle = '#d8a850';
+    g.fillRect(x, y, cw, 11);
+    g.fillStyle = '#7a4a1c';
+    g.fillRect(x, y + 10, cw, 1);
+    drawText(g, label, x + 4, y + 2, '#1a0f08', 1);
+    return cw;
+  }
+
+  private promptPlate(g: CanvasRenderingContext2D, cx: number, y: number, key: string, text: string): void {
+    const kw = textWidth(key, 1) + 7;
+    const tw = textWidth(text, 1);
+    const pw = kw + tw + 16;
+    const x = Math.max(2, Math.min(this.w - pw - 2, Math.round(cx - pw / 2)));
+    this.panel(g, x, y, pw, 15);
+    this.chip(g, x + 4, y + 2, key);
+    drawText(g, text, x + kw + 10, y + 4, PAL.lantern, 1, PAL.textShadow);
+  }
+
+  private drawPlayingExtras(state: SimState, ui: RenderUi): void {
+    const g = this.bctx;
+    const { w, h } = this;
+    const { player } = state;
+    const key = ui.touch ? 'USE' : 'E';
+    if (!state.invOpen) {
+      if (this.itemPrompt) {
+        const p = this.itemPrompt;
+        this.promptPlate(g, p.x, Math.max(20, Math.min(h - 60, p.y - 14)), key, p.text);
+      }
+      const mh = meleeHint(state);
+      if (mh) this.promptPlate(g, w / 2, h - 58, ui.touch ? 'HIT' : 'V', mh);
+      if (player.pickT > 0 && state.pickKind) {
+        const def = ITEM_DEFS[state.pickKind];
+        const label = `TOOK ${def.name}`;
+        const a = Math.min(1, player.pickT / 0.5);
+        const tw = textWidth(label, 1);
+        const pw = tw + 30;
+        const x = Math.floor((w - pw) / 2);
+        const y = Math.floor(h * 0.3);
+        g.globalAlpha = a;
+        this.panel(g, x, y, pw, 22);
+        this.drawBitmapScaled(g, ITEM_ART[state.pickKind], x + 3, y + 3, 1);
+        drawText(g, label, x + 24, y + 7, PAL.text, 1, PAL.textShadow);
+        g.globalAlpha = 1;
+      }
+      if (state.roomT > 0 && state.roomId) {
+        const [lv, id] = state.roomId.split(':');
+        const room = state.levels[Number(lv)]?.rooms.find((r) => r.id === id);
+        if (room) {
+          const a = Math.min(1, state.roomT / 0.9, (3.4 - state.roomT) / 0.4);
+          const y = Math.round(h * 0.2);
+          g.globalAlpha = Math.max(0, a);
+          drawDisplay(g, room.name, w / 2, y, { scale: 1, color: '#d8c8a0', shadow: PAL.textShadow, align: 'center' });
+          g.globalAlpha = 1;
+        }
+      }
+    }
+    this.packRects = [];
+    if (state.invOpen) this.drawPack(state, ui);
+    void DISPLAY_H;
+  }
+
+  private packRects: { idx: number; x: number; y: number; w: number; h: number }[] = [];
+
+  private drawPack(state: SimState, ui: RenderUi): void {
+    const g = this.bctx;
+    const { w, h } = this;
+    const { player } = state;
+    const sh = PAL.textShadow;
+    const list = packList(player);
+    g.fillStyle = 'rgba(6,3,2,0.66)';
+    g.fillRect(0, 0, w, h);
+
+    const COLS = 4;
+    const S = 34;
+    const gridW = COLS * S;
+    const wide = w >= 280;
+    const detailW = wide ? 112 : gridW;
+    const pw = wide ? gridW + detailW + 24 : gridW + 16;
+    const rows = Math.max(3, Math.ceil(list.length / COLS));
+    const gridH = rows * S;
+    const ph = wide ? Math.max(gridH, 118) + 42 : gridH + 112 + 42;
+    const px = Math.floor((w - pw) / 2);
+    const py = Math.max(4, Math.floor((h - ph) / 2));
+    this.panel(g, px, py, pw, ph);
+    g.fillStyle = '#2a1812';
+    g.fillRect(px + 1, py + 1, pw - 2, 17);
+    drawDisplay(g, 'PACK', px + 7, py + 4, { scale: 1, color: PAL.lantern, shadow: sh, align: 'left' });
+    const stat = `ROUNDS ${player.ammo}`;
+    drawText(g, stat, px + pw - textWidth(stat, 1) - 24, py + 6, PAL.amber, 1, sh);
+    // close button
+    const cx = px + pw - 17;
+    g.fillStyle = '#4a2415';
+    g.fillRect(cx, py + 3, 13, 12);
+    drawText(g, 'X', cx + 4, py + 5, PAL.text, 1, sh);
+    this.packRects.push({ idx: PACK_CLOSE, x: cx - 3, y: py, w: 19, h: 18 });
+
+    const gx = px + 8;
+    const gy = py + 24;
+    g.fillStyle = 'rgba(0,0,0,0.35)';
+    g.fillRect(gx, gy, gridW, gridH);
+    for (let i = 0; i < rows * COLS; i++) {
+      const sx = gx + (i % COLS) * S;
+      const sy = gy + Math.floor(i / COLS) * S;
+      const sel = i === state.invSel && list.length > 0;
+      g.fillStyle = sel ? '#4a2c18' : '#241711';
+      g.fillRect(sx + 1, sy + 1, S - 2, S - 2);
+      g.fillStyle = sel ? '#e0a850' : '#3a2518';
+      g.fillRect(sx + 1, sy + 1, S - 2, 1);
+      g.fillRect(sx + 1, sy + S - 2, S - 2, 1);
+      g.fillRect(sx + 1, sy + 1, 1, S - 2);
+      g.fillRect(sx + S - 2, sy + 1, 1, S - 2);
+      const it = list[i];
+      if (it) {
+        this.drawBitmapScaled(g, ITEM_ART[it.kind], sx + 1, sy + 1, 2, 1);
+        if (it.count > 1) {
+          const t = String(it.count);
+          g.fillStyle = 'rgba(10,6,4,0.8)';
+          g.fillRect(sx + S - 4 - textWidth(t, 1), sy + S - 12, textWidth(t, 1) + 3, 10);
+          drawText(g, t, sx + S - 2 - textWidth(t, 1), sy + S - 11, PAL.text, 1, sh);
+        }
+        this.packRects.push({ idx: i, x: sx, y: sy, w: S, h: S });
+      }
+    }
+
+    // detail pane
+    const dx = wide ? gx + gridW + 8 : gx;
+    let dy = wide ? gy : gy + gridH + 8;
+    const sel = list[state.invSel];
+    if (!sel) {
+      drawText(g, 'NOTHING IN YOUR PACK', dx, dy + 2, PAL.textDim, 1, sh);
+    } else {
+      const def = ITEM_DEFS[sel.kind];
+      const lines = wrapText(def.name, Math.floor(detailW / 6));
+      for (const l of lines) {
+        drawText(g, l, dx, dy, PAL.lantern, 1, sh);
+        dy += 10;
+      }
+      dy += 2;
+      for (const l of wrapText(def.desc, Math.floor(detailW / 6))) {
+        drawText(g, l, dx, dy, PAL.text, 1, sh);
+        dy += 10;
+      }
+      if (sel.kind === 'battery' || sel.kind === 'matches') {
+        dy += 3;
+        const frac = Math.max(0, Math.min(1, player.battery / BATTERY_MAX));
+        g.fillStyle = '#241711';
+        g.fillRect(dx, dy, detailW - 4, 6);
+        g.fillStyle = PAL.lantern;
+        g.fillRect(dx + 1, dy + 1, Math.round((detailW - 6) * frac), 4);
+        dy += 9;
+        drawText(g, `TORCH ${Math.round(player.battery)}S`, dx, dy, PAL.textDim, 1, sh);
+        dy += 10;
+      }
+      if (def.mission) {
+        drawText(g, 'TAKE IT TO THE EXIT', dx, dy + 2, PAL.amber, 1, sh);
+      }
+      const by = Math.max(dy + 6, wide ? gy + Math.max(gridH, 118) - 18 : dy + 6);
+      if (def.use) {
+        const label = `${def.verb}`;
+        const bw = textWidth(label, 1) + 24;
+        g.fillStyle = '#6a3a1a';
+        g.fillRect(dx, by, bw, 15);
+        g.fillStyle = '#d8a850';
+        g.fillRect(dx, by, bw, 1);
+        g.fillRect(dx, by, 1, 15);
+        drawText(g, label, dx + 12, by + 4, '#fbe8c0', 1, sh);
+        this.packRects.push({ idx: PACK_USE, x: dx, y: by, w: bw, h: 15 });
+      } else {
+        drawText(g, 'ALWAYS READY', dx, by + 4, PAL.textDim, 1, sh);
+      }
+    }
+    const fy = py + ph - 14;
+    const foot = state.message && state.messageT > 0 ? state.message : ui.touch ? 'TAP AN ITEM, THEN USE' : 'ARROWS MOVE   E USE   TAB CLOSE';
+    const fl = wrapText(foot, Math.floor((pw - 12) / 6))[0] ?? '';
+    drawText(g, fl, px + 7, fy, state.message && state.messageT > 0 ? PAL.amber : PAL.textDim, 1, sh);
+  }
+
+  /** Which pack slot (or the USE and close buttons) is under a screen point, or -1. */
+  packHitTest(clientX: number, clientY: number, state: SimState): number {
+    if (!state.invOpen) return -1;
+    const r = this.canvas.getBoundingClientRect();
+    const x = ((clientX - r.left) / r.width) * this.w;
+    const y = ((clientY - r.top) / r.height) * this.h;
+    for (const b of this.packRects) if (x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h) return b.idx;
+    return -1;
   }
 
   private panel(g: CanvasRenderingContext2D, x: number, y: number, pw: number, ph: number): void {
@@ -960,10 +1322,18 @@ export class Renderer {
       drawText(g, 'MUTED', w - mw + 2, 26, PAL.textDim, 1, sh);
     }
 
-    if (player.hasBar) {
-      const bw = textWidth('BAR', 1) + 12;
-      this.panel(g, w - bw - 4, ui.muted ? 40 : 22, bw, 15);
-      drawText(g, 'BAR', w - bw + 2, ui.muted ? 44 : 26, PAL.amber, 1, sh);
+    {
+      const frac = Math.max(0, Math.min(1, player.battery / BATTERY_START));
+      const pipsN = 6;
+      const lit = Math.ceil(frac * pipsN - 1e-6);
+      const low = player.battery < 60;
+      const bw = pipsN * 5 + 9;
+      const by = ui.muted ? 40 : 22;
+      this.panel(g, w - bw - 4, by, bw, 11);
+      for (let i = 0; i < pipsN; i++) {
+        g.fillStyle = i < lit ? (low ? (Math.floor(this.nowMs / 300) % 2 ? PAL.blood : PAL.amber) : PAL.lantern) : PAL.lat1;
+        g.fillRect(w - bw + 1 + i * 5, by + 4, 4, 3);
+      }
     }
 
     const stanceName = ['CRAWL', 'CROUCH', 'STAND'][player.stance]!;
@@ -1044,15 +1414,17 @@ export class Renderer {
     if (a < 0.35) return;
     const scale = w >= 300 ? 2 : 1;
     const ty = Math.floor(h * 0.32);
-    drawTextCentered(g, 'YOU DID NOT MAKE IT', w / 2, ty, '#c85a3a', scale, PAL.textShadow);
-    drawTextCentered(g, state.deathCause, w / 2, ty + GLYPH_H * scale + 12, PAL.text, 1, PAL.textShadow);
+    const ts = fitTitle(w, 'YOU DID NOT MAKE IT', scale);
+    const th = titleHeight(ts) + 4;
+    drawTitle(g, 'YOU DID NOT MAKE IT', w / 2, ty, '#c85a3a', ts, '#5a2418');
+    drawTextCentered(g, state.deathCause, w / 2, ty + th + 12, PAL.text, 1, PAL.textShadow);
     const tally = `TRAPS CLIPPED ${state.trapsDisarmed}   HUNTERS DOWN ${state.enemiesKilled}`;
-    drawTextCentered(g, tally, w / 2, ty + GLYPH_H * scale + 28, PAL.textDim, 1, PAL.textShadow);
+    drawTextCentered(g, tally, w / 2, ty + th + 28, PAL.textDim, 1, PAL.textShadow);
     if (state.deadT > 2.0) {
       const label = ui.touch ? 'TAP FOR THE TITLE' : 'CLICK OR PRESS E FOR THE TITLE';
       const bw = textWidth(label, 1) + 16;
-      this.panel(g, Math.floor((w - bw) / 2), ty + GLYPH_H * scale + 50, bw, 17);
-      drawTextCentered(g, label, w / 2, ty + GLYPH_H * scale + 55, PAL.lantern, 1, PAL.textShadow);
+      this.panel(g, Math.floor((w - bw) / 2), ty + th + 50, bw, 17);
+      drawTextCentered(g, label, w / 2, ty + th + 55, PAL.lantern, 1, PAL.textShadow);
     }
   }
 
@@ -1071,12 +1443,14 @@ export class Renderer {
     const maxChars = Math.max(18, Math.floor((w - 28) / 6));
     const debrief = wrapText(def.debrief, maxChars);
     const ty = Math.max(14, Math.floor(h * 0.18));
-    drawTextCentered(g, 'MISSION COMPLETE', w / 2, ty, PAL.lantern, sc, sh);
-    drawTextCentered(g, def.name, w / 2, ty + GLYPH_H * sc + 8, PAL.amber, 1, sh);
+    const ts = fitTitle(w, 'MISSION COMPLETE', sc);
+    const th = titleHeight(ts) + 4;
+    drawTitle(g, 'MISSION COMPLETE', w / 2, ty, PAL.lantern, ts);
+    drawTextCentered(g, def.name, w / 2, ty + th + 8, PAL.amber, 1, sh, 1);
     // a ruled strip: the debrief, then the numbers
     const bw = Math.min(w - 16, maxChars * 6 + 16);
     const bx = Math.floor((w - bw) / 2);
-    const by = ty + GLYPH_H * sc + 26;
+    const by = ty + th + 26;
     const bh = debrief.length * 10 + 8;
     this.panel(g, bx, by, bw, bh);
     debrief.forEach((l, i) => drawText(g, l, bx + 8, by + 5 + i * 10, PAL.text, 1, sh));
@@ -1107,8 +1481,10 @@ export class Renderer {
     g.fillRect(0, 0, w, h);
     const scale = w >= 300 ? 2 : 1;
     const ty = Math.floor(h * 0.4);
-    drawTextCentered(g, title, w / 2, ty, PAL.lantern, scale, PAL.textShadow);
-    drawTextCentered(g, sub, w / 2, ty + GLYPH_H * scale + 14, PAL.text, 1, PAL.textShadow);
+    const ts = fitTitle(w, title, scale);
+    const th = titleHeight(ts) + 4;
+    drawTitle(g, title, w / 2, ty, PAL.lantern, ts);
+    drawTextCentered(g, sub, w / 2, ty + th + 10, PAL.text, 1, PAL.textShadow);
   }
 }
 

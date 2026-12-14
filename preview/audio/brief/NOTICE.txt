@@ -1,0 +1,14 @@
+Tunnel Rats briefing voice audio - generation notice
+
+Model: Kokoro-82M v1.0 (hexgrad/Kokoro-82M), 82M-parameter StyleTTS2-based neural TTS
+  https://huggingface.co/hexgrad/Kokoro-82M   Licence: Apache-2.0
+Voice: am_onyx (American male voicepack shipped in the Kokoro-82M repo, Apache-2.0),
+  speed 0.90, post-pitch -100 cents (sox). 
+Inference code: kokoro 0.9.4 (https://github.com/hexgrad/kokoro, Apache-2.0)
+G2P: misaki 0.9.4 (https://github.com/hexgrad/misaki, Apache-2.0); espeak-ng (GPL-3.0, used
+  only as a tool at render time for out-of-vocabulary words; no espeak code/data is in the audio files).
+Other tools: PyTorch 2.15 (BSD-3), numpy/scipy (BSD), soundfile (BSD-3), pyloudnorm (MIT),
+  ffmpeg + libvorbis (encode), sox (pitch).
+Post-processing: bunker-radio effect chain in render.py (band-pass, compression, saturation,
+  small-room reverb, procedural hiss/crackle/squelch). Output: mono Ogg Vorbis, 22.05 kHz, ~28 kbps.
+The audio is synthetic speech; no real person's voice is imitated.

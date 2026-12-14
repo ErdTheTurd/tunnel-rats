@@ -69,7 +69,10 @@ export type SimEvent =
   | { type: 'ring' }
   | { type: 'door_creak'; kind: DoorKind }
   | { type: 'door_locked' }
-  | { type: 'pickup'; item: PropKind }
+  | { type: 'pickup'; item: ItemKind | PropKind }
+  | { type: 'use_item'; item: ItemKind }
+  | { type: 'melee'; kind: MeleeKind; hit: boolean }
+  | { type: 'battery_dead' }
   | { type: 'level_change' }
   | { type: 'melee_hit' }
   | { type: 'jump' }
@@ -156,6 +159,8 @@ export interface Enemy {
   alert: number;
   /** Carries the map case in the officer mission. */
   officer?: boolean;
+  /** Seconds left reeling from a shove or a punch. */
+  stunT?: number;
 }
 
 export type CellKind = 'wall' | 'floor' | 'exit';
@@ -184,7 +189,92 @@ export interface Trap {
   y1: number;
 }
 
-export type PropKind = 'crate' | 'canteen' | 'root' | 'bar' | 'ammo' | 'medkit' | 'mat';
+export type PropKind =
+  | 'crate'
+  | 'canteen'
+  | 'root'
+  | 'bar'
+  | 'ammo'
+  | 'medkit'
+  | 'mat'
+  | 'lantern'
+  | 'shrine'
+  | 'stove'
+  | 'vent'
+  | 'well'
+  | 'table'
+  | 'rubble'
+  | 'cot'
+  | 'sacks';
+
+export type ItemKind =
+  | 'ammo'
+  | 'bandage'
+  | 'matches'
+  | 'battery'
+  | 'knife'
+  | 'cutters'
+  | 'charge'
+  | 'bar'
+  | 'key'
+  | 'intel'
+  | 'tags'
+  | 'codebook'
+  | 'camera'
+  | 'mapcase'
+  | 'ledger';
+
+/** A thing lying on the floor that E picks up. */
+export interface PickupItem {
+  id: number;
+  kind: ItemKind;
+  x: number;
+  y: number;
+  taken: boolean;
+}
+
+export type RoomKind =
+  | 'entry'
+  | 'sleeping'
+  | 'kitchen'
+  | 'well'
+  | 'shrine'
+  | 'junction'
+  | 'collapse'
+  | 'aid'
+  | 'ammo'
+  | 'conference'
+  | 'cell'
+  | 'radio'
+  | 'storeroom'
+  | 'officer'
+  | 'lantern'
+  | 'exit'
+  | 'vent';
+
+/** A named, purpose-built chamber (or landmark) in the dug network. */
+export interface Room {
+  id: string;
+  kind: RoomKind;
+  name: string;
+  level: number;
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+export type MeleeKind = 'punch' | 'stab' | 'shove' | 'takedown';
+
+export interface MeleeState {
+  kind: MeleeKind;
+  t: number;
+  dur: number;
+  /** The blow has landed (or missed) this swing. */
+  done: boolean;
+  /** Left or right hand throws it. */
+  hand: 0 | 1;
+}
 
 export interface Prop {
   kind: PropKind;
@@ -223,6 +313,10 @@ export interface TunnelMap {
   /** Door index per cell, -1 when none. */
   doorGrid: number[];
   level: number;
+  items: PickupItem[];
+  rooms: Room[];
+  /** Alternative places the descent can land. */
+  entries: { x: number; y: number }[];
 }
 
 export interface PlayerState {
@@ -233,6 +327,18 @@ export interface PlayerState {
   ammo: number;
   flashlightOn: boolean;
   pistolCd: number;
+  /** Seconds left on the reach-out animation after an E press. */
+  reachT: number;
+  /** Carried gear, by kind. */
+  inv: Partial<Record<ItemKind, number>>;
+  /** Seconds of torch left. */
+  battery: number;
+  melee: MeleeState | null;
+  meleeCd: number;
+  /** The knife is drawn (punches become stabs). */
+  knifeOut: boolean;
+  /** Seconds since the last pickup, for the reach animation tint. */
+  pickT: number;
   crawling: boolean;
   /** Vertical look as a y-shear amount (radians-ish, small). */
   pitch: number;
@@ -291,6 +397,12 @@ export interface SimState {
   /** Seconds into the briefing, descent, or debrief screen. */
   sceneT: number;
   runSeed: number;
+  invOpen: boolean;
+  /** What was last picked up (for the toast) and the room you are in (for the caption). */
+  pickKind: ItemKind | null;
+  roomId: string;
+  roomT: number;
+  invSel: number;
 }
 
 export interface InputFrame {
@@ -304,6 +416,16 @@ export interface InputFrame {
   flashlightPressed: boolean;
   firePressed: boolean;
   interactPressed: boolean;
+  /** V: strike (punch, or the knife if you carry one; a takedown from behind). */
+  meleePressed?: boolean;
+  /** G: shove. */
+  shovePressed?: boolean;
+  /** Tab or I: open or close the pack. */
+  inventoryPressed?: boolean;
+  /** Pack open: step the selection (-1 / +1, accumulated). */
+  menuNav?: number;
+  /** Pack open: select and use this slot (touch). */
+  menuPick?: number;
   jumpPressed?: boolean;
   stanceDownPressed?: boolean;
   stanceUpPressed?: boolean;

@@ -61,13 +61,17 @@ async function scenes(browser, url, tag, ctxOpts, tap, videoDir) {
     s.map = s.levels[0];
     const e = s.map.enemies[0];
     for (const o of s.levels.flatMap((l) => l.enemies)) if (o !== e) o.state = 'dead';
-    e.x = 20.5;
-    e.y = 5.5;
+    const m = s.map;
+    const fl = (x, y) => m.cells[y * m.width + x] === 'floor';
+    let sp = null;
+    for (let y = 2; y < m.height - 2 && !sp; y++) for (let x = 2; x < m.width - 6 && !sp; x++) if ([0, 1, 2, 3, 4].every((d) => fl(x + d, y) && fl(x + d, y - 1))) sp = [x, y];
+    e.x = sp[0] + 4.5;
+    e.y = sp[1] + 0.5;
     e.facing = Math.PI;
     e.state = 'patrol';
     e.stateT = 99;
-    s.player.x = 17.5;
-    s.player.y = 5.5;
+    s.player.x = sp[0] + 1.5;
+    s.player.y = sp[1] + 0.5;
     s.player.angle = 0;
     s.player.pitch = 0;
     s.player.flashlightOn = true;
@@ -83,7 +87,19 @@ async function scenes(browser, url, tag, ctxOpts, tap, videoDir) {
   });
 
   // --- hatch opening ---
-  await ev(() => window.__tunnelRats.pose(13.5, 8.6, -Math.PI / 2));
+  await ev(() => {
+    const s = window.__tunnelRats.sim();
+    s.map = s.levels[0];
+    const d = s.map.doors.find((q) => q.kind === 'hatch' && !q.locked);
+    window.__hatchId = d.id;
+    const open = (x, y) => s.map.cells[Math.floor(y) * s.map.width + Math.floor(x)] !== 'wall';
+    for (const [dx, dy] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
+      const x = d.x + 0.5 + dx * 0.9, y = d.y + 0.5 + dy * 0.9;
+      if (!open(x, y)) continue;
+      window.__tunnelRats.pose(x, y, Math.atan2(-dy, -dx));
+      break;
+    }
+  });
   await ev(() => {
     const s = window.__tunnelRats.sim();
     s.player.flashlightOn = true;
@@ -92,15 +108,31 @@ async function scenes(browser, url, tag, ctxOpts, tap, videoDir) {
   await page.waitForTimeout(250);
   await shot('hatch-closed');
   await page.keyboard.press('KeyE');
-  await page.waitForTimeout(420);
+  await page.waitForTimeout(450);
+  const hid = await ev(() => window.__tunnelRats.sim().map.doors.find((d) => d.id === window.__hatchId));
+  if (hid.open === 0 && !hid.wantOpen) await page.keyboard.press('KeyE');
+  await page.waitForTimeout(300);
   await shot('hatch-opening');
-  const open1 = await ev(() => window.__tunnelRats.sim().map.doors.find((d) => d.kind === 'hatch').open);
+  const open1 = await ev(() => window.__tunnelRats.sim().map.doors.find((d) => d.id === window.__hatchId).open);
   check(`${tag}: hatch animates (partly open)`, open1 > 0.1 && open1 < 0.98, open1);
   await page.waitForTimeout(1200);
   await shot('hatch-open');
 
   // --- trapdoor ---
-  await ev(() => window.__tunnelRats.pose(10.5, 20.5, -Math.PI / 2));
+  await ev(() => {
+    const s = window.__tunnelRats.sim();
+    s.map = s.levels[0];
+    const d = s.map.doors.find((q) => q.kind === 'floor' && !q.locked);
+    window.__tunnelRats.__floor = [d.x + 0.5, d.y + 0.5];
+    const open = (x, y) => s.map.cells[Math.floor(y) * s.map.width + Math.floor(x)] !== 'wall';
+    for (const [dx, dy] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
+      const x = d.x + 0.5 + dx * 1.1, y = d.y + 0.5 + dy * 1.1;
+      if (!open(x, y)) continue;
+      window.__tunnelRats.pose(x, y, Math.atan2(-dy, -dx));
+      window.__tunnelRats.__ang = Math.atan2(-dy, -dx);
+      break;
+    }
+  });
   await page.waitForTimeout(300);
   await ev(() => {
     window.__tunnelRats.sim().player.pitch = 0.0;
@@ -109,11 +141,8 @@ async function scenes(browser, url, tag, ctxOpts, tap, videoDir) {
   check(`${tag}: trapdoor revealed by approaching`, revealed === true, revealed);
   await ev(() => {
     const s = window.__tunnelRats.sim();
-    s.player.angle = Math.PI / 2 * -1 + 0.0;
-    s.player.y = 21.0;
   });
   await page.waitForTimeout(200);
-  await ev(() => window.__tunnelRats.pose(10.5, 20.5, -Math.PI / 2));
   await page.waitForTimeout(100);
   await page.keyboard.press('KeyE');
   const look = () => ev(() => { window.__tunnelRats.sim().player.pitch = -0.3; });
@@ -123,7 +152,7 @@ async function scenes(browser, url, tag, ctxOpts, tap, videoDir) {
   await page.waitForTimeout(1500);
   await look();
   await shot('trapdoor-open');
-  await ev(() => window.__tunnelRats.pose(10.5, 19.5, -Math.PI / 2));
+  await ev(() => { const f = window.__tunnelRats.__floor; const a = window.__tunnelRats.__ang; window.__tunnelRats.pose(f[0] - Math.cos(a) * 0.15, f[1] - Math.sin(a) * 0.15, a); });
   await page.waitForTimeout(100);
   await page.keyboard.press('KeyE');
   await page.waitForTimeout(300);
@@ -136,7 +165,7 @@ async function scenes(browser, url, tag, ctxOpts, tap, videoDir) {
   await ev(() => {
     const s = window.__tunnelRats.sim();
     s.map = s.levels[0];
-    const t = s.map.traps[0];
+    const t = s.map.traps.find((x) => x.kind === 'tripwire' && x.axis === 'x') || s.map.traps[0];
     s.player.x = t.x;
     s.player.y = t.y - 0.9;
     s.player.angle = Math.PI / 2;

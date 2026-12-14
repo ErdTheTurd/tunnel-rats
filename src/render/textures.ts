@@ -440,8 +440,90 @@ function makeWallVariant(variant: number): Uint8ClampedArray {
     hatch(t, 'bamboo', false);
   } else if (variant === 7) {
     hatch(t, 'bamboo', true);
+  } else if (variant === 8) {
+    sootWall(t, seed);
+  } else if (variant === 9) {
+    limeWall(t, seed);
+  } else if (variant === 10) {
+    stoneWall(t, seed);
   }
   return t.data;
+}
+
+function tint(t: Tex, x: number, y: number, k: number, rgb?: RGB): void {
+  const c = t.get(x, y);
+  if (rgb) t.set(x, y, [Math.round(c[0] * k + rgb[0] * (1 - k)), Math.round(c[1] * k + rgb[1] * (1 - k)), Math.round(c[2] * k + rgb[2] * (1 - k))]);
+  else t.set(x, y, [Math.round(c[0] * k), Math.round(c[1] * k), Math.round(c[2] * k)]);
+}
+
+/** Kitchen clay, blackened by years of cooking smoke: dark above, with soot streaks running down. */
+function sootWall(t: Tex, seed: number): void {
+  clayBase(t, seed, -0.2);
+  const r = rng(seed + 5);
+  const ink: RGB = [14, 11, 10];
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const top = 1 - y / N;
+      const k = 0.78 - top * 0.42;
+      tint(t, x, y, Math.max(0.3, k), ink);
+    }
+  }
+  for (let i = 0; i < 9; i++) {
+    const x = (r() * N) | 0;
+    const len = 14 + ((r() * 30) | 0);
+    for (let y = 0; y < len; y++) if ((y + i) % 5 !== 0) tint(t, x, y, 0.55, ink);
+  }
+  pebbles(t, seed + 9, 3);
+}
+
+/** Aid-station wall: lime-wash over clay, chipped back to the earth in places. */
+function limeWall(t: Tex, seed: number): void {
+  clayBase(t, seed, 0.12);
+  const r = rng(seed + 3);
+  const lime: RGB = [196, 184, 150];
+  const chalk: RGB = [226, 216, 184];
+  const n = noiseField(seed + 31, 8);
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const v = n[y * N + x]!;
+      if (v > 0.36) tint(t, x, y, 0.2, v > 0.78 ? chalk : lime);
+    }
+  }
+  for (let i = 0; i < 4; i++) {
+    let x = (r() * N) | 0;
+    let y = (r() * 10) | 0;
+    for (let k = 0; k < 24 + ((r() * 18) | 0); k++) {
+      t.set(x, y, [60, 44, 34]);
+      y += 1;
+      x += r() < 0.5 ? 0 : r() < 0.5 ? -1 : 1;
+    }
+  }
+  damp(t, 20, 46, 12, 8, false);
+}
+
+/** Well lining: courses of rough stone, mortar lines, a green wet band at the base. */
+function stoneWall(t: Tex, seed: number): void {
+  clayBase(t, seed, -0.05);
+  const r = rng(seed + 7);
+  const mortar: RGB = [34, 28, 24];
+  const course = 13;
+  for (let row = 0; row * course < N; row++) {
+    const y0 = row * course;
+    const off = (row % 2) * 11;
+    for (let x = 0; x < N; x++) for (const yy of [y0, y0 + 1]) tint(t, x, yy, 0.6, mortar);
+    const w = 20 + ((r() * 6) | 0);
+    for (let bx = -off; bx < N; bx += w) {
+      for (let y = y0; y < y0 + course; y++) tint(t, bx, y, 0.6, mortar);
+      for (let y = y0 + 2; y < y0 + course; y++) {
+        for (let x = bx + 1; x < bx + w; x++) {
+          const edge = x === bx + 1 || y === y0 + 2 ? 1.18 : y === y0 + course - 1 ? 0.78 : 1;
+          tint(t, x, y, 0.75, [118, 112, 104]);
+          if (edge !== 1) tint(t, x, y, edge);
+        }
+      }
+    }
+  }
+  for (let y = N - 14; y < N; y++) for (let x = 0; x < N; x++) if ((x * 7 + y * 3) % 5 < 3) tint(t, x, y, 0.5, [40, 70, 40]);
 }
 
 function makeFloor(): Uint8ClampedArray {
@@ -483,7 +565,7 @@ export interface TextureSet {
 
 export function makeTextureSet(): TextureSet {
   return {
-    walls: [0, 1, 2, 3, 4, 5, 6, 7].map(makeWallVariant),
+    walls: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(makeWallVariant),
     floor: makeFloor(),
     ceiling: makeCeiling(),
     lid: makeLid(),

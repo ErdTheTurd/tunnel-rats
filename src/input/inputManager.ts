@@ -1,6 +1,8 @@
 import { MOUSE_SENS, PITCH_SENS_RATIO, TOUCH_LOOK_SENS } from '../game/constants';
 import type { InputFrame } from '../game/types';
 
+export const PACK_COLS = 4;
+
 export class InputManager {
   private keys = new Set<string>();
   private yawAccum = 0;
@@ -16,6 +18,15 @@ export class InputManager {
   private startPressed = false;
   private skipPressed = false;
   private mutePressed = false;
+  private meleePressed = false;
+  private shovePressed = false;
+  private inventoryPressed = false;
+  private menuNav = 0;
+  private menuPick = -1;
+  /** True while the pack is open: movement keys steer the selection and Enter or Space uses the item. */
+  packOpen = false;
+  /** Maps a screen point to a pack slot (or -1); set by the game once the renderer exists. */
+  packHit: ((clientX: number, clientY: number) => number) | null = null;
   private pointerLocked = false;
   /** Pointer lock was refused or is unsupported (e.g. sandboxed iframe): plain hover turns the view. */
   private lockUnavailable = false;
@@ -160,15 +171,53 @@ export class InputManager {
     bind('btn-down', () => {
       this.stanceDownPressed = true;
     });
+    bind('btn-pack', () => {
+      this.inventoryPressed = true;
+    });
+    const melee = document.getElementById('btn-melee');
+    if (melee) {
+      let timer: number | null = null;
+      let held = false;
+      melee.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        held = false;
+        if (timer !== null) window.clearTimeout(timer);
+        timer = window.setTimeout(() => {
+          held = true;
+          this.shovePressed = true;
+          navigator.vibrate?.(12);
+        }, 380);
+      });
+      const release = (): void => {
+        if (timer === null) return;
+        window.clearTimeout(timer);
+        timer = null;
+        if (!held) this.meleePressed = true;
+      };
+      melee.addEventListener('pointerup', release);
+      melee.addEventListener('pointercancel', () => {
+        if (timer !== null) window.clearTimeout(timer);
+        timer = null;
+      });
+    }
   }
 
   private onKeyDown = (e: KeyboardEvent): void => {
-    if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
+    if (e.code === 'Space' || e.code === 'Tab' || e.code.startsWith('Arrow')) e.preventDefault();
     if (e.repeat) return;
     if (e.code !== 'KeyM') this.skipPressed = true;
     this.keys.add(e.code);
+    if (e.code === 'Tab' || e.code === 'KeyI') this.inventoryPressed = true;
+    if (this.packOpen) {
+      const nav = this.packNav(e.code);
+      if (nav) this.menuNav = nav;
+      if (e.code === 'Enter' || e.code === 'Space' || e.code === 'KeyE') this.interactPressed = true;
+      return;
+    }
     if (e.code === 'KeyF') this.flashlightPressed = true;
     if (e.code === 'KeyE') this.interactPressed = true;
+    if (e.code === 'KeyV') this.meleePressed = true;
+    if (e.code === 'KeyG') this.shovePressed = true;
     if (e.code === 'KeyM') this.mutePressed = true;
     if (e.code === 'Enter' || e.code === 'Space') this.startPressed = true;
     if (e.code === 'KeyR') this.firePressed = true;
@@ -177,11 +226,24 @@ export class InputManager {
     if (e.code === 'KeyX') this.stanceUpPressed = true;
   };
 
+  private packNav(code: string): number {
+    if (code === 'ArrowLeft' || code === 'KeyA') return -1;
+    if (code === 'ArrowRight' || code === 'KeyD') return 1;
+    if (code === 'ArrowUp' || code === 'KeyW') return -PACK_COLS;
+    if (code === 'ArrowDown' || code === 'KeyS') return PACK_COLS;
+    return 0;
+  }
+
   private onKeyUp = (e: KeyboardEvent): void => {
     this.keys.delete(e.code);
   };
 
   private onPointerDown = (e: PointerEvent): void => {
+    if (this.packOpen) {
+      const hit = this.packHit ? this.packHit(e.clientX, e.clientY) : -1;
+      if (hit >= 0) this.menuPick = hit;
+      return;
+    }
     this.startPressed = true;
     if (e.pointerType === 'mouse') {
       this.requestLock();
@@ -256,6 +318,11 @@ export class InputManager {
       startPressed: this.startPressed,
       skipPressed: this.skipPressed,
       mutePressed: this.mutePressed,
+      meleePressed: this.meleePressed,
+      shovePressed: this.shovePressed,
+      inventoryPressed: this.inventoryPressed,
+      menuNav: this.menuNav,
+      menuPick: this.menuPick,
     };
 
     this.yawAccum = 0;
@@ -269,6 +336,11 @@ export class InputManager {
     this.stanceDownPressed = false;
     this.stanceUpPressed = false;
     this.mutePressed = false;
+    this.meleePressed = false;
+    this.shovePressed = false;
+    this.inventoryPressed = false;
+    this.menuNav = 0;
+    this.menuPick = -1;
     void this.root;
     return frame;
   }

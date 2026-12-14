@@ -1,4 +1,6 @@
-import { drawText, drawTextCentered, GLYPH_H, textWidth } from './font';
+import { DISPLAY_H, drawDisplay, measureDisplay } from './display';
+import { drawText, drawTextCentered } from './font';
+import { fitTitle } from './hudType';
 import { hexRgb, PAL } from './palette';
 
 const BAYER4 = [
@@ -44,19 +46,23 @@ export function drawTitleScene(
   const sh = PAL.textShadow;
   // Controls panel
   const rows = touch
-    ? [['STICK', 'CRAWL'], ['DRAG', 'LOOK AROUND'], ['LIGHT', 'FLASHLIGHT'], ['USE', 'CLIP / USE'], ['UP DN', 'STANCE'], ['JUMP', 'HOP']]
+    ? [['STICK', 'CRAWL'], ['DRAG', 'LOOK AROUND'], ['LIGHT', 'FLASHLIGHT'], ['USE', 'TAKE / CLIP'], ['HIT', 'STRIKE / HOLD'], ['PACK', 'ITEMS'], ['UP DN', 'STANCE'], ['JUMP', 'HOP']]
     : [
         ['WASD', 'CRAWL'],
         ['MOUSE', 'LOOK'],
         ['ARROWS', 'TURN'],
         ['ESC', 'FREE MOUSE'],
         ['F', 'FLASHLIGHT'],
-        ['E', 'CLIP / USE'],
+        ['E', 'TAKE / CLIP'],
+        ['V', 'STRIKE'],
+        ['G', 'SHOVE'],
+        ['TAB', 'PACK'],
         ['C X', 'STANCE'],
         ['SPACE', 'JUMP'],
         ['SHIFT', 'CREEP'],
         ['R', 'FIRE'],
         ['M', 'MUTE'],
+        ['- =', 'VOLUME'],
       ];
   const twoCol = !touch;
   const nRows = twoCol ? Math.ceil(rows.length / 2) : rows.length;
@@ -157,13 +163,18 @@ export function drawTitleScene(
   bamboo(g, Math.round(w * 0.85), 30, horizon + 6, false);
 
   // Title block
-  const big = w >= 300 ? 3 : 2;
+  const big = fitTitle(w, 'TUNNEL RATS', w >= 300 ? 3 : 2);
   const titleY = Math.max(10, Math.round(h * 0.06));
-  drawTextCentered(g, 'TUNNEL RATS', w / 2, titleY, PAL.lantern, big, sh);
-  // thin rule under the title, same width as the wordmark
-  const tw = textWidth('TUNNEL RATS', big);
-  px(g, Math.round((w - tw) / 2), titleY + GLYPH_H * big + 6, tw, 1, '#8a4627');
-  drawTextCentered(g, 'A CRAWL BENEATH THE JUNGLE', w / 2, titleY + GLYPH_H * big + 11, PAL.textDim, 1, sh);
+  // dark band behind the wordmark so it holds against the sky
+  for (let i = 0; i < 4; i++) px(g, 0, titleY - 6 + i, w, 1, `rgba(8,4,3,${(0.12 * (i + 1)).toFixed(2)})`);
+  px(g, 0, titleY - 2, w, DISPLAY_H * big + 22, 'rgba(8,4,3,0.5)');
+  for (let i = 0; i < 4; i++) px(g, 0, titleY - 2 + DISPLAY_H * big + 22 + i, w, 1, `rgba(8,4,3,${(0.4 - 0.1 * i).toFixed(2)})`);
+  drawDisplay(g, 'TUNNEL RATS', w / 2, titleY, { scale: big, color: PAL.lantern, shadow: '#3a1208', shadowOffset: 1, align: 'center' });
+  const tw = measureDisplay('TUNNEL RATS', big);
+  const ruleY = titleY + DISPLAY_H * big + big + 4;
+  px(g, Math.round((w - tw) / 2), ruleY, tw, 1, '#8a4627');
+  px(g, Math.round((w - tw) / 2) + 1, ruleY + 1, tw, 1, '#120a07');
+  drawTextCentered(g, 'A CRAWL BENEATH THE JUNGLE', w / 2, ruleY + 5, PAL.textDim, 1, sh, 1);
 
   g.fillStyle = PAL.panel;
   g.fillRect(panelX, panelY, panelW, panelH);

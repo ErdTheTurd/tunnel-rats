@@ -1,4 +1,5 @@
 import { BRIEF_CPS, BRIEF_LEAD_IN, BRIEF_LEAD_OUT, DESCENT_CLICK, DESCENT_DURATION } from './constants';
+import { BRIEF_VOICE } from './briefVoice';
 import { missionDef } from './missions';
 import type { MissionId } from './types';
 
@@ -8,7 +9,9 @@ export type BriefShot = 'close' | 'map' | 'wide';
 export const BRIEF_SHOTS: BriefShot[] = ['close', 'map', 'wide', 'close'];
 
 const LINE_LEAD = 0.35;
-const LINE_HOLD = 1.25;
+const LINE_HOLD = 0.95;
+/** Mouth-level samples per second in the voice envelope. */
+export const VOICE_ENV_HZ = 25;
 
 export interface BriefLine {
   text: string;
@@ -17,6 +20,8 @@ export interface BriefLine {
   typeStart: number;
   typeEnd: number;
   end: number;
+  /** Recorded voice for this line, if there is one. */
+  voice: { file: string; duration: number; env: string } | null;
 }
 
 export interface BriefTimeline {
@@ -33,9 +38,10 @@ export function briefTimeline(id: MissionId): BriefTimeline {
   let t = BRIEF_LEAD_IN;
   missionDef(id).brief.forEach((text, i) => {
     const typeStart = t + LINE_LEAD;
-    const typeEnd = typeStart + text.length / BRIEF_CPS;
+    const voice = BRIEF_VOICE[id]?.[i] ?? null;
+    const typeEnd = typeStart + (voice ? voice.duration : text.length / BRIEF_CPS);
     const end = typeEnd + LINE_HOLD;
-    lines.push({ text, shot: BRIEF_SHOTS[i]!, start: t, typeStart, typeEnd, end });
+    lines.push({ text, shot: BRIEF_SHOTS[i]!, start: t, typeStart, typeEnd, end, voice });
     t = end;
   });
   tl = { lines, total: t + BRIEF_LEAD_OUT };
@@ -57,6 +63,8 @@ export interface BriefFrame {
   shotT: number;
   /** Seconds since the current line started typing. */
   lineT: number;
+  /** Mouth level 0-9 from the recorded line's amplitude; 0 when silent, -1 for a line with no recording. */
+  amp: number;
 }
 
 export function briefAt(id: MissionId, t: number): BriefFrame {
@@ -65,7 +73,10 @@ export function briefAt(id: MissionId, t: number): BriefFrame {
   for (let i = 0; i < tl.lines.length; i++) if (t >= tl.lines[i]!.start) idx = i;
   const line = tl.lines[idx]!;
   const typing = t >= line.typeStart && t < line.typeEnd;
-  const shown = t < line.typeStart ? 0 : Math.min(line.text.length, Math.floor((t - line.typeStart) * BRIEF_CPS));
+  const prog = t < line.typeStart ? 0 : Math.min(1, (t - line.typeStart) / Math.max(0.01, line.typeEnd - line.typeStart));
+  const shown = Math.min(line.text.length, Math.floor(prog * line.text.length + (prog >= 1 ? 1 : 0)));
+  const envCh = line.voice && typing ? line.voice.env.charCodeAt(Math.floor((t - line.typeStart) * VOICE_ENV_HZ)) : NaN;
+  const amp = Number.isNaN(envCh) ? (typing && !line.voice ? -1 : 0) : envCh - 48;
   const fadeIn = Math.min(1, t / BRIEF_LEAD_IN);
   const fadeOut = Math.min(1, (tl.total - t) / BRIEF_LEAD_OUT);
   return {
@@ -78,6 +89,7 @@ export function briefAt(id: MissionId, t: number): BriefFrame {
     fade: Math.max(0, Math.min(fadeIn, fadeOut)),
     shotT: Math.max(0, t - line.start),
     lineT: Math.max(0, t - line.typeStart),
+    amp,
   };
 }
 

@@ -41,6 +41,11 @@ const KEY: Record<string, RGB> = {
   z: hexRgb('#8a2a1c'),
   j: hexRgb('#8f8a70'),
   i: hexRgb('#2a2620'),
+  L: hexRgb('#9a5c35'),
+  C: hexRgb('#74421f'),
+  D: hexRgb('#43241a'),
+  V: hexRgb('#5f7a35'),
+  W: hexRgb('#aeb884'),
 };
 
 export function bitmapFromRows(rows: string[]): Bitmap {
@@ -106,101 +111,6 @@ export class Canvas {
     return bitmapFromRows(this.g.map((r) => r.join('')));
   }
 }
-
-/** Sleeve from the cuff down to the bottom edge, with folds and a shadowed inner edge. */
-function sleeve(c: Canvas, top: number, left: [number, number], right: [number, number]): void {
-  const bottom = c.h - 1;
-  const xl = (y: number) => left[0] + ((y - top) / (bottom - top)) * (left[1] - left[0]);
-  const xr = (y: number) => right[0] + ((y - top) / (bottom - top)) * (right[1] - right[0]);
-  c.poly([[xl(top), top], [xr(top), top], [xr(bottom), bottom + 1], [xl(bottom), bottom + 1]], 's');
-  for (let y = top; y <= bottom; y++) {
-    const a = Math.round(xl(y));
-    const b = Math.round(xr(y));
-    c.set(a, y, 't');
-    c.set(a + 1, y, 't');
-    c.set(b - 1, y, 'S');
-    c.set(b - 2, y, 'S');
-    // diagonal fold creases
-    const f = (y * 2 + top) % 17;
-    if (f < 2) for (let x = a + 4; x < a + 11; x++) c.set(x, y, 'S');
-    if ((y + 9) % 19 < 2) for (let x = b - 12; x < b - 5; x++) c.set(x, y, 't');
-  }
-  // cuff band
-  for (let x = Math.round(xl(top)); x <= Math.round(xr(top)) - 1; x++) {
-    c.set(x, top, 'S');
-    c.set(x, top + 1, 'S');
-    c.set(x, top + 2, 't');
-  }
-}
-
-function buildLightHand(): Bitmap {
-  const c = new Canvas(62, 84);
-  // torch body + head
-  c.rect(28, 10, 40, 36, 'n');
-  c.rect(28, 10, 29, 36, 'N');
-  c.rect(39, 10, 40, 36, 'M');
-  c.rect(28, 17, 40, 18, 'm');
-  c.rect(28, 22, 40, 23, 'm');
-  c.rect(24, 1, 44, 10, 'n');
-  c.rect(24, 1, 25, 10, 'N');
-  c.rect(43, 1, 44, 10, 'M');
-  c.rect(24, 1, 44, 2, 'r');
-  c.rect(26, 0, 42, 0, 'l');
-  c.rect(24, 8, 44, 9, 'm');
-  // forearm (skin) leaning in from the lower right, then sleeve
-  c.poly([[22, 48], [44, 48], [53, 66], [27, 66]], 'k');
-  sleeve(c, 62, [26, 15], [54, 72]);
-  for (let y = 48; y < 62; y++) {
-    c.set(22 + Math.round((y - 48) * 0.3), y, 'h');
-    c.set(44 + Math.round((y - 48) * 0.6), y, 'K');
-  }
-  // fist wrapped round the barrel
-  c.ellipse(34, 41, 17, 11, 'k');
-  c.ellipse(34, 38, 15, 7, 'h');
-  for (const x of [26, 31, 36, 41]) c.rect(x, 33, x, 47, 'K');
-  c.rect(20, 34, 48, 34, 'H');
-  c.ellipse(19, 38, 4, 7, 'h');
-  c.rect(16, 36, 17, 44, 'K');
-  c.rect(18, 46, 46, 48, 'K');
-  c.ink();
-  return c.toBitmap();
-}
-
-function buildPistolHand(): Bitmap {
-  const c = new Canvas(62, 84);
-  // slide receding from the rear sight
-  c.poly([[26, 0], [36, 0], [41, 17], [21, 17]], 'n');
-  c.poly([[26, 0], [27, 0], [22, 17], [21, 17]], 'N');
-  c.poly([[35, 0], [36, 0], [41, 17], [40, 17]], 'M');
-  c.rect(23, 14, 27, 16, 'M');
-  c.rect(35, 14, 39, 16, 'M');
-  c.rect(30, 3, 32, 6, 'M');
-  // frame, hammer
-  c.rect(22, 17, 40, 25, 'm');
-  c.rect(22, 17, 40, 17, 'N');
-  c.rect(29, 18, 33, 21, 'M');
-  c.rect(30, 19, 32, 19, 'N');
-  // forearm and sleeve, leaning in from the lower left
-  c.poly([[16, 52], [42, 52], [38, 68], [12, 68]], 'k');
-  sleeve(c, 64, [10, 2], [38, 52]);
-  for (let y = 52; y < 64; y++) {
-    c.set(16 - Math.round((y - 52) * 0.3), y, 'h');
-    c.set(42 - Math.round((y - 52) * 0.3), y, 'K');
-  }
-  // fist locked round the grip, thumb along the frame
-  c.ellipse(29, 42, 17, 11, 'k');
-  c.ellipse(29, 39, 15, 7, 'h');
-  for (const x of [21, 26, 31, 36]) c.rect(x, 34, x, 48, 'K');
-  c.rect(15, 35, 43, 35, 'H');
-  c.ellipse(19, 28, 4, 8, 'h');
-  c.rect(17, 24, 17, 34, 'K');
-  c.rect(13, 47, 42, 49, 'K');
-  c.ink();
-  return c.toBitmap();
-}
-
-export const HAND_LIGHT = buildLightHand();
-export const HAND_PISTOL = buildPistolHand();
 
 export const CANTEEN = bitmapFromRows([
   '....ooooo...',

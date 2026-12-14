@@ -1,4 +1,4 @@
-import { MUTE_KEY } from '../game/constants';
+import { MUTE_KEY, VOLUME_KEY } from '../game/constants';
 import { DESCENT_CLICK } from '../game/constants';
 import type { SimEvent } from '../game/types';
 
@@ -11,8 +11,8 @@ interface Ambience {
 }
 
 /**
- * Procedural Web Audio — drips, crawl, distant scrape, trap click.
- * Unlocks on first user gesture. No external audio files.
+ * Procedural Web Audio for everything in the tunnels; only the general's briefing lines are recorded.
+ * Unlocks on first user gesture.
  */
 export class Sfx {
   muted = true;
@@ -24,7 +24,10 @@ export class Sfx {
   private amb: Ambience | null = null;
   private nextCrackle = 0;
   private nextArty = 0;
-  private nextSyllable = 0;
+  volume = 1;
+  private voiceGain: GainNode | null = null;
+  private voiceSrc: AudioBufferSourceNode | null = null;
+  private voiceCache = new Map<string, Promise<AudioBuffer | null>>();
   private nextDrip = 0;
 
   constructor(muted = true) {
@@ -34,6 +37,8 @@ export class Sfx {
         const m = localStorage.getItem(MUTE_KEY);
         if (m === '1') this.muted = true;
         if (m === '0') this.muted = false;
+        const v = localStorage.getItem(VOLUME_KEY);
+        if (v !== null && Number.isFinite(Number(v))) this.volume = Math.max(0, Math.min(1, Number(v)));
       }
     } catch {
       /* ignore */
@@ -44,7 +49,7 @@ export class Sfx {
     if (this.unlocked) return;
     this.ctx = new AudioContext();
     this.master = this.ctx.createGain();
-    this.master.gain.value = this.muted ? 0 : 0.4;
+    this.master.gain.value = this.level();
     this.master.connect(this.ctx.destination);
     this.crawlGain = this.ctx.createGain();
     this.crawlGain.gain.value = 0;
@@ -60,7 +65,71 @@ export class Sfx {
     } catch {
       /* ignore */
     }
-    if (this.master) this.master.gain.value = m ? 0 : 0.4;
+    if (this.master) this.master.gain.value = this.level();
+    if (m) this.stopVoice();
+  }
+
+  private level(): number {
+    return this.muted ? 0 : 0.4 * this.volume;
+  }
+
+  setVolume(v: number): void {
+    this.volume = Math.max(0, Math.min(1, v));
+    try {
+      localStorage.setItem(VOLUME_KEY, String(this.volume));
+    } catch {
+      /* ignore */
+    }
+    if (this.master) this.master.gain.value = this.level();
+  }
+
+  /** Fetch and decode a recorded line ahead of time. */
+  preloadVoice(url: string): Promise<AudioBuffer | null> {
+    if (!this.ctx) return Promise.resolve(null);
+    let p = this.voiceCache.get(url);
+    if (!p) {
+      p = (async () => {
+        try {
+          if (!this.ctx) return null;
+          const res = await fetch(url);
+          if (!res.ok) return null;
+          return await this.ctx.decodeAudioData(await res.arrayBuffer());
+        } catch {
+          return null;
+        }
+      })();
+      this.voiceCache.set(url, p);
+    }
+    return p;
+  }
+
+  async playVoice(url: string, offset = 0): Promise<void> {
+    if (!this.unlocked || !this.ctx || !this.master || this.muted) return;
+    const buf = await this.preloadVoice(url);
+    if (!buf || !this.ctx || !this.master || this.muted) return;
+    this.stopVoice();
+    if (!this.voiceGain) {
+      this.voiceGain = this.ctx.createGain();
+      this.voiceGain.gain.value = 1.9;
+      this.voiceGain.connect(this.master);
+    }
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    src.connect(this.voiceGain);
+    src.start(this.ctx.currentTime, Math.min(offset, Math.max(0, buf.duration - 0.05)));
+    this.voiceSrc = src;
+    src.onended = () => {
+      if (this.voiceSrc === src) this.voiceSrc = null;
+    };
+  }
+
+  stopVoice(): void {
+    try {
+      this.voiceSrc?.stop();
+    } catch {
+      /* already stopped */
+    }
+    this.voiceSrc = null;
   }
 
   toggleMute(): boolean {
@@ -117,7 +186,29 @@ export class Sfx {
           this.knock();
           break;
         case 'pickup':
-          this.tone(520, 0.08, 'triangle', 0.05, 700);
+          this.noise(0.12, 0.05, 1400);
+          this.tone(330, 0.07, 'triangle', 0.05, 440);
+          setTimeout(() => this.tone(520, 0.09, 'triangle', 0.05, 640), 70);
+          break;
+        case 'use_item':
+          this.noise(0.18, 0.06, 1100);
+          this.tone(240, 0.12, 'triangle', 0.05, 300);
+          break;
+        case 'battery_dead':
+          this.tone(180, 0.35, 'sawtooth', 0.04, 60);
+          this.clickSoft();
+          break;
+        case 'melee':
+          if (e.kind === 'stab' || e.kind === 'takedown') {
+            this.noise(0.09, e.hit ? 0.09 : 0.04, 2600);
+            if (e.hit) this.tone(150, 0.12, 'triangle', 0.05, 80);
+          } else if (e.kind === 'shove') {
+            this.noise(0.22, 0.08, 500);
+            if (e.hit) this.tone(80, 0.16, 'sine', 0.09, 50);
+          } else {
+            this.noise(e.hit ? 0.1 : 0.12, e.hit ? 0.1 : 0.035, e.hit ? 700 : 1600);
+            if (e.hit) this.tone(95, 0.12, 'triangle', 0.08, 55);
+          }
           break;
         case 'level_change':
           this.noise(0.5, 0.06, 500);
@@ -478,7 +569,7 @@ export class Sfx {
   }
 
   /** Per-frame scene bed: distant rotor, artillery and radio crackle in the bunker, wind and rope in the shaft. */
-  update(scene: AmbientScene, t: number, speaking: boolean, nowMs: number, calm = false): void {
+  update(scene: AmbientScene, t: number, nowMs: number, calm = false): void {
     if (!this.unlocked || !this.ctx) return;
     const a = this.ensureAmbience();
     if (!a) return;
@@ -507,10 +598,6 @@ export class Sfx {
       if (nowMs > this.nextArty && !calm) {
         this.artillery();
         this.nextArty = nowMs + 2800 + Math.random() * 3800;
-      }
-      if (speaking && nowMs > this.nextSyllable) {
-        this.syllable();
-        this.nextSyllable = nowMs + 120 + Math.random() * 110;
       }
     } else if (scene === 'descent') {
       if (t > 3.4 && t < DESCENT_CLICK && nowMs > this.nextDrip) {
@@ -551,43 +638,6 @@ export class Sfx {
     const pan = Math.random() * 1.2 - 0.6;
     this.noise(1.1, 0.16, 150, pan);
     this.tone(52, 0.9, 'sine', 0.12, 30, pan);
-  }
-
-  /** A mumble: a buzzy glottal tone through a vowel-ish band, no words in it. */
-  private syllable(): void {
-    if (!this.ctx || !this.master) return;
-    const t0 = this.ctx.currentTime;
-    const f0 = 82 + Math.random() * 26;
-    const o = this.ctx.createOscillator();
-    o.type = 'sawtooth';
-    o.frequency.setValueAtTime(f0, t0);
-    o.frequency.linearRampToValueAtTime(f0 * (0.85 + Math.random() * 0.2), t0 + 0.11);
-    const formants = [
-      [640, 1100],
-      [420, 1800],
-      [760, 1250],
-      [520, 900],
-    ];
-    const [f1, f2] = formants[Math.floor(Math.random() * formants.length)];
-    const g = this.ctx.createGain();
-    g.gain.setValueAtTime(0.0001, t0);
-    g.gain.linearRampToValueAtTime(0.1, t0 + 0.02);
-    g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.13);
-    for (const f of [f1, f2]) {
-      const bp = this.ctx.createBiquadFilter();
-      bp.type = 'bandpass';
-      bp.frequency.value = f;
-      bp.Q.value = 5;
-      o.connect(bp);
-      bp.connect(g);
-    }
-    const lp = this.ctx.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.frequency.value = 2200;
-    g.connect(lp);
-    lp.connect(this.out(0.15));
-    o.start(t0);
-    o.stop(t0 + 0.15);
   }
 
   clickSoft(): void {
