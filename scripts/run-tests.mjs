@@ -1611,6 +1611,200 @@ check('pistol frames report a muzzle for the flash', !!HANDS.pistol.kick.muzzle 
   check('pressing E starts the reach animation', g.player.reachT > 0.3, g.player.reachT);
 }
 
+
+// --- pickups, inventory, melee, voice ---
+{
+  const itemsMod = await import(pathToFileURL('/tmp/tunnel-rats-test/game/items.mjs').href);
+  const meleeMod = await import(pathToFileURL('/tmp/tunnel-rats-test/game/melee.mjs').href);
+  const voiceMod = await import(pathToFileURL('/tmp/tunnel-rats-test/game/briefVoice.mjs').href);
+  const { pickupTarget, ITEM_DEFS, count, BATTERY_MAX } = itemsMod;
+  const { MELEE, strikeKind, takedownTarget } = meleeMod;
+  const PACK_USE = simMod.PACK_USE;
+
+  const open = (g) => {
+    const m = g.map;
+    for (let y = 2; y < m.height - 2; y++) for (let x = 2; x < m.width - 4; x++) {
+      const ok = [0, 1, 2, 3].every((d) => m.cells[y * m.width + x + d] === 'floor');
+      if (ok && m.floorZ[y * m.width + x] === m.floorZ[y * m.width + x + 3]) return { x: x + 0.5, y: y + 0.5 };
+    }
+    return null;
+  };
+  const arena = () => {
+    const g = createSim(true);
+    startMission(g);
+    g.map.enemies.length = 0;
+    g.map.items.length = 0;
+    const o = open(g);
+    g.player.x = o.x;
+    g.player.y = o.y;
+    g.player.angle = 0;
+    g.player.melee = null;
+    g.player.inv = {};
+    return { g, o };
+  };
+  const addItem = (g, kind, x, y) => {
+    const it = { id: 900 + g.map.items.length, kind, x, y, taken: false };
+    g.map.items.push(it);
+    return it;
+  };
+
+  {
+    const { g, o } = arena();
+    const it = addItem(g, 'knife', o.x + 0.7, o.y);
+    check('an item in front and in reach is the pickup target', pickupTarget(g) === it);
+    stepSim(g, emptyInput({ forward: 0 }));
+    check('walking up to an item does not pick it up', !it.taken && count(g.player, 'knife') === 0);
+    stepSim(g, emptyInput({ interactPressed: true }));
+    check('E takes the item into the pack with a reach', it.taken && count(g.player, 'knife') === 1 && g.player.reachT > 0);
+    const ev = drainEvents(g);
+    check('taking an item raises a pickup event', ev.some((e) => e.type === 'pickup'), ev.map((e) => e.type));
+  }
+  {
+    const { g, o } = arena();
+    const far = addItem(g, 'bandage', o.x + 2.5, o.y);
+    const behind = addItem(g, 'matches', o.x - 0.8, o.y);
+    check('items out of reach or behind you are not targets', pickupTarget(g) === null, [far.id, behind.id]);
+    const boxes = addItem(g, 'ammo', o.x + 0.6, o.y);
+    g.player.ammo = 6;
+    stepSim(g, emptyInput({ interactPressed: true }));
+    check('ammo goes in the pack, not the gun, until loaded', boxes.taken && g.player.ammo === 6 && count(g.player, 'ammo') > 0);
+  }
+  {
+    const { g } = arena();
+    g.player.health = 0.4;
+    g.player.inv.bandage = 2;
+    g.invOpen = true;
+    g.invSel = Math.max(0, simMod.packListFor ? 0 : 0);
+    const list = itemsMod.packList(g.player);
+    g.invSel = list.findIndex((q) => q.kind === 'bandage');
+    stepSim(g, emptyInput({ menuPick: PACK_USE }));
+    check('using a bandage from the pack heals and spends one', g.player.health > 0.4 && count(g.player, 'bandage') === 1, [g.player.health, count(g.player, 'bandage')]);
+    check('the pack pauses the sim', g.invOpen === true);
+    const t0 = g.time;
+    for (let i = 0; i < 20; i++) stepSim(g, emptyInput({ forward: 1 }));
+    check('time stands still while the pack is open', g.time === t0);
+    stepSim(g, emptyInput({ inventoryPressed: true }));
+    check('the pack toggles closed', g.invOpen === false);
+    g.player.health = 1;
+    g.player.inv.bandage = 1;
+    g.invOpen = true;
+    g.invSel = itemsMod.packList(g.player).findIndex((q) => q.kind === 'bandage');
+    stepSim(g, emptyInput({ menuPick: PACK_USE }));
+    check('a bandage is not wasted at full health', count(g.player, 'bandage') === 1);
+  }
+  {
+    const { g } = arena();
+    g.player.flashlightOn = true;
+    g.player.battery = 100;
+    for (let i = 0; i < 60; i++) stepSim(g, emptyInput());
+    const lit = g.player.battery;
+    check('the torch battery drains while lit', lit < 100 - 0.5, lit);
+    g.player.flashlightOn = false;
+    for (let i = 0; i < 60; i++) stepSim(g, emptyInput());
+    check('and not while dark', g.player.battery === lit);
+    g.player.inv.battery = 1;
+    g.player.inv.matches = 1;
+    g.invOpen = true;
+    g.invSel = itemsMod.packList(g.player).findIndex((q) => q.kind === 'matches');
+    stepSim(g, emptyInput({ menuPick: PACK_USE }));
+    const afterMatch = g.player.battery;
+    g.invSel = itemsMod.packList(g.player).findIndex((q) => q.kind === 'battery');
+    stepSim(g, emptyInput({ menuPick: PACK_USE }));
+    check('matches add a little torch time and a battery adds much more', afterMatch > lit && g.player.battery - afterMatch > afterMatch - lit && g.player.battery <= BATTERY_MAX, [lit, afterMatch, g.player.battery]);
+    g.invOpen = false;
+    g.player.flashlightOn = true;
+    g.player.battery = 0.05;
+    for (let i = 0; i < 10; i++) stepSim(g, emptyInput());
+    check('a dead battery puts the torch out', g.player.flashlightOn === false && drainEvents(g).some((e) => e.type === 'battery_dead'));
+  }
+  {
+    const mk = (kind = 'patrol', facing = 0, dist = 0.8) => {
+      const { g, o } = arena();
+      const e = JSON.parse(JSON.stringify(simMod.createSim(true).map.enemies[0] ?? { id: 1, variant: 0, hp: 2, state: 'patrol', stateT: 0, patrol: [], patrolIdx: 0, target: null, path: [], repathT: 0, attackCd: 0, windup: 0, stepT: 0, walkPhase: 0, voiceT: 0, moving: false, seesPlayer: false, hitFlash: 0, deadT: 0, alert: 0 }));
+      Object.assign(e, { x: o.x + dist, y: o.y, facing, state: kind, hp: 2, seesPlayer: false, windup: 0, alert: 0, stunT: 0, patrol: [{ x: o.x + dist, y: o.y }], patrolIdx: 0 });
+      g.map.enemies.push(e);
+      return { g, e, o };
+    };
+    {
+      const { g, e } = mk('patrol', Math.PI, 0.8);
+      check('facing a hunter who looks at you, a strike is a punch', strikeKind(g) === 'punch' && takedownTarget(g) === null);
+      stepSim(g, emptyInput({ meleePressed: true }));
+      for (let i = 0; i < 70; i++) stepSim(g, emptyInput());
+      check('a punch hurts but does not kill', e.hp < 2 && e.hp > 0, e.hp);
+    }
+    {
+      const { g, e } = mk('patrol', Math.PI, 0.8);
+      g.player.inv.knife = 1;
+      g.player.knifeOut = true;
+      check('with a knife drawn the blow is a stab', strikeKind(g) === 'stab');
+      stepSim(g, emptyInput({ meleePressed: true }));
+      for (let i = 0; i < 70; i++) stepSim(g, emptyInput());
+      check('a stab does more than a punch', MELEE.stab.damage > MELEE.punch.damage && e.hp <= 2 - MELEE.stab.damage + 1e-6, e.hp);
+    }
+    {
+      const { g, e } = mk('patrol', 0, 0.8);
+      g.player.flashlightOn = false;
+      check('an unaware hunter with his back to you can be taken down', takedownTarget(g) === e && strikeKind(g) === 'takedown');
+      g.player.inv.knife = 0;
+      drainEvents(g);
+      stepSim(g, emptyInput({ meleePressed: true }));
+      for (let i = 0; i < 90; i++) { stepSim(g, emptyInput()); }
+      check('the takedown kills silently', e.state === 'dead');
+      const alerted = g.map.enemies.some((q) => q !== e && q.state === 'chase');
+      check('and wakes nobody', !alerted);
+    }
+    {
+      const { g, e } = mk('patrol', 0, 0.8);
+      e.seesPlayer = true;
+      check('no takedown on a hunter who sees you', takedownTarget(g) === null);
+    }
+    {
+      const { g, e, o } = mk('patrol', Math.PI, 0.8);
+      const x0 = e.x;
+      stepSim(g, emptyInput({ shovePressed: true }));
+      for (let i = 0; i < 70; i++) stepSim(g, emptyInput());
+      check('a shove knocks him back and leaves him stunned, uninjured', e.x > x0 + 0.1 && e.hp === 2, [e.x - x0, e.hp, o.x]);
+    }
+    check('melee is much quieter than a pistol shot', Math.max(MELEE.punch.noise, MELEE.stab.noise, MELEE.shove.noise, MELEE.takedown.noise) * 4 < 15);
+  }
+  {
+    const lines = Object.entries(voiceMod.BRIEF_VOICE);
+    const ids = missionMod.MISSIONS ? Object.keys(missionMod.MISSIONS) : null;
+    check('every mission has voiced briefing lines', lines.length === 10 && lines.every(([, v]) => v.length >= 3), lines.map(([k, v]) => [k, v.length]));
+    check('every voice clip has a duration and a mouth envelope', lines.every(([, v]) => v.every((c) => c.duration > 1 && c.duration < 12 && c.env.length >= c.duration * 20)), ids);
+    const total = lines.reduce((a, [, v]) => a + v.length, 0);
+    check('there are 40 voiced lines', total === 40, total);
+    const tl = cutMod.briefTimeline('rescue_pow');
+    const amps = [];
+    for (let t = 0; t < tl.total; t += 0.04) amps.push(cutMod.briefAt("rescue_pow", t).amp);
+    check('the mouth level tracks the recording: both open and closed values occur', amps.some((a) => a >= 5) && amps.some((a) => a === 0), [...new Set(amps)]);
+  }
+  {
+    const g = createSim(true);
+    startMission(g);
+    let bad = [];
+    for (const lv of g.levels) {
+      const cells = lv.cells;
+      const seen = new Set();
+      const r0 = lv.rooms[0];
+      const q = [[Math.floor((r0.x0 + r0.x1) / 2), Math.floor((r0.y0 + r0.y1) / 2)]];
+      while (q.length) {
+        const [x, y] = q.pop();
+        const k = y * lv.width + x;
+        if (seen.has(k) || cells[k] === 'wall' || x < 0 || y < 0 || x >= lv.width || y >= lv.height) continue;
+        seen.add(k);
+        q.push([x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]);
+      }
+      for (const r of lv.rooms) {
+        const cx = Math.floor((r.x0 + r.x1) / 2), cy = Math.floor((r.y0 + r.y1) / 2);
+        if (!seen.has(cy * lv.width + cx)) bad.push(`${lv.level}:${r.id}`);
+      }
+      check(`level ${lv.level} has floor and rooms`, seen.size > 200 && lv.rooms.length >= 8, [seen.size, lv.rooms.length]);
+    }
+    check('every room joins the rest of its level on foot (hatches and doors count as floor)', bad.length === 0, bad);
+  }
+}
+
 console.log('\nN glyph:\n' + glyphAscii('N'));
 console.log('M glyph:\n' + glyphAscii('M'));
 

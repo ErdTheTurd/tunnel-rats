@@ -46,19 +46,23 @@ export function drawTitleScene(
   const sh = PAL.textShadow;
   // Controls panel
   const rows = touch
-    ? [['STICK', 'CRAWL'], ['DRAG', 'LOOK AROUND'], ['LIGHT', 'FLASHLIGHT'], ['USE', 'CLIP / USE'], ['UP DN', 'STANCE'], ['JUMP', 'HOP']]
+    ? [['STICK', 'CRAWL'], ['DRAG', 'LOOK AROUND'], ['LIGHT', 'FLASHLIGHT'], ['USE', 'TAKE / CLIP'], ['HIT', 'STRIKE / HOLD'], ['PACK', 'ITEMS'], ['UP DN', 'STANCE'], ['JUMP', 'HOP']]
     : [
         ['WASD', 'CRAWL'],
         ['MOUSE', 'LOOK'],
         ['ARROWS', 'TURN'],
         ['ESC', 'FREE MOUSE'],
         ['F', 'FLASHLIGHT'],
-        ['E', 'CLIP / USE'],
+        ['E', 'TAKE / CLIP'],
+        ['V', 'STRIKE'],
+        ['G', 'SHOVE'],
+        ['TAB', 'PACK'],
         ['C X', 'STANCE'],
         ['SPACE', 'JUMP'],
         ['SHIFT', 'CREEP'],
         ['R', 'FIRE'],
         ['M', 'MUTE'],
+        ['- =', 'VOLUME'],
       ];
   const twoCol = !touch;
   const nRows = twoCol ? Math.ceil(rows.length / 2) : rows.length;

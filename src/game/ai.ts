@@ -148,7 +148,7 @@ export function updateEnemies(state: SimState, dt: number, hooks: AiHooks): void
     let sees = false;
     if (los) {
       if (player.flashlightOn) sees = d < SEE_LIT && (inCone || d < 1.2);
-      else sees = d < (stillDark ? SEE_DARK_STILL : SEE_DARK_MOVING) && (inCone || d < 0.7);
+      else sees = d < (stillDark ? SEE_DARK_STILL : SEE_DARK_MOVING) && (inCone || d < 0.5);
     }
     // The beam itself gives you away to anyone who can see where it falls.
     const beamSeen =

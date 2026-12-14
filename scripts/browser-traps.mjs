@@ -73,10 +73,10 @@ async function scenes(browser, url, tag, ctxOpts, tap) {
   await setLook(19.5, 5.5, 0);
   await page.waitForTimeout(700);
   await shot('stance-crawl');
-  if (touch) await page.touchscreen.tap(340, 643);
+  if (touch) await page.touchscreen.tap(273, 644);
   else await page.keyboard.press('KeyX');
   await page.waitForTimeout(80);
-  if (touch) await page.touchscreen.tap(340, 643);
+  if (touch) await page.touchscreen.tap(273, 644);
   else await page.keyboard.press('KeyX');
   await page.waitForTimeout(80);
   await ev(() => { window.__tunnelRats.sim().player.stance = Math.min(1, window.__tunnelRats.sim().player.stance); });
@@ -90,7 +90,7 @@ async function scenes(browser, url, tag, ctxOpts, tap) {
   const eye = await ev(() => window.__tunnelRats.sim().player.eye);
   check(`${tag}: standing lifts the eye`, eye > 0.45, eye);
   // jump
-  if (touch) await page.touchscreen.tap(340, 595);
+  if (touch) await page.touchscreen.tap(273, 597);
   else await page.keyboard.press('Space');
   await page.waitForTimeout(200);
   const jh = await ev(() => window.__tunnelRats.sim().player.jumpH);
@@ -107,7 +107,7 @@ async function scenes(browser, url, tag, ctxOpts, tap) {
   const showTrap = async (kind, level, back, name, lift = false) => {
     await ev(([kind, level, back, lift]) => {
       const s = window.__tunnelRats.sim();
-      s.map = s.levels[level];
+      s.map = s.levels.find((l) => l.traps.some((x) => x.kind === kind)) || s.levels[level];
       const t = s.map.traps.find((x) => x.kind === kind);
       const open = (x, y) => s.map.cells[Math.floor(y) * s.map.width + Math.floor(x)] !== 'wall';
       const dirs = [[0, -1], [0, 1], [-1, 0], [1, 0]];
