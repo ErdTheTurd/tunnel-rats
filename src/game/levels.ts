@@ -7,6 +7,9 @@ import type { CellKind, Door, Enemy, ListenPoint, Prop, Trap, TunnelMap } from '
  *  e hunter   C crate   B canteen   P timber support   R root cluster
  *  A ammo   K prying bar   S sleeping mat   M aid kit
  *  h wooden hatch   H bamboo hatch   J barred hatch (needs the bar)
+ *  a arrow trap  c grenade in a can  m spiked mace  w bamboo whip  d deadfall
+ *  r hanging viper  x hornet box  k collapsing floor  n cartridge on a nail  f flooded false tunnel
+ *  V hidden floor trapdoor with a spike board beneath
  *  v hidden floor trapdoor   ^ hidden ceiling hatch (pairs with v in the level above)
  */
 const LEVEL0_ROWS = [
@@ -16,29 +19,29 @@ const LEVEL0_ROWS = [
   '###...###########.....#######..C.....#########....##',
   '####.###########.......##........e...########......#',
   '####T###########..S.S..##P###............####.S.S..#',
-  '####P########.............###.B...A..###...........#',
+  '####P########...........d.###.B...A..###...w.......#',
   '####...######h##..S..K.#######......#########......#',
   '###....####...###.....#######################..B...#',
-  '###.##R####.#################################....A.#',
+  '###f##R####.#################################....A.#',
   '###B##...##.######......######################....##',
   '########......R##........###..G...##################',
-  '###########.##.##........###L####.####......########',
-  '###########.##.......C.......####.###...A....#######',
+  '###########a##.##........###L####.####......########',
+  '###########.##.c.....C....m..####.###...A....#######',
   '#########...#####..U.....########...J......C.#######',
-  '#########.#######.....e..############........#######',
+  '#########k#######.....e..############........#######',
   '#########.########......#############.....A..#######',
   '#########..#########.#################......########',
   '##########.#########.###############################',
   '#########.v.######..R###############################',
-  '#####.......######.#################################',
+  '#####..n....######.#################################',
   '#####.############.#################################',
-  '#####T############....###.....######################',
+  '#####T############.r..###.....######################',
   '####..###############.##.B.....#####################',
   '####.################.....P....#####################',
   '####.###################.......##......#############',
-  '####A###################...v...#######.####......###',
+  '####A###################...V...#######.####......###',
   '####.###################.......#######G###........##',
-  '###......################.....########.###.C......##',
+  '###......################.....########.###.C..x...##',
   '##....R...############################.......A....##',
   '##.CC.....################################........##',
   '##........################################......B.##',
@@ -58,11 +61,11 @@ const LEVEL1_ROWS = [
   '######..S......#..C....####...######################',
   '######.................######...####################',
   '######..S......#.....B.########....#################',
-  '######.C....B..#...C...###########.#################',
+  '######.C..x.B..#...C...###########.#################',
   '#######.......###.....############.#################',
-  '##########.######################P.....####......###',
+  '##########.######################P..w..####......###',
   '##########.###########################.###.R......##',
-  '##########.###########################.U..........##',
+  '##########.###########################.U.d........##',
   '##########.###############################..e.....##',
   '##########...#############################...U....##',
   '############.#############################.....e..##',
@@ -75,12 +78,12 @@ const LEVEL1_ROWS = [
   '#######........##...R#############.H.....###########',
   '########......######.#####P...####.#####.###########',
   '####################.####......###.#####.###########',
-  '####################.......^......e#####..G..#######',
+  '####################..m....^....a.e#####..G..#######',
   '####################.####......#############.#######',
-  '####################.####......#############.#######',
+  '####################r####......#############c#######',
   '####################.#####....##############...#####',
   '#################.......######################...###',
-  '#######......#....#######.A.#################.....##',
+  '#######......#..n.#######.A.#################.....##',
   '######..A......#########.C...################..B..##',
   '######.C..R.B.##########.....################...X.##',
   '#######......############...##################...###',
@@ -134,7 +137,16 @@ function blur(src: number[], w: number, h: number, passes: number): number[] {
   return cur;
 }
 
-const DOOR_MARKS = new Set(['h', 'H', 'J', 'v', '^']);
+const DOOR_MARKS = new Set(['h', 'H', 'J', 'v', 'V', '^']);
+
+const WIRE_MARKS: Record<string, Trap['kind']> = { T: 'tripwire', G: 'grenade', c: 'canwire', a: 'arrow', m: 'mace', w: 'whip', d: 'deadfall' };
+const SPOT_MARKS: Record<string, Trap['kind']> = { r: 'viper', x: 'hornets', k: 'collapse', n: 'nail', f: 'flood' };
+
+/** Raised shelves, as [x0, y0, x1, y1, height]. Reached by hopping from a crouch or stand. */
+const LEDGES: number[][][] = [
+  [[20, 7, 22, 7, 0.27]],
+  [[12, 5, 14, 5, 0.27]],
+];
 
 function buildLevel(level: number, rows: string[]): TunnelMap {
   const height = rows.length;
@@ -196,7 +208,12 @@ function buildLevel(level: number, rows: string[]): TunnelMap {
           enemySpots.push({ x: cx, y: cy });
           break;
         case 'T':
-        case 'G': {
+        case 'G':
+        case 'c':
+        case 'a':
+        case 'm':
+        case 'w':
+        case 'd': {
           const alongX = at(x - 1, y) === '#' && at(x + 1, y) === '#';
           const inset = 0.03;
           traps.push({
@@ -206,7 +223,7 @@ function buildLevel(level: number, rows: string[]): TunnelMap {
             facing: alongX ? Math.PI / 2 : 0,
             armed: true,
             noticed: false,
-            kind: ch === 'T' ? 'tripwire' : 'grenade',
+            kind: WIRE_MARKS[ch]!,
             axis: alongX ? 'x' : 'y',
             x0: alongX ? x - inset : cx,
             y0: alongX ? cy : y - inset,
@@ -215,6 +232,26 @@ function buildLevel(level: number, rows: string[]): TunnelMap {
           });
           break;
         }
+        case 'r':
+        case 'x':
+        case 'k':
+        case 'n':
+        case 'f':
+          traps.push({
+            id: `t${level}-${traps.length}`,
+            x: cx,
+            y: cy,
+            facing: 0,
+            armed: true,
+            noticed: false,
+            kind: SPOT_MARKS[ch]!,
+            axis: 'x',
+            x0: x,
+            y0: y,
+            x1: x + 1,
+            y1: y + 1,
+          });
+          break;
         case 'U':
           traps.push({
             id: `t${level}-${traps.length}`,
@@ -235,7 +272,7 @@ function buildLevel(level: number, rows: string[]): TunnelMap {
           break;
       }
       if (DOOR_MARKS.has(ch)) {
-        const kind = ch === 'v' ? 'floor' : ch === '^' ? 'ceiling' : 'hatch';
+        const kind = ch === 'v' || ch === 'V' ? 'floor' : ch === '^' ? 'ceiling' : 'hatch';
         const door: Door = {
           id: doors.length,
           kind,
@@ -247,6 +284,7 @@ function buildLevel(level: number, rows: string[]): TunnelMap {
           hidden: kind !== 'hatch',
           revealed: kind === 'hatch',
           locked: ch === 'J',
+          spikes: ch === 'V',
           link: null,
         };
         doorGrid[i] = door.id;
@@ -287,6 +325,31 @@ function buildLevel(level: number, rows: string[]): TunnelMap {
     const i = d.y * width + d.x;
     if (d.kind === 'hatch') {
       floorZ[i] = (floorZ[i - 1]! + floorZ[i + 1]!) / 2;
+    }
+  }
+
+  for (const [x0, y0, x1, y1, h] of LEDGES[level] ?? []) {
+    for (let y = y0!; y <= y1!; y++) {
+      for (let x = x0!; x <= x1!; x++) {
+        const i = y * width + x;
+        if (cells[i] === 'wall') continue;
+        floorZ[i] = floorZ[i]! + h!;
+        ceilZ[i] = ceilZ[i]! + h! + 0.05;
+      }
+    }
+  }
+
+  // Pit traps sit in a roomier dug-out so a hop has headroom to clear them; the viper hangs from a high root-filled roof.
+  for (const t of traps) {
+    const pit = t.kind === 'punji' || t.kind === 'collapse';
+    if (!pit && t.kind !== 'viper') continue;
+    const r = pit ? 2 : 1;
+    for (let dy = -r; dy <= r; dy++) {
+      for (let dx = -r; dx <= r; dx++) {
+        const i = (Math.floor(t.y) + dy) * width + Math.floor(t.x) + dx;
+        if (cells[i] === 'wall') continue;
+        ceilZ[i] = Math.max(ceilZ[i]!, floorZ[i]! + (pit ? 0.9 : 0.8));
+      }
     }
   }
 
@@ -331,6 +394,12 @@ function buildLevel(level: number, rows: string[]): TunnelMap {
     doorGrid,
     level,
   };
+  for (const trap of traps) {
+    if (trap.kind !== 'flood') continue;
+    const d = bfsDistances(map, Math.floor(trap.x), Math.floor(trap.y), 4);
+    trap.region = [];
+    for (let i = 0; i < d.length; i++) if (d[i]! >= 0) trap.region.push({ x: i % width, y: Math.floor(i / width) });
+  }
   enemySpots.forEach((s, n) => map.enemies.push(makeEnemy(map, level * 10 + n, s.x, s.y)));
   return map;
 }

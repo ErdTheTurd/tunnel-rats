@@ -75,6 +75,20 @@ export class Sfx {
           this.trapClick();
           break;
         case 'trap_trigger':
+          this.trapTrigger(e.kind);
+          break;
+        case 'jump':
+          this.noise(0.08, 0.05, 600);
+          break;
+        case 'land':
+          this.noise(0.1, 0.07, 380);
+          this.tone(70, 0.1, 'triangle', 0.06, 40);
+          break;
+        case 'stance':
+          this.noise(0.14, 0.04, 450);
+          break;
+        case 'buzz':
+          this.buzz(e.pan, e.vol);
           break;
         case 'blast':
           this.blast(e.kind);
@@ -204,7 +218,57 @@ export class Sfx {
     this.noise(0.04, 0.05, 2000);
   }
 
+  trapTrigger(kind: string): void {
+    switch (kind) {
+      case 'mace':
+        this.noise(0.4, 0.09, 700);
+        this.tone(90, 0.4, 'sawtooth', 0.05, 200);
+        break;
+      case 'whip':
+        this.noise(0.08, 0.18, 3200);
+        this.tone(900, 0.1, 'sawtooth', 0.05, 200);
+        break;
+      case 'arrow':
+        this.tone(300, 0.14, 'triangle', 0.14, 120);
+        this.noise(0.06, 0.1, 2400);
+        break;
+      case 'viper':
+        this.noise(0.7, 0.07, 5200);
+        break;
+      case 'hornets':
+        this.buzz(0, 1);
+        break;
+      case 'flood':
+        this.noise(1.4, 0.14, 900);
+        this.tone(55, 1.2, 'sine', 0.08, 90);
+        break;
+      default:
+        break;
+    }
+  }
+
+  buzz(pan: number, vol: number): void {
+    const v = Math.max(0, Math.min(1, vol));
+    this.tone(210 + Math.random() * 40, 0.5, 'sawtooth', 0.025 * v, 230, pan);
+    this.tone(430 + Math.random() * 60, 0.45, 'square', 0.012 * v, 460, pan);
+  }
+
   blast(kind: string): void {
+    if (kind === 'deadfall') {
+      this.noise(0.5, 0.3, 380);
+      this.tone(48, 0.6, 'sine', 0.2, 28);
+      return;
+    }
+    if (kind === 'collapse') {
+      this.noise(1.1, 0.3, 500);
+      this.tone(40, 1.0, 'sawtooth', 0.12, 24);
+      return;
+    }
+    if (kind === 'nail') {
+      this.noise(0.1, 0.4, 2800);
+      this.tone(1100, 0.12, 'square', 0.08, 500);
+      return;
+    }
     this.noise(0.5, kind === 'punji' ? 0.12 : 0.45, kind === 'punji' ? 700 : 1400);
     this.tone(70, 0.7, 'sawtooth', kind === 'punji' ? 0.05 : 0.2, 28);
     this.noise(1.2, 0.12, 260);

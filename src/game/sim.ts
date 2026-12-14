@@ -2,17 +2,24 @@ import {
   DT,
   FLASHLIGHT_RANGE,
   LISTEN_TRIGGER_DIST,
-  MOVE_SPEED,
   PISTOL_AMMO_START,
   PISTOL_COOLDOWN,
   PITCH_LIMIT,
+  JUMP_GRAVITY,
+  JUMP_VELOCITY,
   PLAYER_RADIUS,
+  STANCE_CLEARANCE,
+  STANCE_EYE,
+  STANCE_NOISE_LOUD,
+  STANCE_NOISE_SOFT,
+  STANCE_SPEED,
+  STEP_HEIGHT,
   STRAFE_SPEED,
   TURN_SPEED,
 } from './constants';
 import { alertEnemies, enemyStereo, updateEnemies, type AiHooks } from './ai';
 import { bfsDistances, createLevels } from './levels';
-import { floorAt, isExit, isSolid } from './map';
+import { ceilAt, floorAt, isExit, isSolid } from './map';
 import type { Door, Enemy, InputFrame, PlayerState, SimEvent, SimState, Trap, TrapKind, TunnelMap } from './types';
 
 function freshPlayer(map: TunnelMap): PlayerState {
@@ -31,6 +38,14 @@ function freshPlayer(map: TunnelMap): PlayerState {
     hasBar: false,
     stillT: 0,
     noiseT: 0,
+    stance: 0,
+    eye: STANCE_EYE[0],
+    jumpH: 0,
+    jumpV: 0,
+    poisonT: 0,
+    slowT: 0,
+    swarmT: 0,
+    floodT: 0,
   };
 }
 
@@ -132,13 +147,48 @@ const hooks = (state: SimState): AiHooks => ({
   noise: (x, y, r) => makeNoise(state, x, y, r),
 });
 
+/** Floor-to-ceiling room at a point, sampled around the body. */
+export function clearanceAt(map: TunnelMap, x: number, y: number): number {
+  let c = 9;
+  for (const [dx, dy] of [[0, 0], [0.16, 0], [-0.16, 0], [0, 0.16], [0, -0.16]] as const) {
+    c = Math.min(c, ceilAt(map, x + dx, y + dy) - floorAt(map, x + dx, y + dy));
+  }
+  return c;
+}
+
+/** Tallest stance the ceiling allows here. */
+export function maxStanceAt(map: TunnelMap, x: number, y: number): 0 | 1 | 2 {
+  const c = clearanceAt(map, x, y);
+  return c >= STANCE_CLEARANCE[2] ? 2 : c >= STANCE_CLEARANCE[1] ? 1 : 0;
+}
+
+function cellFloor(map: TunnelMap, x: number, y: number): number {
+  const cx = Math.floor(x);
+  const cy = Math.floor(y);
+  return map.floorZ[cy * map.width + cx] ?? 0;
+}
+
 function tryMove(state: SimState, nx: number, ny: number): void {
   const r = PLAYER_RADIUS;
   const { player, map } = state;
-  if (!isSolid(map, nx, player.y) && !isSolid(map, nx - r, player.y) && !isSolid(map, nx + r, player.y)) {
+  const climb = (tx: number, ty: number): boolean => {
+    if (Math.floor(tx) === Math.floor(player.x) && Math.floor(ty) === Math.floor(player.y)) return true;
+    return cellFloor(map, tx, ty) - cellFloor(map, player.x, player.y) <= STEP_HEIGHT + player.jumpH;
+  };
+  if (
+    !isSolid(map, nx, player.y) &&
+    !isSolid(map, nx - r, player.y) &&
+    !isSolid(map, nx + r, player.y) &&
+    climb(nx + Math.sign(nx - player.x) * r, player.y)
+  ) {
     player.x = nx;
   }
-  if (!isSolid(map, player.x, ny) && !isSolid(map, player.x, ny - r) && !isSolid(map, player.x, ny + r)) {
+  if (
+    !isSolid(map, player.x, ny) &&
+    !isSolid(map, player.x, ny - r) &&
+    !isSolid(map, player.x, ny + r) &&
+    climb(player.x, ny + Math.sign(ny - player.y) * r)
+  ) {
     player.y = ny;
   }
   for (const prop of map.props) {
@@ -173,40 +223,173 @@ function facingTrap(playerAngle: number, trap: Trap): boolean {
 }
 
 function blastDamage(kind: TrapKind, d: number): number {
-  if (kind === 'punji') return d < 0.6 ? 0.6 : 0;
-  if (kind === 'grenade') return d < 1.5 ? 1.2 : d < 3 ? 0.55 : d < 4.5 ? 0.2 : 0;
+  if (kind === 'grenade' || kind === 'canwire') return d < 1.5 ? 1.2 : d < 3 ? 0.55 : d < 4.5 ? 0.2 : 0;
   return d < 1.2 ? 1.2 : d < 2.4 ? 0.6 : d < 3.6 ? 0.25 : 0;
 }
 
-const TRAP_TEXT: Record<TrapKind, { msg: string; cause: string }> = {
-  tripwire: { msg: 'The wire snaps. The charge goes off.', cause: 'THE WIRE TOOK YOU.' },
-  grenade: { msg: 'A pin clatters free. Grenade.', cause: 'A GRENADE IN THE DARK.' },
-  punji: { msg: 'The cover gives way. Stakes.', cause: 'PUNJI STAKES.' },
+/** Wire traps are set off by crossing a thin line stretched between two stakes. */
+export const WIRE_KINDS: TrapKind[] = ['tripwire', 'grenade', 'canwire', 'arrow', 'mace', 'deadfall', 'whip'];
+const isWire = (k: TrapKind): boolean => WIRE_KINDS.includes(k);
+
+const TRAP_CAUSE: Record<TrapKind, string> = {
+  tripwire: 'THE WIRE TOOK YOU.',
+  grenade: 'A GRENADE IN THE DARK.',
+  canwire: 'THE TIN CAN WAS A GRENADE.',
+  punji: 'PUNJI STAKES.',
+  mace: 'THE SPIKED MACE SWUNG HOME.',
+  whip: 'BAMBOO SPIKES TO THE FACE.',
+  arrow: 'A BOLT FROM THE WALL.',
+  deadfall: 'CRUSHED UNDER THE DEADFALL.',
+  viper: 'THE VIPER.',
+  hornets: 'STUNG TO DEATH.',
+  collapse: 'THE FLOOR GAVE WAY.',
+  nail: 'A ROUND UNDER THE HEEL.',
+  flood: 'DROWNED IN THE FALSE TUNNEL.',
 };
 
-/** Sets a trap off. `from` is where the player was when it happened (for blast damage). */
+/** Seconds between a trigger and the harm landing, for traps with a visible swing or fall. */
+const TRAP_DELAY: Partial<Record<TrapKind, number>> = { mace: 0.22, whip: 0.3, arrow: 0.28, deadfall: 0.65 };
+
+function drain(state: SimState, amount: number, cause: string): void {
+  const p = state.player;
+  if (state.mode !== 'playing' || amount <= 0) return;
+  p.health = Math.max(0, p.health - amount);
+  if (p.health <= 0) {
+    state.mode = 'dead';
+    state.died = true;
+    state.deadT = 0;
+    state.deathCause = cause;
+    push(state, { type: 'die' });
+  }
+}
+
+function fall(state: SimState, trap: Trap): void {
+  const below = state.levels[state.map.level + 1];
+  if (!below) {
+    hurtPlayer(state, 0.5, TRAP_CAUSE.collapse);
+    return;
+  }
+  const d = bfsDistances(below, Math.floor(trap.x), Math.floor(trap.y), 8);
+  let best = -1;
+  for (let i = 0; i < d.length; i++) {
+    if (d[i]! >= 0 && below.cells[i] === 'floor' && below.doorGrid[i]! < 0 && (best < 0 || d[i]! < d[best]!)) best = i;
+  }
+  let target = best;
+  if (target < 0) {
+    // Nothing open beneath: scan outward for the closest open cell.
+    let bd = 1e9;
+    for (let i = 0; i < below.cells.length; i++) {
+      if (below.cells[i] !== 'floor') continue;
+      const dd = Math.hypot((i % below.width) - trap.x, Math.floor(i / below.width) - trap.y);
+      if (dd < bd) {
+        bd = dd;
+        target = i;
+      }
+    }
+  }
+  const p = state.player;
+  state.map = below;
+  p.x = (target % below.width) + 0.5;
+  p.y = Math.floor(target / below.width) + 0.5;
+  p.z = floorAt(below, p.x, p.y);
+  p.jumpH = 0;
+  p.jumpV = 0;
+  state.fade = 1;
+  push(state, { type: 'level_change' });
+  makeNoise(state, p.x, p.y, 10);
+  hurtPlayer(state, 0.22, TRAP_CAUSE.collapse);
+}
+
+function resolvePending(state: SimState, trap: Trap): void {
+  const p = state.player;
+  const d = dist(p.x, p.y, trap.x, trap.y);
+  const cause = TRAP_CAUSE[trap.kind];
+  if (trap.kind === 'mace') {
+    if (d < 1.15 && p.jumpH < 0.08) hurtPlayer(state, 0.75, cause);
+    else say(state, 'It sweeps past.', 2);
+  } else if (trap.kind === 'whip') {
+    if (d < 1.0 && p.jumpH < 0.08) hurtPlayer(state, 0.55, cause);
+    else say(state, 'The whip cracks overhead.', 2);
+  } else if (trap.kind === 'arrow') {
+    if (d < 1.2 && p.stance >= 1) hurtPlayer(state, 0.5, cause);
+    else say(state, 'The bolt thuds into the clay behind you.', 2);
+  } else if (trap.kind === 'deadfall') {
+    state.shake = Math.max(state.shake, 0.9);
+    state.blastT = 0;
+    makeNoise(state, trap.x, trap.y, 12);
+    push(state, { type: 'blast', kind: 'deadfall' });
+    if (d < 0.4) hurtPlayer(state, 0.9, cause);
+  }
+}
+
+/** Sets a trap off. Damage depends on the kind, the player's distance, stance and hop height. */
 export function triggerTrap(state: SimState, trap: Trap): void {
   if (!trap.armed) return;
   trap.armed = false;
   trap.noticed = true;
   trap.triggered = true;
+  trap.firedT = 0;
   const p = state.player;
   const d = dist(p.x, p.y, trap.x, trap.y);
-  const text = TRAP_TEXT[trap.kind];
-  say(state, text.msg, 3);
+  const cause = TRAP_CAUSE[trap.kind];
   push(state, { type: 'trap_trigger', kind: trap.kind });
-  push(state, { type: 'blast', kind: trap.kind });
-  if (trap.kind !== 'punji') {
-    push(state, { type: 'ring' });
-    state.flash = 1;
-    state.shake = 1;
-    state.blastT = 0;
-    makeNoise(state, trap.x, trap.y, 18);
-  } else {
-    state.shake = Math.max(state.shake, 0.5);
-    makeNoise(state, trap.x, trap.y, 8);
+  switch (trap.kind) {
+    case 'tripwire':
+    case 'grenade':
+    case 'canwire':
+      say(state, 'Boom.', 2);
+      push(state, { type: 'blast', kind: trap.kind });
+      push(state, { type: 'ring' });
+      state.flash = 1;
+      state.shake = 1;
+      state.blastT = 0;
+      makeNoise(state, trap.x, trap.y, 18);
+      hurtPlayer(state, blastDamage(trap.kind, d), cause);
+      break;
+    case 'punji':
+      state.shake = Math.max(state.shake, 0.5);
+      makeNoise(state, trap.x, trap.y, 8);
+      push(state, { type: 'blast', kind: 'punji' });
+      hurtPlayer(state, 0.6, cause);
+      break;
+    case 'mace':
+    case 'whip':
+    case 'arrow':
+    case 'deadfall':
+      trap.pending = TRAP_DELAY[trap.kind]!;
+      makeNoise(state, trap.x, trap.y, trap.kind === 'deadfall' ? 8 : 6);
+      break;
+    case 'viper':
+      state.shake = Math.max(state.shake, 0.3);
+      p.poisonT = 10;
+      hurtPlayer(state, 0.1, cause);
+      break;
+    case 'hornets':
+      p.swarmT = 7;
+      p.slowT = 7;
+      state.shake = Math.max(state.shake, 0.3);
+      makeNoise(state, trap.x, trap.y, 9);
+      hurtPlayer(state, 0.05, cause);
+      break;
+    case 'collapse':
+      state.shake = 1;
+      state.blastT = 0;
+      push(state, { type: 'blast', kind: 'collapse' });
+      fall(state, trap);
+      break;
+    case 'nail':
+      p.slowT = 6;
+      makeNoise(state, trap.x, trap.y, 14);
+      push(state, { type: 'blast', kind: 'nail' });
+      hurtPlayer(state, 0.3, cause);
+      break;
+    case 'flood':
+      p.floodT = 12;
+      state.shake = Math.max(state.shake, 0.4);
+      makeNoise(state, trap.x, trap.y, 10);
+      hurtPlayer(state, 0.1, cause);
+      break;
   }
-  hurtPlayer(state, blastDamage(trap.kind, d), text.cause);
 }
 
 function segmentCrossed(trap: Trap, ox: number, oy: number, nx: number, ny: number): boolean {
@@ -229,29 +412,84 @@ function segmentCrossed(trap: Trap, ox: number, oy: number, nx: number, ny: numb
 
 function updateTraps(state: SimState, ox: number, oy: number): void {
   const { player, map } = state;
+  const grounded = player.jumpH < 0.08;
   for (const trap of map.traps) {
     if (!trap.armed) continue;
     const d = dist(player.x, player.y, trap.x, trap.y);
     if (!trap.noticed) {
-      if (trap.kind === 'punji') {
-        const dir = Math.abs(angleTo(state, trap.x, trap.y)) < 0.8;
-        if (d < 0.95 || (d < 1.5 && player.flashlightOn && dir)) {
-          trap.noticed = true;
-          say(state, 'The floor is wrong here. Brush and sticks. A pit.', 3.5);
-        }
-      } else if (d < 1.6 && player.flashlightOn && facingTrap(player.angle, trap)) {
+      const lit = player.flashlightOn;
+      if (isWire(trap.kind)) {
+        if (d < 1.6 && lit && facingTrap(player.angle, trap)) trap.noticed = true;
+      } else if (trap.kind === 'viper') {
+        if (d < 2.6 && lit && Math.abs(angleTo(state, trap.x, trap.y)) < 0.7) trap.noticed = true;
+      } else if (d < 0.95 || (d < 1.6 && lit && Math.abs(angleTo(state, trap.x, trap.y)) < 0.8)) {
         trap.noticed = true;
-        say(
-          state,
-          trap.kind === 'grenade' ? 'A wire, and a tin can with a grenade in it. Stop.' : 'Tripwire. Thin as fishing line. Stop.',
-          3.5,
-        );
       }
     }
-    if (trap.kind === 'punji') {
-      if (Math.abs(player.x - trap.x) < 0.36 && Math.abs(player.y - trap.y) < 0.36) triggerTrap(state, trap);
-    } else if (segmentCrossed(trap, ox, oy, player.x, player.y)) {
-      triggerTrap(state, trap);
+    let fire = false;
+    switch (trap.kind) {
+      case 'punji':
+        fire = grounded && Math.abs(player.x - trap.x) < 0.25 && Math.abs(player.y - trap.y) < 0.25;
+        break;
+      case 'nail':
+        fire = grounded && d < 0.3;
+        break;
+      case 'collapse':
+        fire = grounded && Math.abs(player.x - trap.x) < 0.25 && Math.abs(player.y - trap.y) < 0.25;
+        break;
+      case 'flood':
+        fire = grounded && d < 0.5;
+        break;
+      case 'hornets':
+        fire = d < 0.6;
+        break;
+      case 'viper':
+        fire = d < 0.4 && (player.stance >= 1 || player.jumpH > 0.1);
+        break;
+      default:
+        fire = grounded && segmentCrossed(trap, ox, oy, player.x, player.y);
+    }
+    if (fire) triggerTrap(state, trap);
+  }
+}
+
+function updateTrapTimers(state: SimState, dt: number): void {
+  const p = state.player;
+  for (const trap of state.map.traps) {
+    if (trap.firedT !== undefined) trap.firedT += dt;
+    if (trap.pending && trap.pending > 0) {
+      trap.pending -= dt;
+      if (trap.pending <= 0) {
+        trap.pending = 0;
+        resolvePending(state, trap);
+      }
+    }
+  }
+  if (p.poisonT > 0) {
+    p.poisonT = Math.max(0, p.poisonT - dt);
+    drain(state, 0.035 * dt, TRAP_CAUSE.viper);
+  }
+  if (p.swarmT > 0) {
+    p.swarmT = Math.max(0, p.swarmT - dt);
+    drain(state, 0.03 * dt, TRAP_CAUSE.hornets);
+  }
+  if (p.slowT > 0) p.slowT = Math.max(0, p.slowT - dt);
+  if (p.floodT > 0) {
+    p.floodT = Math.max(0, p.floodT - dt);
+    const fl = state.map.traps.find((t) => t.kind === 'flood' && t.triggered);
+    if (fl?.region?.some((c) => c.x === Math.floor(p.x) && c.y === Math.floor(p.y))) {
+      p.slowT = Math.max(p.slowT, 0.3);
+      drain(state, 0.1 * dt, TRAP_CAUSE.flood);
+    }
+  }
+  if (state.mode === 'playing') {
+    for (const trap of state.map.traps) {
+      if (trap.kind !== 'hornets' || !trap.armed) continue;
+      const d = dist(p.x, p.y, trap.x, trap.y);
+      if (d < 5 && Math.floor(state.time * 2) !== Math.floor((state.time - dt) * 2)) {
+        const da = angleTo(state, trap.x, trap.y);
+        push(state, { type: 'buzz', pan: Math.max(-1, Math.min(1, Math.sin(da))), vol: Math.max(0, 1 - d / 5) });
+      }
     }
   }
 }
@@ -260,10 +498,12 @@ function disarmNearest(state: SimState): boolean {
   const { player, map } = state;
   for (const trap of map.traps) {
     if (!trap.armed || !trap.noticed) continue;
-    if (dist(player.x, player.y, trap.x, trap.y) < 1.15) {
+    const reach = trap.kind === 'viper' ? 1.6 : 1.15;
+    if (dist(player.x, player.y, trap.x, trap.y) < reach) {
       trap.armed = false;
+      trap.triggered = false;
       state.trapsDisarmed += 1;
-      say(state, trap.kind === 'punji' ? 'Cover pulled aside. You mark the pit and go around.' : 'Wire clipped. Path clear.', 2.8);
+      say(state, 'Disarmed.', 2.8);
       push(state, { type: 'trap_click' });
       return true;
     }
@@ -290,6 +530,11 @@ function doorCentre(d: Door): { x: number; y: number } {
 }
 
 function updateDoors(state: SimState, dt: number): void {
+  for (const d of state.map.doors) {
+    if (!d.spikes || d.spikeSeen || d.open < 0.5) continue;
+    const c = doorCentre(d);
+    if (state.player.flashlightOn && dist(state.player.x, state.player.y, c.x, c.y) < 1.8) d.spikeSeen = true;
+  }
   const { map, player } = state;
   for (const door of map.doors) {
     const c = doorCentre(door);
@@ -371,7 +616,22 @@ function interact(state: SimState): void {
     }
     return;
   }
-  if (best.open >= 0.95 && bestD < 0.9) travel(state, best);
+  if (best.open >= 0.95 && bestD < 0.9) {
+    if (best.spikes) {
+      best.spikes = false;
+      if (best.spikeSeen) {
+        state.trapsDisarmed += 1;
+        say(state, 'You knock the spiked board aside.', 2.8);
+        push(state, { type: 'trap_click' });
+        return;
+      }
+      state.shake = Math.max(state.shake, 0.6);
+      push(state, { type: 'blast', kind: 'punji' });
+      hurtPlayer(state, 0.6, 'A SPIKE BOARD UNDER THE HATCH.');
+      if (state.mode !== 'playing') return;
+    }
+    travel(state, best);
+  }
 }
 
 function updatePickups(state: SimState): void {
@@ -439,7 +699,18 @@ function firePistol(state: SimState): void {
   const dx = Math.cos(player.angle);
   const dy = Math.sin(player.angle);
   for (const trap of map.traps) {
-    if (!trap.armed || trap.kind === 'punji') continue;
+    if (!trap.armed) continue;
+    if (trap.kind === 'viper') {
+      const vd = dist(player.x, player.y, trap.x, trap.y);
+      if (vd < best && Math.abs(angleTo(state, trap.x, trap.y)) < Math.atan2(0.2, vd) + 0.03) {
+        trap.armed = false;
+        state.trapsDisarmed += 1;
+        say(state, 'The viper drops, shot through.', 2.5);
+        return;
+      }
+      continue;
+    }
+    if (!isWire(trap.kind)) continue;
     const far = best;
     if (trap.axis === 'x' ? Math.abs(dy) < 0.02 : Math.abs(dx) < 0.02) continue;
     const t = trap.axis === 'x' ? (trap.y0 - player.y) / dy : (trap.x0 - player.x) / dx;
@@ -504,7 +775,27 @@ export function stepSim(state: SimState, input: InputFrame, dt = DT): void {
   while (p.angle > Math.PI) p.angle -= Math.PI * 2;
   while (p.angle < -Math.PI) p.angle += Math.PI * 2;
 
-  const speed = MOVE_SPEED * (p.flashlightOn ? 1 : 0.88);
+  if (input.stanceDownPressed && p.stance > 0) {
+    p.stance = (p.stance - 1) as 0 | 1;
+    push(state, { type: 'stance', stance: p.stance });
+  }
+  if (input.stanceUpPressed && p.stance < 2 && maxStanceAt(state.map, p.x, p.y) > p.stance && p.jumpH <= 0) {
+    p.stance = (p.stance + 1) as 1 | 2;
+    push(state, { type: 'stance', stance: p.stance });
+  }
+  if (
+    input.jumpPressed &&
+    p.stance >= 1 &&
+    p.jumpH <= 0 &&
+    clearanceAt(state.map, p.x, p.y) >= STANCE_EYE[p.stance] + 0.12
+  ) {
+    p.jumpV = JUMP_VELOCITY;
+    p.jumpH = 0.001;
+    push(state, { type: 'jump' });
+  }
+
+  const slow = p.slowT > 0 ? 0.6 : 1;
+  const speed = STANCE_SPEED[p.stance] * (p.flashlightOn ? 1 : 0.88) * slow * (p.jumpH > 0 ? 1.4 : 1);
   const fx = Math.cos(p.angle);
   const fy = Math.sin(p.angle);
   const rx = Math.cos(p.angle + Math.PI / 2);
@@ -519,19 +810,41 @@ export function stepSim(state: SimState, input: InputFrame, dt = DT): void {
   if (moving) {
     tryMove(state, p.x + mx * dt, p.y + my * dt);
     p.crawlPhase += Math.hypot(p.x - ox, p.y - oy) * 5.2;
-    const intensity = Math.min(1, Math.hypot(mx, my) / MOVE_SPEED);
-    push(state, { type: 'crawl', intensity });
+    const intensity = Math.min(1, Math.hypot(mx, my) / speed);
+    if (p.jumpH <= 0) push(state, { type: 'crawl', intensity: intensity * (0.6 + 0.2 * p.stance) });
     p.stillT = 0;
     p.noiseT -= dt;
-    if (p.noiseT <= 0) {
+    if (p.noiseT <= 0 && p.jumpH <= 0) {
       p.noiseT = 0.7;
-      // Slow, careful crawling is quiet; full speed scrapes and carries.
-      makeNoise(state, p.x, p.y, intensity > 0.75 ? 4.5 : 1.8);
+      // Taller and faster is louder; creeping is quiet in any stance.
+      makeNoise(state, p.x, p.y, intensity > 0.75 ? STANCE_NOISE_LOUD[p.stance] : STANCE_NOISE_SOFT[p.stance]);
     }
   } else {
     p.stillT += dt;
   }
 
+  if (p.jumpH > 0) {
+    p.jumpV -= JUMP_GRAVITY * dt;
+    p.jumpH += p.jumpV * dt;
+    const room = clearanceAt(state.map, p.x, p.y) - STANCE_EYE[p.stance] - 0.04;
+    if (p.jumpH > room) {
+      p.jumpH = Math.max(0.001, room);
+      p.jumpV = Math.min(p.jumpV, 0);
+    }
+    if (p.jumpH <= 0) {
+      p.jumpH = 0;
+      p.jumpV = 0;
+      push(state, { type: 'land' });
+      makeNoise(state, p.x, p.y, STANCE_NOISE_LOUD[p.stance] * 0.8);
+    }
+  }
+  // Auto-drop when the ceiling comes down.
+  const allowed = maxStanceAt(state.map, p.x, p.y);
+  if (p.stance > allowed) {
+    p.stance = allowed;
+    push(state, { type: 'stance', stance: p.stance });
+  }
+  p.eye += (STANCE_EYE[p.stance] - p.eye) * Math.min(1, dt * 7);
   p.z += (floorAt(state.map, p.x, p.y) - p.z) * Math.min(1, dt * 6);
 
   if (!state.reducedMotion && Math.floor(state.time * 0.35) !== Math.floor((state.time - dt) * 0.35)) {
@@ -539,6 +852,7 @@ export function stepSim(state: SimState, input: InputFrame, dt = DT): void {
   }
 
   updateTraps(state, ox, oy);
+  updateTrapTimers(state, dt);
   updateDoors(state, dt);
   updatePickups(state);
   updateListen(state);
