@@ -8,7 +8,7 @@ import {
 } from './game/save';
 import { floorAt } from './game/map';
 import { createSim, drainEvents, startMission, stepSim } from './game/sim';
-import type { InputFrame, SaveData } from './game/types';
+import type { InputFrame, SaveData, SimState } from './game/types';
 import { InputManager } from './input/inputManager';
 import { textToDataUrl } from './render/font';
 import { Renderer } from './render/renderer';
@@ -53,6 +53,9 @@ function heldOnly(frame: InputFrame): InputFrame {
     flashlightPressed: false,
     firePressed: false,
     interactPressed: false,
+    jumpPressed: false,
+    stanceDownPressed: false,
+    stanceUpPressed: false,
     startPressed: false,
     mutePressed: false,
   };
@@ -99,8 +102,11 @@ function frame(now: number): void {
 
 for (const [id, label] of [
   ['btn-light', 'LIGHT'],
-  ['btn-clip', 'CLIP'],
+  ['btn-clip', 'USE'],
   ['btn-fire', 'FIRE'],
+  ['btn-jump', 'JUMP'],
+  ['btn-up', 'UP'],
+  ['btn-down', 'DOWN'],
 ] as const) {
   const el = document.getElementById(id);
   if (el) el.style.backgroundImage = `url(${textToDataUrl(label, '#e6d8b8', 2, '#120a07')})`;
@@ -120,12 +126,15 @@ declare global {
       pose: (x: number, y: number, angle: number) => void;
       /** Test/preview helper: place near tripwire looking at it. */
       poseNearTrap: () => void;
+      /** Test helper: the live sim, for browser verification. */
+      sim: () => SimState;
     };
   }
 }
 
 window.__tunnelRats = {
   getMode: () => sim.mode,
+  sim: () => sim,
   start: () => startMission(sim),
   getPlayer: () => ({
     x: sim.player.x,

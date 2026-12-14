@@ -32,6 +32,15 @@ const KEY: Record<string, RGB> = {
   f: hexRgb(PAL.root1),
   g: hexRgb(PAL.root2),
   w: hexRgb(PAL.wire),
+  p: hexRgb('#2b3a1c'),
+  P: hexRgb('#5c7a2e'),
+  q: hexRgb('#b79a52'),
+  Q: hexRgb('#6c5a2a'),
+  y: hexRgb('#d8a850'),
+  u: hexRgb('#d9cfa8'),
+  z: hexRgb('#8a2a1c'),
+  j: hexRgb('#8f8a70'),
+  i: hexRgb('#2a2620'),
 };
 
 export function bitmapFromRows(rows: string[]): Bitmap {
@@ -46,7 +55,7 @@ export function bitmapFromRows(rows: string[]): Bitmap {
 }
 
 /** Tiny shape rasteriser so the hand sprites can be drawn as shapes, then inked with an outline. */
-class Canvas {
+export class Canvas {
   readonly g: string[][];
   constructor(readonly w: number, readonly h: number) {
     this.g = Array.from({ length: h }, () => Array<string>(w).fill('.'));
@@ -268,3 +277,61 @@ function buildRoots(): Bitmap {
   return bitmapFromRows(grid.map((r) => r.join('')));
 }
 export const ROOTS = buildRoots();
+
+function buildAmmo(): Bitmap {
+  const c = new Canvas(18, 11);
+  c.poly([[1, 4], [16, 3], [17, 9], [2, 10]], 'S');
+  c.rect(3, 4, 14, 5, 't');
+  c.rect(2, 8, 15, 9, 'a');
+  // brass rounds peeking out of the rag
+  for (let x = 4; x < 15; x += 3) {
+    c.rect(x, 1, x + 1, 4, 'r');
+    c.set(x, 0, 'N');
+    c.set(x + 1, 1, 'l');
+  }
+  c.rect(7, 4, 8, 10, 'b');
+  c.ink();
+  return c.toBitmap();
+}
+
+function buildBar(): Bitmap {
+  const c = new Canvas(30, 9);
+  c.poly([[1, 6], [26, 2], [28, 4], [3, 8]], 'm');
+  c.rect(4, 5, 24, 5, 'N');
+  c.rect(5, 6, 24, 6, 'n');
+  c.poly([[24, 1], [29, 0], [29, 3], [26, 4]], 'm');
+  c.rect(1, 6, 3, 8, 'M');
+  c.set(10, 6, 'a');
+  c.set(16, 5, 'a');
+  c.ink();
+  return c.toBitmap();
+}
+
+function buildMedkit(): Bitmap {
+  const c = new Canvas(16, 12);
+  c.rect(1, 2, 14, 10, 'S');
+  c.rect(1, 2, 14, 3, 't');
+  c.rect(1, 10, 14, 10, 'M');
+  c.rect(6, 4, 9, 9, 'H');
+  c.rect(4, 6, 11, 7, 'H');
+  c.rect(7, 5, 8, 8, 'e');
+  c.rect(5, 6, 10, 7, 'e');
+  c.rect(1, 2, 1, 10, 'a');
+  c.ink();
+  return c.toBitmap();
+}
+
+function buildMat(): Bitmap {
+  const c = new Canvas(46, 12);
+  c.poly([[3, 3], [43, 2], [45, 9], [1, 10]], 'b');
+  for (let x = 4; x < 44; x += 3) c.rect(x, 3 + (x % 2), x, 9, 'a');
+  for (let y = 4; y < 10; y += 2) for (let x = 3; x < 44; x++) if ((x + y) % 7 === 0) c.set(x, y, 'c');
+  c.rect(2, 9, 44, 10, 'a');
+  c.ink();
+  return c.toBitmap();
+}
+
+export const AMMO = buildAmmo();
+export const BAR = buildBar();
+export const MEDKIT = buildMedkit();
+export const MAT = buildMat();

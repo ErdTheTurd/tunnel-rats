@@ -110,7 +110,7 @@ async function desktop(browser, url, videoDir) {
   check('arrow left turns left', a1 < a0 - 0.2, { a0, a1 });
 
   // Crawl down the shaft, flashlight on, hands visible.
-  await page.evaluate(() => window.__tunnelRats.pose(3.5, 1.5, Math.PI / 2));
+  await page.evaluate(() => window.__tunnelRats.pose(4.5, 2.5, Math.PI / 2));
   await page.keyboard.down('KeyW');
   await page.waitForTimeout(1300);
   await page.screenshot({ path: join(outDir, 'gameplay-crawl-desktop-1280x800.png') });
@@ -118,15 +118,15 @@ async function desktop(browser, url, videoDir) {
   await page.screenshot({ path: join(outDir, 'gameplay-crawl-2-desktop-1280x800.png') });
   await page.keyboard.up('KeyW');
   const moved = await page.evaluate(() => window.__tunnelRats.getPlayer());
-  check('W crawls forward slowly', moved.y > 2.2 && moved.y < 4.1, moved);
+  check('W crawls forward slowly', moved.y > 2.2 && moved.y < 4.5, moved);
 
   await page.evaluate(() => window.__tunnelRats.poseNearTrap());
   await page.waitForTimeout(500);
   await page.screenshot({ path: join(outDir, 'gameplay-tripwire-desktop-1280x800.png') });
-  await page.evaluate(() => window.__tunnelRats.pose(7.6, 13.5, 0));
+  await page.evaluate(() => window.__tunnelRats.pose(18.5, 13.5, 0));
   await page.waitForTimeout(500);
   await page.screenshot({ path: join(outDir, 'gameplay-chamber-desktop-1280x800.png') });
-  await page.evaluate(() => window.__tunnelRats.pose(16.5, 11.5, Math.PI));
+  await page.evaluate(() => window.__tunnelRats.pose(24.5, 13.5, Math.PI));
   await page.waitForTimeout(500);
   await page.screenshot({ path: join(outDir, 'gameplay-nook-desktop-1280x800.png') });
 
@@ -216,7 +216,7 @@ async function mobile(browser, url) {
   check('touch drag turns view', p1.angle - p0.angle > 0.2, { p0, p1 });
   check('touch drag up looks up', p1.pitch > 0.05, p1);
 
-  await page.evaluate(() => window.__tunnelRats.pose(3.5, 1.5, Math.PI / 2));
+  await page.evaluate(() => window.__tunnelRats.pose(4.5, 2.5, Math.PI / 2));
   await page.waitForTimeout(300);
   // Hold the left stick forward.
   await touch('touchStart', 80, 640);

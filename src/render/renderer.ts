@@ -1,18 +1,24 @@
-import { EYE_HEIGHT, FOV } from '../game/constants';
+import { FOV } from '../game/constants';
 import { ceilAt, floorAt } from '../game/map';
-import { castRay } from '../game/sim';
-import type { SimState } from '../game/types';
-import { drawText, drawTextCentered, GLYPH_H, textWidth, wrapText } from './font';
+import { castRay, type RayHit, WIRE_KINDS } from '../game/sim';
+import type { Enemy, SimState, Trap, TunnelMap } from '../game/types';
+import { EYE_COLOR, enemyBitmap } from './enemies';
+import { drawText, drawTextCentered, GLYPH_H, textWidth } from './font';
 import { PAL } from './palette';
 import { drawTitleScene } from './title';
 import {
   type Bitmap,
+  AMMO,
+  BAR,
   CANTEEN,
   CRATE,
   HAND_LIGHT,
   HAND_PISTOL,
+  MAT,
+  MEDKIT,
   ROOTS,
 } from './sprites';
+import { TRAP_ART } from './trapSprites';
 import { makeTextureSet, TEX_W, type TextureSet } from './textures';
 
 export interface RenderUi {
@@ -45,7 +51,22 @@ const SPRITE_DEFS: Record<string, SpriteDef> = {
   crate: { bm: CRATE, wWorld: 0.58, hang: false, lift: 0 },
   canteen: { bm: CANTEEN, wWorld: 0.17, hang: false, lift: 0 },
   root: { bm: ROOTS, wWorld: 0.22, hang: true, lift: 0 },
+  ammo: { bm: AMMO, wWorld: 0.2, hang: false, lift: 0 },
+  bar: { bm: BAR, wWorld: 0.34, hang: false, lift: 0 },
+  medkit: { bm: MEDKIT, wWorld: 0.2, hang: false, lift: 0 },
+  mat: { bm: MAT, wWorld: 0.62, hang: false, lift: 0 },
 };
+
+interface Billboard {
+  x: number;
+  y: number;
+  bm: Bitmap;
+  wWorld: number;
+  hang: boolean;
+  /** World units: lowers a hanging sprite, or raises a floor sprite. */
+  dz?: number;
+  enemy?: Enemy;
+}
 
 export class Renderer {
   readonly canvas: HTMLCanvasElement;
@@ -64,6 +85,9 @@ export class Renderer {
   private colDy = new Float32Array(0);
   private tex: TextureSet;
   private move = 0;
+  private scratch = new Uint8ClampedArray(4);
+  private punjiAt = new WeakMap<TunnelMap, Map<number, number>>();
+  private nowMs = 0;
   private lastNow = 0;
 
   constructor(canvas: HTMLCanvasElement) {
@@ -124,10 +148,158 @@ export class Renderer {
     } else {
       this.drawWorld(state, now, dt);
       this.drawHud(state, ui);
-      if (state.mode === 'dead') this.drawOverlay('YOU DID NOT MAKE IT', 'CLICK OR TAP TO RETURN');
+      if (state.mode === 'dead') {
+        this.drawGameOver(state, ui);
+      }
       if (state.mode === 'escaped') this.drawOverlay('DAYLIGHT', 'CLICK OR TAP TO RETURN');
     }
     this.blit();
+  }
+
+  private ensureTrapIndex(map: TunnelMap): void {
+    if (this.punjiAt.has(map)) return;
+    const m = new Map<number, number>();
+    map.traps.forEach((t, i) => {
+      if (t.kind === 'punji' || t.kind === 'collapse') m.set(Math.floor(t.y) * map.width + Math.floor(t.x), i);
+      if (t.kind === 'flood') for (const c of t.region ?? []) m.set(c.y * map.width + c.x, i);
+    });
+    this.punjiAt.set(map, m);
+  }
+
+  private pix(r: number, g: number, b: number, k = 1): { data: Uint8ClampedArray; i: number; k: number } {
+    const d = this.scratch;
+    d[0] = r;
+    d[1] = g;
+    d[2] = b;
+    return { data: d, i: 0, k };
+  }
+
+  /** Trapdoor lid or open hole drawn onto the floor or ceiling plane. */
+  private doorDecal(cx: number, cy: number, wx: number, wy: number, open: number, lid: Uint8ClampedArray) {
+    const u = wx - (cx + 0.5);
+    const v = wy - (cy + 0.5);
+    const au = Math.abs(u);
+    const av = Math.abs(v);
+    if (au > 0.42 || av > 0.42) return null;
+    if (au > 0.37 || av > 0.37) return this.pix(46, 28, 17, 0.9);
+    const lidW = 0.74 * (1 - open);
+    const lx = u + 0.37;
+    if (lx < lidW) {
+      const tu = Math.min(TEX_W - 1, Math.floor((lx / 0.74) * TEX_W));
+      const tv = Math.min(TEX_W - 1, Math.floor(((v + 0.37) / 0.74) * TEX_W));
+      const i = (tv * TEX_W + tu) * 4;
+      if (open > 0 && lx > lidW - 0.04) return this.pix(24, 14, 8, 0.8);
+      return { data: lid, i, k: 1 };
+    }
+    // the hole: black, with the faint pale rungs of a ladder
+    const rung = Math.abs(((v + 0.37) * 10) % 1 - 0.5) < 0.1 && au < 0.2;
+    return rung ? this.pix(70, 48, 28, 0.5) : this.pix(8, 5, 4, 1);
+  }
+
+  private floorTrapPixel(trap: Trap, wx: number, wy: number) {
+    if (trap.kind === 'punji') return this.punjiPixel(trap, wx, wy);
+    if (trap.kind === 'collapse') return this.collapsePixel(trap, wx, wy);
+    if (trap.kind === 'flood') return this.floodPixel(trap, wx, wy);
+    return null;
+  }
+
+  /** Planks laid over a pit and skinned with dust: seams show only if you look. */
+  private collapsePixel(trap: Trap, wx: number, wy: number) {
+    const u = wx - trap.x;
+    const v = wy - trap.y;
+    if (Math.abs(u) > 0.47 || Math.abs(v) > 0.47) return null;
+    const iu = Math.floor((u + 0.47) * 76);
+    const iv = Math.floor((v + 0.47) * 76);
+    if (trap.triggered) {
+      const splinter = (iu * 5 + iv * 3) % 13 < 2 && Math.abs(u) > 0.3;
+      return splinter ? this.pix(120, 86, 48) : this.pix(6, 4, 3, 1);
+    }
+    if (!trap.armed) return null;
+    const seam = iv % 19 === 0;
+    const crack = trap.noticed && ((iu * 7 + iv) % 41 < 1 || (iu + iv * 3) % 53 < 1);
+    const dust = (iu * 11 + iv * 17) % 9 < 3;
+    if (seam) return trap.noticed ? this.pix(36, 22, 12, 0.9) : dust ? this.pix(120, 82, 48, 0.9) : this.pix(84, 56, 34, 0.9);
+    if (crack) return this.pix(30, 18, 10, 0.9);
+    if (!trap.noticed) return dust ? this.pix(124, 86, 50, 0.85) : null;
+    return dust ? this.pix(126, 94, 56, 0.9) : this.pix(96, 64, 36, 0.9);
+  }
+
+  /** A freshly dug patch that is slightly too neat. When it goes it is black water. */
+  private floodPixel(trap: Trap, wx: number, wy: number) {
+    const iu = Math.floor((wx - Math.floor(wx)) * 76);
+    const iv = Math.floor((wy - Math.floor(wy)) * 76);
+    if (trap.triggered) {
+      const ripple = Math.sin(iu * 0.21 + iv * 0.33 + this.nowMs * 0.004) + Math.sin(iu * 0.09 - iv * 0.17 + this.nowMs * 0.0027);
+      if (ripple > 1.55) return this.pix(150, 184, 190, 1.1);
+      return ripple > 0.4 ? this.pix(34, 52, 60, 0.9) : this.pix(16, 26, 32, 0.9);
+    }
+    if (!trap.armed) return null;
+    const spade = (iu + iv * 2) % 13 === 0;
+    if (spade) return this.pix(62, 38, 22, 0.9);
+    if (trap.noticed && (iu * 3 + iv * 7) % 29 < 2) return this.pix(60, 78, 82, 0.8);
+    return (iu * 5 + iv) % 11 < 4 ? this.pix(110, 74, 44, 0.85) : null;
+  }
+
+  private punjiPixel(trap: Trap, wx: number, wy: number) {
+    const u = wx - trap.x;
+    const v = wy - trap.y;
+    if (Math.abs(u) > 0.42 || Math.abs(v) > 0.42) return null;
+    const iu = Math.floor((u + 0.42) * 76);
+    const iv = Math.floor((v + 0.42) * 76);
+    if (trap.armed) {
+      if (!trap.noticed) return null;
+      // brush and twigs laid over a hole
+      const stick = (iu * 3 + iv * 5) % 17 < 2 || (iu * 7 - iv * 2 + 400) % 23 < 2;
+      const leaf = (iu * 13 + iv * 29) % 7 === 0;
+      return stick ? this.pix(52, 36, 20) : leaf ? this.pix(86, 82, 44) : this.pix(112, 78, 44, 0.8);
+    }
+    if (trap.triggered) {
+      const tip = iu % 7 === 3 && iv % 7 === 3;
+      const shaft = iu % 7 === 3 && iv % 7 === 4;
+      if (tip) return this.pix(214, 204, 160, 1.3);
+      if (shaft) return this.pix(110, 86, 52, 0.9);
+      return this.pix(10, 6, 5, 1);
+    }
+    return null;
+  }
+
+  private drawSlab(
+    state: SimState,
+    col: number,
+    s: RayHit,
+    mid: number,
+    eyeZ: number,
+    focal: number,
+    cosF: number,
+    bright: (col: number, y: number, d: number) => number,
+  ): void {
+    const { map } = state;
+    const door = map.doors[s.door]!;
+    const perp = Math.max(0.04, s.dist * cosF);
+    const hx = state.player.x + this.colDx[col]! * (s.dist - 0.03);
+    const hy = state.player.y + this.colDy[col]! * (s.dist - 0.03);
+    const topZ = ceilAt(map, hx, hy);
+    const botZ = floorAt(map, hx, hy);
+    const H = topZ - botZ;
+    const yT = Math.max(0, Math.round(mid - (topZ - eyeZ) * (focal / perp)));
+    const slabBot = botZ + door.open * H;
+    const yB = Math.min(this.h, Math.round(mid + (eyeZ - slabBot) * (focal / perp)));
+    const variant = map.wallTex[s.mapY * map.width + s.mapX] ?? 5;
+    const t = this.tex.walls[variant]!;
+    const texX = ((s.wallX * TEX_W) | 0) & (TEX_W - 1);
+    const dim = s.side === 1 ? 0.88 : 1;
+    const pix = this.frame.data;
+    for (let y = yT; y < yB; y++) {
+      const z = eyeZ - ((y - mid) * perp) / focal;
+      const texY = Math.min(TEX_W - 1, Math.max(0, Math.floor(((topZ + door.open * H - z) / H) * TEX_W)));
+      const ti = (texY * TEX_W + texX) * 4;
+      const b = bright(col, y, s.dist) * dim * (y > yB - 3 ? 0.7 : 1);
+      const q = Math.floor(b * LEVELS + BAYER_T[y & 3]![col & 3]!) / LEVELS;
+      const oi = (y * this.w + col) * 4;
+      pix[oi] = Math.min(255, t[ti]! * q * 1.08);
+      pix[oi + 1] = Math.min(255, t[ti + 1]! * q * 0.97);
+      pix[oi + 2] = Math.min(255, t[ti + 2]! * q * 0.84);
+    }
   }
 
   private blit(): void {
@@ -148,7 +320,9 @@ export class Renderer {
     const tex = this.tex;
     const lightOn = player.flashlightOn;
     const reduced = state.reducedMotion;
+    this.nowMs = now;
 
+    this.ensureTrapIndex(map);
     const tanHalf = Math.tan(FOV / 2);
     const focal = w / 2 / tanHalf;
 
@@ -158,9 +332,12 @@ export class Renderer {
     const phase = player.crawlPhase;
     const bobY = Math.sin(phase * 2) * 1.7 * amp + (reduced ? 0 : Math.sin(now * 0.0016) * 0.5);
     const swayA = Math.sin(phase) * 0.014 * amp;
-    const mid = Math.round(h / 2 + bobY + player.pitch * focal);
-    const eyeZ = player.z + EYE_HEIGHT;
-    const viewAngle = player.angle + swayA;
+    const shk = reduced ? 0 : state.shake;
+    const shakeY = shk > 0 ? Math.sin(now * 0.09 + 1.3) * shk * 6 : 0;
+    const shakeX = shk > 0 ? (Math.sin(now * 0.07) + Math.sin(now * 0.113)) * 0.5 * shk * 0.03 : 0;
+    const mid = Math.round(h / 2 + bobY + shakeY + player.pitch * focal);
+    const eyeZ = player.z + player.eye + player.jumpH;
+    const viewAngle = player.angle + swayA + shakeX;
 
     const px0 = player.x;
     const py0 = player.y;
@@ -212,11 +389,17 @@ export class Renderer {
       const cosF = this.colCos[col]!;
       const dx = this.colDx[col]!;
       const dy = this.colDy[col]!;
-      const hit = castRay(state, Math.atan2(dy, dx), MAX_DIST);
+      const ang = Math.atan2(dy, dx);
+      let hit = castRay(state, ang, MAX_DIST);
+      let slab: RayHit | null = null;
+      if (hit.door >= 0 && map.doors[hit.door]!.open > 0.001) {
+        slab = hit;
+        hit = castRay(state, ang, MAX_DIST, hit.door);
+      }
       const dist = hit.dist;
       let perp = dist * cosF;
       if (perp < 0.04) perp = 0.04;
-      this.zbuf[col] = perp;
+      this.zbuf[col] = slab && map.doors[slab.door]!.open < 0.5 ? Math.max(0.04, slab.dist * cosF) : perp;
 
       const hx = px0 + dx * (dist - 0.03);
       const hy = py0 + dy * (dist - 0.03);
@@ -231,6 +414,8 @@ export class Renderer {
       const variant = map.wallTex[hit.mapY * map.width + hit.mapX] ?? 0;
       const wallTex = tex.walls[variant]!;
       const texX = ((hit.wallX * TEX_W) | 0) & (TEX_W - 1);
+      const isDoorTex = variant >= 5;
+      const wallH = topZ - botZ;
       const sideDim = hit.side === 1 ? 0.88 : 1;
 
       for (let y = 0; y < h; y++) {
@@ -261,16 +446,34 @@ export class Renderer {
           wy = py0 + dy * wd;
           b = bright(col, y, wd) * 0.82;
           const ti = (((wy * TEX_W) & (TEX_W - 1)) * TEX_W + ((wx * TEX_W) & (TEX_W - 1))) * 4;
-          const c = tex.ceiling;
-          r = c[ti]!;
-          gg = c[ti + 1]!;
-          bb = c[ti + 2]!;
+          let c = tex.ceiling;
+          let tix = ti;
+          const dgi = (wy | 0) * map.width + (wx | 0);
+          const di = wx >= 0 && wy >= 0 && dgi < map.doorGrid.length ? map.doorGrid[dgi]! : -1;
+          let dk = 1;
+          if (di >= 0) {
+            const dr = map.doors[di]!;
+            if (dr.kind === 'ceiling' && dr.revealed) {
+              const dc = this.doorDecal(dr.x, dr.y, wx, wy, dr.open, tex.lid);
+              if (dc) {
+                c = dc.data;
+                tix = dc.i;
+                dk = dc.k;
+              }
+            }
+          }
+          r = c[tix]!;
+          gg = c[tix + 1]!;
+          bb = c[tix + 2]!;
+          b *= dk;
           // contact shadow where ceiling meets wall
           if (y > yT - 3) b *= 0.7;
         } else if (y < yB) {
           // wall
           const z = eyeZ - ((y - mid) * perp) / focal;
-          const texY = Math.floor((topZ - z) * TEX_W) & (TEX_W - 1);
+          const texY = isDoorTex
+            ? Math.min(TEX_W - 1, Math.max(0, Math.floor(((topZ - z) / wallH) * TEX_W)))
+            : Math.floor((topZ - z) * TEX_W) & (TEX_W - 1);
           const ti = (texY * TEX_W + texX) * 4;
           r = wallTex[ti]!;
           gg = wallTex[ti + 1]!;
@@ -299,10 +502,38 @@ export class Renderer {
           wy = py0 + dy * wd;
           b = bright(col, y, wd);
           const ti = ((((wy * TEX_W) | 0) & (TEX_W - 1)) * TEX_W + (((wx * TEX_W) | 0) & (TEX_W - 1))) * 4;
-          const c = tex.floor;
-          r = c[ti]!;
-          gg = c[ti + 1]!;
-          bb = c[ti + 2]!;
+          let c = tex.floor;
+          let tix = ti;
+          let dk = 1;
+          const dgi = (wy | 0) * map.width + (wx | 0);
+          if (wx >= 0 && wy >= 0 && dgi < map.doorGrid.length) {
+            const di = map.doorGrid[dgi]!;
+            if (di >= 0) {
+              const dr = map.doors[di]!;
+              if (dr.kind === 'floor' && dr.revealed) {
+                const dc = this.doorDecal(dr.x, dr.y, wx, wy, dr.open, tex.lid);
+                if (dc) {
+                  c = dc.data;
+                  tix = dc.i;
+                  dk = dc.k;
+                }
+              }
+            }
+            const ti2 = this.punjiAt.get(map)?.get(dgi);
+            if (ti2 !== undefined) {
+              const trap = map.traps[ti2]!;
+              const pc = this.floorTrapPixel(trap, wx, wy);
+              if (pc) {
+                c = pc.data;
+                tix = pc.i;
+                dk = pc.k;
+              }
+            }
+          }
+          r = c[tix]!;
+          gg = c[tix + 1]!;
+          bb = c[tix + 2]!;
+          b *= dk;
           if (y < yB + 3) b *= 0.72 + (y - yB) * 0.09;
         }
         const q = Math.floor(b * LEVELS + BAYER_T[y & 3]![col & 3]!) / LEVELS;
@@ -322,11 +553,12 @@ export class Renderer {
         pix[oi + 2] = ob > 255 ? 255 : ob;
         pix[oi + 3] = 255;
       }
+      if (slab) this.drawSlab(state, col, slab, mid, eyeZ, focal, cosF, bright);
     }
 
     // --- tripwires (anchored to stakes at both wall ends) ---
     for (const trap of map.traps) {
-      if (!trap.armed) continue;
+      if (!trap.armed || !WIRE_KINDS.includes(trap.kind)) continue;
       for (let col = 0; col < w; col++) {
         const dx = this.colDx[col]!;
         const dy = this.colDy[col]!;
@@ -382,47 +614,68 @@ export class Renderer {
     // --- world sprites (billboards), far to near ---
     const fx = Math.cos(viewAngle);
     const fy = Math.sin(viewAngle);
-    const list = map.props
+    const boards: Billboard[] = [];
+    for (const pr of map.props) {
+      const def = SPRITE_DEFS[pr.kind]!;
+      boards.push({ x: pr.x, y: pr.y, bm: def.bm, wWorld: def.wWorld, hang: def.hang });
+    }
+    for (const e of map.enemies) {
+      const ang = Math.atan2(py0 - e.y, px0 - e.x);
+      let rel = ang - e.facing;
+      while (rel > Math.PI) rel -= Math.PI * 2;
+      while (rel < -Math.PI) rel += Math.PI * 2;
+      const ar = Math.abs(rel);
+      const view = ar < Math.PI * 0.3 ? 'front' : ar > Math.PI * 0.7 ? 'back' : 'side';
+      const stepN = e.moving ? ((Math.floor(e.walkPhase) & 1) + 1) as 1 | 2 : 0;
+      const dead = e.state === 'dead';
+      const attack = e.windup > 0;
+      // The side sprite faces screen-right; flip when the enemy turns the other way.
+      const flip = view === 'side' && rel > 0;
+      const bm = enemyBitmap(e.variant, view, stepN, attack, dead, flip);
+      boards.push({ x: e.x, y: e.y, bm, wWorld: dead ? 0.7 : 0.4, hang: false, enemy: e });
+    }
+    this.trapBoards(state, boards);
+    const list = boards
       .map((p) => {
         const ddx = p.x - px0;
         const ddy = p.y - py0;
         return { p, depth: ddx * fx + ddy * fy, lat: -ddx * fy + ddy * fx };
       })
-      .filter((s) => s.depth > 0.18 && s.depth < MAX_DIST)
+      .filter((sp) => sp.depth > 0.18 && sp.depth < MAX_DIST)
       .sort((a, b) => b.depth - a.depth);
-    for (const s of list) {
-      const def = SPRITE_DEFS[s.p.kind]!;
-      const bm = def.bm;
-      const sc = focal / s.depth;
-      const sw = def.wWorld;
-      const sh = (sw * bm.h) / bm.w;
-      const screenW = sw * sc;
-      const screenH = sh * sc;
-      const sx = w / 2 + s.lat * sc;
+    for (const sp of list) {
+      const bm = sp.p.bm;
+      const sc = focal / sp.depth;
+      const screenW = sp.p.wWorld * sc;
+      const screenH = ((sp.p.wWorld * bm.h) / bm.w) * sc;
+      const sx = w / 2 + sp.lat * sc;
       let yTop: number;
-      if (def.hang) {
-        yTop = mid - (ceilAt(map, s.p.x, s.p.y) - eyeZ) * sc;
+      if (sp.p.hang) {
+        yTop = mid - (ceilAt(map, sp.p.x, sp.p.y) - eyeZ - (sp.p.dz ?? 0)) * sc;
       } else {
-        yTop = mid + (eyeZ - floorAt(map, s.p.x, s.p.y)) * sc - screenH;
+        yTop = mid + (eyeZ - floorAt(map, sp.p.x, sp.p.y) - (sp.p.dz ?? 0)) * sc - screenH;
       }
       const x0 = Math.floor(sx - screenW / 2);
       const x1 = Math.ceil(sx + screenW / 2);
       const y0 = Math.floor(yTop);
       const y1 = Math.ceil(yTop + screenH);
-      const dist = Math.hypot(s.p.x - px0, s.p.y - py0);
+      const dist = Math.hypot(sp.p.x - px0, sp.p.y - py0);
+      const flash = sp.p.enemy ? sp.p.enemy.hitFlash > 0 : false;
       for (let cx = Math.max(0, x0); cx < Math.min(w, x1); cx++) {
-        if (s.depth >= this.zbuf[cx]!) continue;
+        if (sp.depth >= this.zbuf[cx]!) continue;
         const u = Math.min(bm.w - 1, Math.floor(((cx - x0) / (x1 - x0)) * bm.w));
         for (let cy = Math.max(0, y0); cy < Math.min(h, y1); cy++) {
           const v = Math.min(bm.h - 1, Math.floor(((cy - y0) / (y1 - y0)) * bm.h));
           const c = bm.px[v * bm.w + u];
           if (!c) continue;
-          const b = bright(cx, cy, dist) * 1.1;
-          const q = Math.floor(b * LEVELS + BAYER_T[cy & 3]![cx & 3]!) / LEVELS;
+          const bb = bright(cx, cy, dist) * 1.1;
+          let q = Math.floor(bb * LEVELS + BAYER_T[cy & 3]![cx & 3]!) / LEVELS;
+          // Eyes catch the beam and glint even at the edge of it.
+          if (c === EYE_COLOR && bb > 0.12) q = Math.max(q, 0.95);
           const oi = (cy * w + cx) * 4;
-          pix[oi] = Math.min(255, c[0] * q * 1.08);
-          pix[oi + 1] = Math.min(255, c[1] * q * 0.97);
-          pix[oi + 2] = Math.min(255, c[2] * q * 0.84);
+          pix[oi] = Math.min(255, c[0] * q * 1.08 + (flash ? 90 : 0));
+          pix[oi + 1] = Math.min(255, c[1] * q * 0.97 + (flash ? 70 : 0));
+          pix[oi + 2] = Math.min(255, c[2] * q * 0.84 + (flash ? 50 : 0));
         }
       }
     }
@@ -436,6 +689,116 @@ export class Renderer {
       g.fillStyle = 'rgba(255,226,150,0.14)';
       g.fillRect(0, 0, w, h);
     }
+    this.drawBlastFx(state, now);
+  }
+
+  /** Billboards for every trap that has a physical device. */
+  private trapBoards(state: SimState, boards: Billboard[]): void {
+    const { map } = state;
+    for (const t of map.traps) {
+      const ax = t.axis === 'x' ? [1, 0] : [0, 1];
+      const at = (o: number) => ({ x: t.x + ax[0]! * o, y: t.y + ax[1]! * o });
+      const fired = t.triggered ? t.firedT ?? 0 : -1;
+      const floorH = floorAt(map, t.x, t.y);
+      const room = ceilAt(map, t.x, t.y) - floorH;
+      switch (t.kind) {
+        case 'viper':
+          if (t.armed || (fired >= 0 && fired < 0.8)) boards.push({ ...at(0), bm: TRAP_ART.viper, wWorld: 0.13, hang: true, dz: fired >= 0 ? -0.1 : 0 });
+          break;
+        case 'hornets':
+          boards.push({ ...at(0), bm: TRAP_ART.hornets, wWorld: 0.3, hang: false });
+          break;
+        case 'nail':
+          if (t.armed) boards.push({ ...at(0), bm: TRAP_ART.nail, wWorld: 0.13, hang: false });
+          break;
+        case 'mace': {
+          if (!t.armed && !(fired >= 0 && fired < 3)) break;
+          const off = fired < 0 ? 0.36 : 0.36 * Math.cos((Math.PI * fired) / 0.45) * Math.exp(-fired / 1.4);
+          boards.push({ ...at(off), bm: TRAP_ART.mace, wWorld: 0.26, hang: true });
+          break;
+        }
+        case 'whip':
+          if (t.armed) boards.push({ ...at(-0.38), bm: TRAP_ART.whipArched, wWorld: 0.5, hang: false });
+          else if (fired >= 0) boards.push({ ...at(fired < 0.6 ? 0 : -0.38), bm: TRAP_ART.whipSprung, wWorld: 0.5, hang: false, dz: fired < 0.6 ? 0.2 : 0.02 });
+          break;
+        case 'arrow':
+          if (t.armed || fired >= 0) boards.push({ ...at(0.38), bm: t.armed ? TRAP_ART.arrowLoaded : TRAP_ART.arrowSpent, wWorld: 0.3, hang: false });
+          break;
+        case 'deadfall': {
+          const h = 0.55 * (18 / 34);
+          if (t.armed) boards.push({ ...at(0), bm: TRAP_ART.deadfall, wWorld: 0.55, hang: true });
+          else if (fired >= 0) {
+            const k = Math.min(1, fired / 0.65);
+            const lying = fired >= 0.65;
+            boards.push({ ...at(0), bm: TRAP_ART.deadfall, wWorld: 0.55, hang: !lying, dz: lying ? 0 : Math.max(0, room - h) * k * k });
+          }
+          break;
+        }
+        case 'canwire':
+        case 'grenade':
+          if (t.armed) boards.push({ ...at(-0.4), bm: TRAP_ART.can, wWorld: 0.1, hang: false });
+          break;
+        default:
+          break;
+      }
+    }
+  }
+
+  /** Flash, drifting dust and the level-change fade. Reduced motion keeps a soft, non-strobing wash. */
+  private drawBlastFx(state: SimState, now: number): void {
+    const g = this.bctx;
+    const { w, h } = this;
+    const reduced = state.reducedMotion;
+    if (state.flash > 0.02) {
+      const a = (reduced ? 0.45 : 1) * Math.min(1, state.flash);
+      g.fillStyle = `rgba(255,244,214,${(a * 0.92).toFixed(2)})`;
+      g.fillRect(0, 0, w, h);
+    }
+    if (state.blastT < 5) {
+      const life = 1 - state.blastT / 5;
+      const n = 90;
+      for (let i = 0; i < n; i++) {
+        const r1 = ((Math.sin(i * 12.9898) * 43758.5453) % 1 + 1) % 1;
+        const r2 = ((Math.sin(i * 78.233) * 24634.6345) % 1 + 1) % 1;
+        const r3 = ((Math.sin(i * 39.346) * 11731.1317) % 1 + 1) % 1;
+        const drift = reduced ? 0 : state.blastT;
+        const x = Math.floor(r1 * w + Math.sin(drift * (0.6 + r3) + i) * 8);
+        const y = Math.floor(((r2 * h * 0.9 + drift * (4 + r3 * 12)) % h));
+        const a = Math.max(0, life * (0.35 + r3 * 0.4)) * (state.blastT < 0.15 ? state.blastT / 0.15 : 1);
+        g.fillStyle = `rgba(150,108,70,${a.toFixed(2)})`;
+        g.fillRect(x, y, r3 > 0.7 ? 3 : 2, r3 > 0.7 ? 2 : 1);
+      }
+      g.fillStyle = `rgba(110,76,48,${(life * life * 0.32).toFixed(2)})`;
+      g.fillRect(0, 0, w, h);
+    }
+    const pl = state.player;
+    if (pl.poisonT > 0) {
+      g.fillStyle = `rgba(40,90,30,${(0.12 + 0.08 * Math.sin(now * 0.004)).toFixed(2)})`;
+      g.fillRect(0, 0, w, h);
+    }
+    if (pl.floodT > 0 && state.map.traps.some((t) => t.kind === 'flood' && t.triggered && t.region?.some((c) => c.x === Math.floor(pl.x) && c.y === Math.floor(pl.y)))) {
+      g.fillStyle = 'rgba(20,50,64,0.38)';
+      g.fillRect(0, Math.floor(h * 0.62), w, h);
+      g.fillStyle = 'rgba(120,160,170,0.35)';
+      for (let x = 0; x < w; x += 9) g.fillRect(x + ((Math.floor(now / 90) + x) % 5), Math.floor(h * 0.62) + ((x * 7) % 3), 5, 1);
+    }
+    if (pl.swarmT > 0) {
+      const t = reduced ? 0 : now * 0.001;
+      for (let i = 0; i < 26; i++) {
+        const sx = Math.floor(w / 2 + Math.sin(t * (3 + (i % 5)) + i * 2.1) * w * 0.4);
+        const sy = Math.floor(h / 2 + Math.cos(t * (2.4 + (i % 4)) + i * 1.3) * h * 0.38);
+        g.fillStyle = '#e0b040';
+        g.fillRect(sx, sy, 2, 1);
+        g.fillStyle = '#1a1410';
+        g.fillRect(sx + 2, sy, 1, 1);
+        g.fillRect(sx, sy - 1, 1, 1);
+      }
+    }
+    if (state.fade > 0.01) {
+      g.fillStyle = `rgba(8,5,4,${Math.min(1, state.fade).toFixed(2)})`;
+      g.fillRect(0, 0, w, h);
+    }
+    void now;
   }
 
   private drawMotes(
@@ -568,29 +931,60 @@ export class Renderer {
       drawText(g, 'MUTED', w - mw + 2, 26, PAL.textDim, 1, sh);
     }
 
-    // Message strip under the status plate
-    if (state.message && state.messageT > 0) {
-      const maxChars = Math.max(16, Math.floor((w - 24) / 6));
-      const lines = wrapText(state.message, maxChars);
-      const lw = Math.max(...lines.map((l) => textWidth(l, 1)));
-      const bh = lines.length * 10 + 6;
-      const bx = Math.floor((w - lw) / 2) - 5;
-      const by = 44;
-      this.panel(g, bx, by, lw + 10, bh);
-      let y = by + 4;
-      for (const line of lines) {
-        drawTextCentered(g, line, w / 2, y, PAL.text, 1, sh);
-        y += 10;
-      }
+    if (player.hasBar) {
+      const bw = textWidth('BAR', 1) + 12;
+      this.panel(g, w - bw - 4, ui.muted ? 40 : 22, bw, 15);
+      drawText(g, 'BAR', w - bw + 2, ui.muted ? 44 : 26, PAL.amber, 1, sh);
     }
+
+    const stanceName = ['CRAWL', 'CROUCH', 'STAND'][player.stance]!;
+    const sw = textWidth(stanceName, 1) + 38;
+    this.panel(g, 4, 42, sw, 15);
+    for (let i = 0; i < 3; i++) {
+      g.fillStyle = i <= player.stance ? PAL.amber : PAL.lat1;
+      g.fillRect(9 + i * 4, 52 - i * 2 - 1, 3, 2 + i * 2 + 1);
+    }
+    drawText(g, stanceName, 26, 46, PAL.text, 1, sh);
+    const status: string[] = [];
+    if (player.poisonT > 0) status.push('POISONED');
+    if (player.swarmT > 0) status.push('STUNG');
+    if (player.slowT > 0 && player.swarmT <= 0) status.push('HOBBLED');
+    if (player.jumpH > 0.02) status.push('AIRBORNE');
+    status.forEach((label, i) => {
+      const lw = textWidth(label, 1) + 12;
+      this.panel(g, 4, 60 + i * 18, lw, 15);
+      drawText(g, label, 10, 64 + i * 18, label === 'AIRBORNE' ? PAL.textDim : '#d86a4a', 1, sh);
+    });
 
     // Mouse hint
     if (!ui.touch && state.mode === 'playing') {
       if (!ui.locked && !ui.hover) {
         drawTextCentered(g, 'CLICK TO LOOK', w / 2, h - 12, PAL.amber, 1, sh);
-      } else if (ui.locked && state.time < 8) {
-        drawTextCentered(g, 'ESC RELEASES MOUSE', w / 2, h - 12, PAL.textDim, 1, sh);
       }
+    }
+  }
+
+  private drawGameOver(state: SimState, ui: RenderUi): void {
+    const g = this.bctx;
+    const { w, h } = this;
+    // Let the blast and dust play out over the world first, then close in.
+    const t = Math.max(0, state.deadT - 0.8);
+    if (t <= 0) return;
+    const a = Math.min(0.9, t * 0.9);
+    g.fillStyle = `rgba(14,4,3,${a.toFixed(2)})`;
+    g.fillRect(0, 0, w, h);
+    if (a < 0.35) return;
+    const scale = w >= 300 ? 2 : 1;
+    const ty = Math.floor(h * 0.32);
+    drawTextCentered(g, 'YOU DID NOT MAKE IT', w / 2, ty, '#c85a3a', scale, PAL.textShadow);
+    drawTextCentered(g, state.deathCause, w / 2, ty + GLYPH_H * scale + 12, PAL.text, 1, PAL.textShadow);
+    const tally = `TRAPS CLIPPED ${state.trapsDisarmed}   HUNTERS DOWN ${state.enemiesKilled}`;
+    drawTextCentered(g, tally, w / 2, ty + GLYPH_H * scale + 28, PAL.textDim, 1, PAL.textShadow);
+    if (state.deadT > 2.0) {
+      const label = ui.touch ? 'TAP TO TRY AGAIN' : 'CLICK OR PRESS E TO TRY AGAIN';
+      const bw = textWidth(label, 1) + 16;
+      this.panel(g, Math.floor((w - bw) / 2), ty + GLYPH_H * scale + 50, bw, 17);
+      drawTextCentered(g, label, w / 2, ty + GLYPH_H * scale + 55, PAL.lantern, 1, PAL.textShadow);
     }
   }
 
