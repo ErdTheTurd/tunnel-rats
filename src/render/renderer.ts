@@ -6,7 +6,8 @@ import { MISSION_ART, MISSION_WIDTH } from './missionSprites';
 import type { Enemy, SimState, Trap, TunnelMap } from '../game/types';
 import { EYE_COLOR, enemyBitmap } from './enemies';
 import { crawlFrame, HAND_W, type HandFrame, HANDS } from './hands';
-import { drawText, drawTextCentered, GLYPH_H, textWidth, wrapText } from './font';
+import { drawText, drawTextCentered, textWidth, wrapText } from './font';
+import { drawTitle, fitTitle, titleHeight } from './hudType';
 import { PAL } from './palette';
 import { Briefing } from './briefing';
 import { Descent } from './descent';
@@ -1136,15 +1137,17 @@ export class Renderer {
     if (a < 0.35) return;
     const scale = w >= 300 ? 2 : 1;
     const ty = Math.floor(h * 0.32);
-    drawTextCentered(g, 'YOU DID NOT MAKE IT', w / 2, ty, '#c85a3a', scale, PAL.textShadow);
-    drawTextCentered(g, state.deathCause, w / 2, ty + GLYPH_H * scale + 12, PAL.text, 1, PAL.textShadow);
+    const ts = fitTitle(w, 'YOU DID NOT MAKE IT', scale);
+    const th = titleHeight(ts) + 4;
+    drawTitle(g, 'YOU DID NOT MAKE IT', w / 2, ty, '#c85a3a', ts, '#5a2418');
+    drawTextCentered(g, state.deathCause, w / 2, ty + th + 12, PAL.text, 1, PAL.textShadow);
     const tally = `TRAPS CLIPPED ${state.trapsDisarmed}   HUNTERS DOWN ${state.enemiesKilled}`;
-    drawTextCentered(g, tally, w / 2, ty + GLYPH_H * scale + 28, PAL.textDim, 1, PAL.textShadow);
+    drawTextCentered(g, tally, w / 2, ty + th + 28, PAL.textDim, 1, PAL.textShadow);
     if (state.deadT > 2.0) {
       const label = ui.touch ? 'TAP FOR THE TITLE' : 'CLICK OR PRESS E FOR THE TITLE';
       const bw = textWidth(label, 1) + 16;
-      this.panel(g, Math.floor((w - bw) / 2), ty + GLYPH_H * scale + 50, bw, 17);
-      drawTextCentered(g, label, w / 2, ty + GLYPH_H * scale + 55, PAL.lantern, 1, PAL.textShadow);
+      this.panel(g, Math.floor((w - bw) / 2), ty + th + 50, bw, 17);
+      drawTextCentered(g, label, w / 2, ty + th + 55, PAL.lantern, 1, PAL.textShadow);
     }
   }
 
@@ -1163,12 +1166,14 @@ export class Renderer {
     const maxChars = Math.max(18, Math.floor((w - 28) / 6));
     const debrief = wrapText(def.debrief, maxChars);
     const ty = Math.max(14, Math.floor(h * 0.18));
-    drawTextCentered(g, 'MISSION COMPLETE', w / 2, ty, PAL.lantern, sc, sh);
-    drawTextCentered(g, def.name, w / 2, ty + GLYPH_H * sc + 8, PAL.amber, 1, sh);
+    const ts = fitTitle(w, 'MISSION COMPLETE', sc);
+    const th = titleHeight(ts) + 4;
+    drawTitle(g, 'MISSION COMPLETE', w / 2, ty, PAL.lantern, ts);
+    drawTextCentered(g, def.name, w / 2, ty + th + 8, PAL.amber, 1, sh, 1);
     // a ruled strip: the debrief, then the numbers
     const bw = Math.min(w - 16, maxChars * 6 + 16);
     const bx = Math.floor((w - bw) / 2);
-    const by = ty + GLYPH_H * sc + 26;
+    const by = ty + th + 26;
     const bh = debrief.length * 10 + 8;
     this.panel(g, bx, by, bw, bh);
     debrief.forEach((l, i) => drawText(g, l, bx + 8, by + 5 + i * 10, PAL.text, 1, sh));
@@ -1199,8 +1204,10 @@ export class Renderer {
     g.fillRect(0, 0, w, h);
     const scale = w >= 300 ? 2 : 1;
     const ty = Math.floor(h * 0.4);
-    drawTextCentered(g, title, w / 2, ty, PAL.lantern, scale, PAL.textShadow);
-    drawTextCentered(g, sub, w / 2, ty + GLYPH_H * scale + 14, PAL.text, 1, PAL.textShadow);
+    const ts = fitTitle(w, title, scale);
+    const th = titleHeight(ts) + 4;
+    drawTitle(g, title, w / 2, ty, PAL.lantern, ts);
+    drawTextCentered(g, sub, w / 2, ty + th + 10, PAL.text, 1, PAL.textShadow);
   }
 }
 
