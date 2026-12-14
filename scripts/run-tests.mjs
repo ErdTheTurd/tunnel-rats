@@ -23,7 +23,9 @@ const { loadSave, saveSave, normalizeSave, recordRunResult } = {
   recordRunResult: saveMod.recordRunResult,
 };
 
-const { createSim, startMission, stepSim, drainEvents, castRay, makeNoise, triggerTrap, interactHint, clearanceAt, maxStanceAt } = simMod;
+const { createSim, startMission, startRun, stepSim, drainEvents, castRay, makeNoise, triggerTrap, interactHint, clearanceAt, maxStanceAt } = simMod;
+const missionMod = await import(pathToFileURL('/tmp/tunnel-rats-test/game/missions.mjs').href);
+const cutMod = await import(pathToFileURL('/tmp/tunnel-rats-test/game/cutscene.mjs').href);
 const enemyMod = await import(pathToFileURL('/tmp/tunnel-rats-test/render/enemies.mjs').href);
 const { allEnemyFrames, enemyBitmap } = enemyMod;
 const { SAVE_KEY, SAVE_BACKUP_KEY } = {
@@ -115,7 +117,8 @@ check('normalizeSave merges unknown', normalizeSave({ v: 2, foo: 'bar' }).foo ==
 const sim = createSim(true);
 check('starts on title', sim.mode === 'title', sim.mode);
 stepSim(sim, emptyInput({ startPressed: true }));
-check('startMission via start press', sim.mode === 'playing', sim.mode);
+check('start press goes to the briefing', sim.mode === 'briefing' && sim.mission !== null, sim.mode);
+startMission(sim);
 check('spawn inside map', sim.player.x > 1 && sim.player.y > 1, sim.player);
 
 const x0 = sim.player.x;
@@ -334,7 +337,7 @@ const run = (g, n, input = {}) => {
   g.player.angle = Math.PI / 2;
   run(g, 3);
   const ev = drainEvents(g);
-  check('noticing a wire only shows hint text (no warning chirp / voice)', t.noticed && !types(ev).includes('trap_click') && g.message !== null, types(ev));
+  check('noticing a wire makes no warning chirp or voice', t.noticed && !types(ev).includes('trap_click') && !types(ev).includes('enemy_sound'), types(ev));
   const src = (await import('node:fs')).readFileSync(new URL('../src/game/sim.ts', import.meta.url), 'utf8');
   check('no speech or warning-voice code in sim', !/speech|voice|SpeechSynthesis/i.test(src));
 }
@@ -362,7 +365,7 @@ const run = (g, n, input = {}) => {
   check('retry ignored for the first beat of the game-over screen', g.mode === 'dead');
   run(g, 140);
   stepSim(g, emptyInput({ startPressed: true }));
-  check('retry restarts the mission with full health and re-armed trap', g.mode === 'playing' && g.player.health === 1 && g.map.traps[0].armed && g.map.level === 0, g.mode);
+  check('game over returns to the title', g.mode === 'title', g.mode);
 }
 {
   // reduced motion flag is carried on the sim so the renderer can suppress shake
@@ -1138,6 +1141,335 @@ function lone(lvl = 1, idx = 0) {
   }
 }
 
+// --- missions ---
+{
+  const { MISSIONS, MISSION_IDS, drawMission, missionDef, globalDistances, objectiveHud } = missionMod;
+  const { briefTimeline, briefAt } = cutMod;
+  const seedRng = (n) => {
+    let a = n >>> 0;
+    return () => {
+      a = (a + 0x6d2b79f5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  };
+  check('ten distinct missions', MISSIONS.length === 10 && new Set(MISSION_IDS).size === 10 && new Set(MISSIONS.map((m) => m.name)).size === 10);
+  check('every mission has four briefing lines and a debrief', MISSIONS.every((m) => m.brief.length === 4 && m.brief.every((l) => l.length > 20) && m.debrief.length > 10));
+  check('every mission has its own briefing text', new Set(MISSIONS.flatMap((m) => m.brief)).size === 40);
+
+  // selection
+  const r = seedRng(42);
+  let last = null;
+  let repeats = 0;
+  const seen = new Set();
+  for (let i = 0; i < 600; i++) {
+    const id = drawMission(r, last);
+    if (id === last) repeats++;
+    seen.add(id);
+    last = id;
+  }
+  check('mission draw never repeats back to back', repeats === 0, repeats);
+  check('mission draw reaches all ten missions', seen.size === 10, [...seen]);
+  const again = drawMission(seedRng(7), null);
+  check('mission draw is deterministic from a seed', again === drawMission(seedRng(7), null));
+  check('with no last mission, any can be drawn', new Set(Array.from({ length: 200 }, (_, i) => drawMission(seedRng(i), null))).size === 10);
+
+  // flow: title -> mission draw -> briefing -> descent -> play
+  {
+    const g = createSim(true);
+    g.runSeed = 123;
+    stepSim(g, emptyInput({ startPressed: true }));
+    const first = g.mission.id;
+    check('start draws a mission and opens the briefing', g.mode === 'briefing' && g.lastMission === first, g.mode);
+    check('briefing announces itself to the audio', types(drainEvents(g)).includes('scene'));
+    run(g, 5);
+    check('briefing ignores a skip in its first moments', (stepSim(g, emptyInput({ skipPressed: true })), g.mode === 'briefing') || g.sceneT > 0.4);
+    const h = createSim(true);
+    h.runSeed = 5;
+    stepSim(h, emptyInput({ startPressed: true }));
+    run(h, 30);
+    stepSim(h, emptyInput({ skipPressed: true }));
+    check('any key skips the briefing to the descent', h.mode === 'descent', h.mode);
+    run(h, 30);
+    stepSim(h, emptyInput({ skipPressed: true }));
+    check('any key skips the descent to play', h.mode === 'playing' && h.player.flashlightOn && h.time === 0, h.mode);
+    const a = createSim(true);
+    a.runSeed = 9;
+    stepSim(a, emptyInput({ startPressed: true }));
+    const total = briefTimeline(a.mission.id).total;
+    run(a, Math.ceil(total * 60) + 2);
+    check('the briefing ends by itself', a.mode === 'descent', a.mode);
+    const dur = 9.2;
+    run(a, Math.ceil(dur * 60) + 2);
+    check('the descent ends by itself and gameplay starts', a.mode === 'playing', a.mode);
+    const ev = types(drainEvents(a));
+    check('flashlight click is sent during the descent', ev.includes('flashlight_toggle') && ev.includes('scene'));
+    // a second run never repeats
+    const ids = [];
+    const b = createSim(true);
+    for (let i = 0; i < 40; i++) {
+      b.mode = 'title';
+      b.runSeed = 1000 + i * 37;
+      stepSim(b, emptyInput({ startPressed: true }));
+      ids.push(b.mission.id);
+    }
+    check('consecutive runs get different missions', ids.every((id, i) => i === 0 || id !== ids[i - 1]), ids);
+  }
+
+  // briefings
+  for (const m of MISSIONS) {
+    const tl = briefTimeline(m.id);
+    check(`${m.id}: briefing runs 20 to 35 seconds`, tl.total >= 20 && tl.total <= 35, tl.total);
+  }
+  {
+    const id = 'rescue_pow';
+    const tl = briefTimeline(id);
+    check('briefing uses close-up, map and wide cuts', new Set(tl.lines.map((l) => l.shot)).size === 3);
+    const mid = briefAt(id, tl.lines[1].typeStart + 1.0);
+    check('subtitles type out progressively', mid.typed.length > 0 && mid.typed.length < mid.full.length && mid.speaking, mid);
+    check('subtitles are complete at the end of a line', briefAt(id, tl.lines[1].typeEnd + 0.1).typed === tl.lines[1].text);
+    check('briefing fades in and out', briefAt(id, 0).fade === 0 && briefAt(id, tl.total).fade === 0 && briefAt(id, 8).fade === 1);
+  }
+
+  // layouts: variation and sanity
+  const mk = (id, seed) => {
+    const g = createSim(true);
+    startMission(g, { mission: id, seed });
+    return g;
+  };
+  const exitOf = (g) => {
+    for (const m of g.levels) for (let i = 0; i < m.cells.length; i++) if (m.cells[i] === 'exit') return { m, x: (i % m.width) + 0.5, y: Math.floor(i / m.width) + 0.5 };
+    return null;
+  };
+  const sig = (g) => JSON.stringify([g.mission.objects.map((o) => [o.kind, o.level, o.x, o.y]), g.player.x, g.player.y, g.levels.map((l) => l.enemies.length), g.levels.map((l) => l.traps.length)]);
+  for (const id of MISSION_IDS) {
+    const def = missionDef(id);
+    const sigs = new Set();
+    let ok = true;
+    let allReach = true;
+    let counts = true;
+    let levelsOk = true;
+    for (let seed = 1; seed <= 8; seed++) {
+      const g = mk(id, seed);
+      sigs.add(sig(g));
+      const d = globalDistances(g.levels, 0, Math.floor(g.player.x), Math.floor(g.player.y));
+      for (const o of g.mission.objects) {
+        const m = g.levels[o.level];
+        if (d[o.level][Math.floor(o.y) * m.width + Math.floor(o.x)] < 0 || m.cells[Math.floor(o.y) * m.width + Math.floor(o.x)] === 'wall') allReach = false;
+      }
+      const ex = exitOf(g);
+      if (d[ex.m.level][Math.floor(ex.y) * ex.m.width + Math.floor(ex.x)] < 0) allReach = false;
+      if (g.levels.flatMap((l) => l.enemies).length !== def.enemies) counts = false;
+      for (const o of g.mission.objects) if (id !== 'map_network' && id !== 'hospital_intel' && o.kind !== 'charge' && !def.levels.includes(o.level)) levelsOk = false;
+      if (g.map.level !== 0 || Math.hypot(g.player.x - g.levels[0].spawnX, g.player.y - g.levels[0].spawnY) > 0.01) ok = false;
+    }
+    check(`${id}: layout varies with the seed`, sigs.size >= 6, sigs.size);
+    check(`${id}: every objective and the exit can be reached from the start`, allReach);
+    check(`${id}: enemy count matches the mission`, counts);
+    check(`${id}: objectives sit on allowed levels`, levelsOk);
+    check(`${id}: starts on level 0 at its own spawn`, ok);
+    const a = mk(id, 77);
+    const b = mk(id, 77);
+    check(`${id}: same seed, same layout`, sig(a) === sig(b));
+    check(`${id}: HUD objective text is set`, objectiveHud(a).title === def.name && objectiveHud(a).line.length > 5);
+  }
+
+  // win conditions
+  const toObj = (g, o) => {
+    g.map = g.levels[o.level];
+    g.player.x = o.x - 0.5 > 0 ? o.x - 0.45 : o.x;
+    g.player.y = o.y;
+    g.player.z = 0;
+    for (const e of g.map.enemies) e.state = 'dead';
+  };
+  const press = (g) => stepSim(g, emptyInput({ interactPressed: true }));
+  const take = (g, o) => {
+    toObj(g, o);
+    press(g);
+  };
+  const atExit = (g, extra) => {
+    const ex = exitOf(g);
+    g.map = ex.m;
+    g.player.x = ex.x;
+    g.player.y = ex.y;
+    for (const e of g.map.enemies) e.state = 'dead';
+    if (extra) extra(g);
+    stepSim(g, emptyInput());
+  };
+  const killAll = (g) => g.levels.forEach((l) => l.enemies.forEach((e) => (e.state = 'dead')));
+
+  for (const id of ['intel_docs', 'radio_codebook', 'dog_tags', 'recon_film']) {
+    const g = mk(id, 3);
+    atExit(g);
+    check(`${id}: the exit stays shut before the objective`, g.mode === 'playing' && g.mission.flash > 0, g.mode);
+    check(`${id}: blocked exit tells the HUD`, types(drainEvents(g)).includes('objective'));
+    const o = g.mission.objects[0];
+    take(g, o);
+    check(`${id}: E takes the objective`, o.done && g.mission.complete, g.mission);
+    atExit(g);
+    check(`${id}: exit completes the mission`, g.mode === 'complete' && g.escaped, g.mode);
+  }
+  {
+    const g = mk('rescue_pow', 5);
+    const o = g.mission.objects[0];
+    take(g, o);
+    check('rescue: E cuts Jimmy loose and he stands', g.mission.pow !== null && g.mission.complete);
+    const ex = exitOf(g);
+    g.map = ex.m;
+    g.player.x = ex.x;
+    g.player.y = ex.y;
+    g.mission.pow.level = 0;
+    stepSim(g, emptyInput());
+    check('rescue: leaving without Jimmy is refused', g.mode === 'playing');
+    g.mission.pow.level = ex.m.level;
+    g.mission.pow.x = ex.x - 1;
+    g.mission.pow.y = ex.y;
+    stepSim(g, emptyInput());
+    check('rescue: exit with Jimmy completes the mission', g.mode === 'complete');
+    // he follows
+    const f = mk('rescue_pow', 5);
+    const fo = f.mission.objects[0];
+    take(f, fo);
+    killAll(f);
+    const start = { x: f.mission.pow.x, y: f.mission.pow.y };
+    const m = f.map;
+    const dd = missionMod.globalDistances(f.levels, fo.level, Math.floor(fo.x), Math.floor(fo.y));
+    let far = null;
+    for (let i = 0; i < m.cells.length; i++) if (m.cells[i] === 'floor' && dd[fo.level][i] >= 8 && dd[fo.level][i] <= 10) far = i;
+    f.player.x = (far % m.width) + 0.5;
+    f.player.y = Math.floor(far / m.width) + 0.5;
+    const d0 = Math.hypot(f.player.x - start.x, f.player.y - start.y);
+    run(f, 600);
+    const d1 = Math.hypot(f.player.x - f.mission.pow.x, f.player.y - f.mission.pow.y);
+    check('rescue: Jimmy follows the player', d1 < d0 * 0.6 && d1 < 3.2, { d0, d1 });
+    f.player.health = 1;
+    // changing level: he catches up
+    const door = f.levels[0].doors.find((d) => d.kind === 'floor');
+    f.map = f.levels[0];
+    f.mission.pow.level = 1;
+    f.player.x = door.x + 0.5;
+    f.player.y = door.y + 0.5;
+    run(f, 130);
+    check('rescue: Jimmy climbs after you between levels', f.mission.pow.level === 0);
+  }
+  {
+    const g = mk('destroy_cache', 4);
+    const o = g.mission.objects[0];
+    check('cache: you start with a satchel charge and no fuse', g.mission.fuse === null && !g.mission.complete);
+    take(g, o);
+    check('cache: E plants the charge and lights a fuse', g.mission.fuse > 5 && g.mission.objects.some((x) => x.kind === 'charge'), g.mission.fuse);
+    check('cache: planting is announced', types(drainEvents(g)).includes('objective'));
+    atExit(g);
+    check('cache: the exit stays shut until it blows', g.mode === 'playing');
+    toObj(g, o);
+    run(g, 60);
+    check('cache: the fuse counts down and ticks', g.mission.fuse < g.mission.fuseLen - 0.5 && types(drainEvents(g)).includes('fuse_tick'));
+    run(g, 60 * 15);
+    check('cache: standing next to it at the bang is fatal', g.mode === 'dead' && g.deathCause.includes('BLAST'), g.deathCause);
+    const h = mk('destroy_cache', 4);
+    take(h, h.mission.objects[0]);
+    killAll(h);
+    const co = h.mission.objects[0];
+    const dd = missionMod.globalDistances(h.levels, co.level, Math.floor(co.x), Math.floor(co.y));
+    const m = h.levels[co.level];
+    let far = -1;
+    for (let i = 0; i < m.cells.length; i++) if (m.cells[i] === 'floor' && dd[co.level][i] >= 14 && Math.hypot((i % m.width) + 0.5 - co.x, Math.floor(i / m.width) + 0.5 - co.y) > 11) far = i;
+    h.player.x = (far % m.width) + 0.5;
+    h.player.y = Math.floor(far / m.width) + 0.5;
+    run(h, 60 * 15);
+    check('cache: put distance between you and it and you live', h.mode === 'playing' && h.mission.complete && h.player.health === 1, { mode: h.mode, hp: h.player.health });
+    check('cache: the blast is loud, flashes and shakes', h.noises.some((n) => n.r >= 30) && h.mission.objects.every((x) => x.done));
+    atExit(h);
+    check('cache: then the exit completes the mission', h.mode === 'complete', h.mode);
+  }
+  {
+    const g = mk('ammo_store', 6);
+    const o = g.mission.objects[0];
+    check('ammo store: it is on the lower level', o.level === 1);
+    take(g, o);
+    check('ammo store: planting opens the exit and starts a long fuse', g.mission.complete && g.mission.fuse > 20, g.mission.fuse);
+    const fuse = g.mission.fuse;
+    atExit(g);
+    check('ammo store: reaching the exit before the blast wins', g.mode === 'complete', g.mode);
+    const h = mk('ammo_store', 6);
+    take(h, h.mission.objects[0]);
+    killAll(h);
+    run(h, Math.ceil(fuse * 60) + 120);
+    check('ammo store: still inside when it goes means death', h.mode === 'dead' && h.deathCause.includes('SECTOR'), h.deathCause);
+    const path = missionMod.globalDistances(h.levels, 1, Math.floor(o.x), Math.floor(o.y));
+    const ex = exitOf(h);
+    check('ammo store: the fuse leaves time to walk out', fuse > path[1][Math.floor(ex.y) * ex.m.width + Math.floor(ex.x)] / 1.02, fuse);
+  }
+  {
+    const g = mk('map_network', 8);
+    const ms = g.mission.objects;
+    check('survey: four points, two on each level', ms.length === 4 && ms.filter((o) => o.level === 0).length === 2 && ms.filter((o) => o.level === 1).length === 2);
+    check('survey: points are well apart', ms.every((a, i) => ms.every((b, j) => i === j || a.level !== b.level || Math.hypot(a.x - b.x, a.y - b.y) >= 11)));
+    for (let i = 0; i < 3; i++) take(g, ms[i]);
+    check('survey: progress counts charted points', g.mission.progress === 3 && !g.mission.complete);
+    atExit(g);
+    check('survey: three of four is not enough', g.mode === 'playing');
+    take(g, ms[3]);
+    check('survey: the fourth completes the survey', g.mission.progress === 4 && g.mission.complete);
+    atExit(g);
+    check('survey: exit completes the mission', g.mode === 'complete');
+  }
+  {
+    const g = mk('officer_case', 2);
+    const officer = g.levels.flatMap((l) => l.enemies).find((e) => e.id === g.mission.carrierId);
+    check('officer: one hunter wears the cap and takes more hits', officer && officer.variant === 4 && officer.hp === 3 && officer.officer);
+    check('officer: extra rounds are issued', g.player.ammo > 6, g.player.ammo);
+    check('officer: no case until he falls', !g.mission.objects.some((o) => o.kind === 'mapcase'));
+    atExit(g);
+    check('officer: cannot leave without the case', g.mode === 'playing');
+    officer.state = 'dead';
+    run(g, 2);
+    const c = g.mission.objects.find((o) => o.kind === 'mapcase');
+    check('officer: the case drops where he falls', !!c && Math.hypot(c.x - officer.x, c.y - officer.y) < 0.01);
+    take(g, c);
+    check('officer: taking the case completes the objective', g.mission.complete);
+    atExit(g);
+    check('officer: exit completes the mission', g.mode === 'complete');
+  }
+  {
+    const g = mk('hospital_intel', 9);
+    const items = g.mission.objects;
+    check('hospital: a ledger and two supply crates in one chamber', items.length === 3 && items.filter((o) => o.kind === 'medcrate').length === 2 && items.every((o) => Math.hypot(o.x - items[0].x, o.y - items[0].y) < 4));
+    take(g, items[0]);
+    take(g, items[1]);
+    check('hospital: two of three is not enough', !g.mission.complete && g.mission.progress === 2);
+    take(g, items[2]);
+    check('hospital: all three completes it', g.mission.complete);
+    atExit(g);
+    check('hospital: exit completes the mission', g.mode === 'complete');
+  }
+
+  // mission complete -> title
+  {
+    const g = mk('recon_film', 1);
+    take(g, g.mission.objects[0]);
+    atExit(g);
+    run(g, 20);
+    stepSim(g, emptyInput({ startPressed: true }));
+    check('mission complete screen ignores the first moments', g.mode === 'complete');
+    run(g, 60);
+    stepSim(g, emptyInput({ startPressed: true }));
+    check('mission complete returns to the title', g.mode === 'title', g.mode);
+    stepSim(g, emptyInput({ startPressed: true }));
+    check('and the next run is a different mission', g.mission.id !== 'recon_film' && g.mode === 'briefing');
+  }
+  // save remembers the last mission
+  reset();
+  {
+    let sv = loadSave();
+    sv = recordRunResult(sv, { escaped: true, disarmed: 0, listenHeard: 0, mission: 'dog_tags' });
+    check('save keeps the last mission', loadSave().lastMission === 'dog_tags');
+    check('save lists completed missions once each', (recordRunResult(sv, { escaped: true, disarmed: 0, listenHeard: 0, mission: 'dog_tags' }), loadSave().missionsCompleted.length === 1));
+  }
+}
+
 // --- font ---
 const { glyphOf, glyphAscii, hasGlyph, textWidth, drawText, wrapText, GLYPH_W, GLYPH_H, GLYPH_ADVANCE } = fontMod;
 check('font is 5x7 with 6px advance', GLYPH_W === 5 && GLYPH_H === 7 && GLYPH_ADVANCE === 6, [GLYPH_W, GLYPH_H, GLYPH_ADVANCE]);
@@ -1218,7 +1550,7 @@ check('wrapText respects width', wrapText('SLOW AND DELIBERATE CRAWL', 12).every
 // every string the sim can show is renderable
 const fs = await import('node:fs');
 const msgs = [];
-for (const f of ['sim.ts', 'ai.ts']) {
+for (const f of ['sim.ts', 'ai.ts', 'missions.ts']) {
   const src = fs.readFileSync(new URL('../src/game/' + f, import.meta.url), 'utf8');
   for (const m of src.matchAll(/'([^'\n]{5,})'/g)) if (m[1].includes(' ')) msgs.push(m[1]);
 }

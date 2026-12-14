@@ -1,3 +1,4 @@
+import { STANCE_CLEARANCE } from './constants';
 import type { CellKind, TunnelMap } from './types';
 import { createLevels } from './levels';
 
@@ -52,3 +53,19 @@ export function floorAt(map: TunnelMap, x: number, y: number): number {
 export function ceilAt(map: TunnelMap, x: number, y: number): number {
   return bilinear(map, map.ceilZ, x, y);
 }
+
+/** Floor-to-ceiling room at a point, sampled around the body. */
+export function clearanceAt(map: TunnelMap, x: number, y: number): number {
+  let c = 9;
+  for (const [dx, dy] of [[0, 0], [0.16, 0], [-0.16, 0], [0, 0.16], [0, -0.16]] as const) {
+    c = Math.min(c, ceilAt(map, x + dx, y + dy) - floorAt(map, x + dx, y + dy));
+  }
+  return c;
+}
+
+/** Tallest stance the ceiling allows here. */
+export function maxStanceAt(map: TunnelMap, x: number, y: number): 0 | 1 | 2 {
+  const c = clearanceAt(map, x, y);
+  return c >= STANCE_CLEARANCE[2] ? 2 : c >= STANCE_CLEARANCE[1] ? 1 : 0;
+}
+

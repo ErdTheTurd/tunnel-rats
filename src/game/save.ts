@@ -153,10 +153,13 @@ export function saveSave(data: SaveData): SaveData {
 
 export function recordRunResult(
   save: SaveData,
-  result: { escaped: boolean; disarmed: number; listenHeard: number },
+  result: { escaped: boolean; disarmed: number; listenHeard: number; mission?: string },
 ): SaveData {
+  const done = Array.isArray(save.missionsCompleted) ? (save.missionsCompleted as string[]) : [];
   return saveSave({
     ...save,
+    lastMission: result.mission ?? save.lastMission,
+    missionsCompleted: result.escaped && result.mission && !done.includes(result.mission) ? [...done, result.mission] : done,
     runs: save.runs + 1,
     completedOnce: save.completedOnce || result.escaped,
     bestDisarmed: Math.max(save.bestDisarmed, result.disarmed),

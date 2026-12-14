@@ -51,3 +51,10 @@ export const JUMP_VELOCITY = 1.7;
 export const JUMP_GRAVITY = 3.6;
 /** Highest step (world units) walked up without jumping. */
 export const STEP_HEIGHT = 0.16;
+
+export const BRIEF_CPS = 26;
+export const BRIEF_LEAD_IN = 1.4;
+export const BRIEF_LEAD_OUT = 1.4;
+export const DESCENT_DURATION = 9.2;
+export const DESCENT_CLICK = 7.7;
+export const SKIP_GRACE = 0.4;

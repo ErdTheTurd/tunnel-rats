@@ -1,4 +1,63 @@
-export type ScreenMode = 'title' | 'playing' | 'dead' | 'escaped';
+export type ScreenMode = 'title' | 'briefing' | 'descent' | 'playing' | 'dead' | 'escaped' | 'complete';
+
+export type MissionId =
+  | 'rescue_pow'
+  | 'intel_docs'
+  | 'destroy_cache'
+  | 'radio_codebook'
+  | 'map_network'
+  | 'dog_tags'
+  | 'ammo_store'
+  | 'officer_case'
+  | 'hospital_intel'
+  | 'recon_film';
+
+export type MissionObjectKind =
+  | 'pow'
+  | 'docs'
+  | 'cache'
+  | 'radio'
+  | 'marker'
+  | 'tags'
+  | 'ammostore'
+  | 'mapcase'
+  | 'ledger'
+  | 'medcrate'
+  | 'camera'
+  | 'charge';
+
+export interface MissionObject {
+  id: number;
+  kind: MissionObjectKind;
+  level: number;
+  x: number;
+  y: number;
+  /** Taken, used or planted. */
+  done: boolean;
+}
+
+export interface MissionState {
+  id: MissionId;
+  seed: number;
+  objects: MissionObject[];
+  /** Objective met; the exit now counts. */
+  complete: boolean;
+  /** Mission-specific progress: markers charted, intel gathered, charge planted... */
+  progress: number;
+  total: number;
+  /** Seconds left on a planted charge, or null. */
+  fuse: number | null;
+  /** Length of the fuse as set, for the HUD. */
+  fuseLen: number;
+  /** The rescued man, once cut loose. */
+  pow: { x: number; y: number; level: number; phase: number; wait: number; moving: boolean } | null;
+  /** The enemy id carrying the case, for the officer mission. */
+  carrierId: number | null;
+  /** Briefing map pin positions as level + cell. */
+  flash: number;
+  /** Seconds of play, for the debrief. */
+  clock: number;
+}
 
 export type SimEvent =
   | { type: 'drip' }
@@ -24,6 +83,10 @@ export type SimEvent =
   | { type: 'hurt' }
   | { type: 'listen_cue' }
   | { type: 'escape' }
+  | { type: 'objective'; step: 'take' | 'plant' | 'free' | 'chart' | 'done' | 'blocked' }
+  | { type: 'fuse_tick' }
+  | { type: 'mission_blast' }
+  | { type: 'scene'; scene: 'briefing' | 'descent' | 'end' }
   | { type: 'die' }
   | { type: 'flashlight_toggle'; on: boolean };
 
@@ -91,6 +154,8 @@ export interface Enemy {
   deadT: number;
   /** 0..1 how alert the enemy is (drives the stealth read). */
   alert: number;
+  /** Carries the map case in the officer mission. */
+  officer?: boolean;
 }
 
 export type CellKind = 'wall' | 'floor' | 'exit';
@@ -220,6 +285,12 @@ export interface SimState {
   enemiesKilled: number;
   /** Debug/testing: recent noises (x,y,radius,age). */
   noises: { x: number; y: number; r: number; t: number }[];
+  mission: MissionState | null;
+  /** The mission drawn for the next run, kept so a briefing can show its map. */
+  lastMission: MissionId | null;
+  /** Seconds into the briefing, descent, or debrief screen. */
+  sceneT: number;
+  runSeed: number;
 }
 
 export interface InputFrame {
@@ -238,6 +309,8 @@ export interface InputFrame {
   stanceUpPressed?: boolean;
   startPressed: boolean;
   mutePressed: boolean;
+  /** Any key, click or tap: skips cutscenes. */
+  skipPressed?: boolean;
 }
 
 export interface SaveData {
