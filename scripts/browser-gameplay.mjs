@@ -92,7 +92,7 @@ async function scenes(browser, url, tag, ctxOpts, tap, videoDir) {
   await page.waitForTimeout(250);
   await shot('hatch-closed');
   await page.keyboard.press('KeyE');
-  await page.waitForTimeout(420);
+  await page.waitForTimeout(300);
   await shot('hatch-opening');
   const open1 = await ev(() => window.__tunnelRats.sim().map.doors.find((d) => d.kind === 'hatch').open);
   check(`${tag}: hatch animates (partly open)`, open1 > 0.1 && open1 < 0.98, open1);

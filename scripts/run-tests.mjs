@@ -1558,6 +1558,25 @@ const missing = [];
 for (const raw of msgs) for (const ch of raw) if (!hasGlyph(ch)) missing.push(ch);
 check('all sim messages use supported glyphs', missing.length === 0, missing);
 
+const handMod = await import(pathToFileURL('/tmp/tunnel-rats-test/render/hands.mjs').href);
+const { HANDS, crawlFrame, CRAWL_FRAMES, HAND_W, HAND_H } = handMod;
+check('crawl cycle has 4-6 frames per hand', CRAWL_FRAMES >= 4 && CRAWL_FRAMES <= 6 && HANDS.torch.crawl.length === CRAWL_FRAMES && HANDS.pistol.crawl.length === CRAWL_FRAMES);
+const seenFrames = new Set();
+for (let i = 0; i < 100; i++) seenFrames.add(crawlFrame((i / 100) * Math.PI * 2, 0));
+check('a full phase turn visits every crawl frame', seenFrames.size === CRAWL_FRAMES, [...seenFrames]);
+check('the arms are half a cycle apart', crawlFrame(0, 0) !== crawlFrame(0, 0.5));
+const allHands = [...HANDS.torch.stance, ...HANDS.torch.crawl, HANDS.torch.reach, ...HANDS.pistol.stance, ...HANDS.pistol.crawl, HANDS.pistol.kick, HANDS.pistol.settle, HANDS.pistol.lowered];
+check('every hand frame is full-size, painted and reaches the bottom edge', allHands.every((f) => f.bm.w === HAND_W && f.bm.h === HAND_H && f.bm.px.slice((HAND_H - 1) * HAND_W).some((p) => p)));
+check('poses differ: stance, kick and reach are distinct images', new Set([HANDS.pistol.stance[0], HANDS.pistol.stance[1], HANDS.pistol.stance[2], HANDS.pistol.kick, HANDS.pistol.lowered].map((f) => f.bm.px.map((p) => (p ? p.join() : '-')).join('|'))).size === 5);
+check('pistol frames report a muzzle for the flash', !!HANDS.pistol.kick.muzzle && HANDS.pistol.kick.muzzle.y < HANDS.pistol.kick.bm.h);
+{
+  const g = createSim(true);
+  startMission(g);
+  g.player.reachT = 0;
+  stepSim(g, emptyInput({ interactPressed: true }));
+  check('pressing E starts the reach animation', g.player.reachT > 0.3, g.player.reachT);
+}
+
 console.log('\nN glyph:\n' + glyphAscii('N'));
 console.log('M glyph:\n' + glyphAscii('M'));
 

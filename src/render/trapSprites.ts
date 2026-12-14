@@ -80,18 +80,25 @@ function buildNail(): Bitmap {
 
 function buildMace(): Bitmap {
   const c = new Canvas(22, 44);
-  // rope into iron chain
+  // rope into iron chain: pale links so the string of it shows against the dark roof
   c.rect(10, 0, 11, 4, 'g');
+  c.set(10, 1, 'f');
+  c.set(11, 3, 'f');
   for (let y = 5; y < 26; y++) {
-    c.set(10 + (y % 2), y, y % 4 < 2 ? 'N' : 'n');
-    c.set(11 - (y % 2), y, 'M');
+    const link = y % 4 < 2;
+    c.set(10 + (y % 2), y, link ? 'N' : 'n');
+    c.set(11 - (y % 2), y, link ? 'm' : 'M');
+    if (y % 4 === 0) c.set(10, y, 'u');
   }
   // wooden ball bound in iron, spikes every which way
-  c.ellipse(11, 33, 7, 7, 'b');
-  c.ellipse(10, 32, 5, 5, 'c');
+  c.ellipse(11, 33, 7, 7, 'c');
+  c.ellipse(10, 32, 5, 5, 'b');
   c.ellipse(9, 30, 2, 2, 'd');
-  c.rect(4, 33, 18, 33, 'n');
-  c.rect(11, 26, 11, 40, 'n');
+  c.rect(4, 33, 18, 33, 'N');
+  c.rect(11, 26, 11, 40, 'N');
+  c.rect(5, 34, 17, 34, 'm');
+  c.set(8, 29, 'u');
+  c.set(9, 28, 'u');
   const spikes: [number, number, number, number][] = [
     [11, 25, 11, 22], [4, 28, 1, 25], [18, 28, 21, 25], [3, 33, 0, 33], [19, 33, 21, 33],
     [5, 38, 2, 41], [17, 38, 20, 41], [11, 40, 11, 43], [7, 26, 5, 23], [15, 26, 17, 23],
@@ -101,9 +108,38 @@ function buildMace(): Bitmap {
     for (let i = 0; i <= n; i++) {
       const x = Math.round(x0 + ((x1 - x0) * i) / n);
       const y = Math.round(y0 + ((y1 - y0) * i) / n);
-      c.set(x, y, i > n - 2 ? 'u' : 'N');
+      c.set(x, y, i > n - 2 ? 'u' : i > n - 3 ? 'N' : 'n');
     }
   }
+  c.ink();
+  return c.toBitmap();
+}
+
+/** Turned clay beside a hidden device: paler and more orange than the trodden floor, with crumbs. */
+function buildDisturbedDirt(): Bitmap {
+  const c = new Canvas(18, 7);
+  c.poly([[0, 6], [2, 3], [6, 1], [11, 1], [15, 3], [17, 6]], 'C');
+  c.poly([[3, 6], [5, 3], [8, 2], [12, 2], [14, 4], [15, 6]], 'L');
+  c.rect(7, 2, 10, 2, 'L');
+  c.rect(0, 6, 17, 6, 'D');
+  for (const [x, y] of [[1, 5], [16, 5], [9, 0], [13, 0], [4, 4]] as const) c.set(x, y, 'L');
+  c.set(11, 3, 'D');
+  c.set(6, 4, 'D');
+  return c.toBitmap();
+}
+
+/** A vine cut clean through: the sap-wet end is paler than the old growth. */
+function buildCutVine(): Bitmap {
+  const c = new Canvas(6, 18);
+  for (let y = 0; y < 14; y++) {
+    const x = 2 + Math.round(Math.sin(y * 0.5) * 1);
+    c.set(x, y, 'V');
+    c.set(x + 1, y, y % 3 === 0 ? 'P' : 'p');
+  }
+  c.rect(1, 13, 4, 14, 'W');
+  c.set(2, 15, 'V');
+  c.set(3, 16, 'p');
+  c.set(1, 17, 'W');
   c.ink();
   return c.toBitmap();
 }
@@ -234,4 +270,6 @@ export const TRAP_ART = {
   arrowSpent: buildArrowSpent(),
   deadfall: buildDeadfall(),
   can: buildCan(),
+  dirt: buildDisturbedDirt(),
+  cutVine: buildCutVine(),
 };
