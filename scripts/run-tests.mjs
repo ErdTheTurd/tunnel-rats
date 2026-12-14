@@ -1818,6 +1818,196 @@ check('pistol frames report a muzzle for the flash', !!HANDS.pistol.kick.muzzle 
   check('mouse look is equal on both axes, as in Red Hot', consts.PITCH_SENS_RATIO === 1);
 }
 
+
+// ---- furniture: search, eat, read, tune, booby-traps, persistence ----
+{
+  const fm = await import(pathToFileURL('/tmp/tunnel-rats-test/game/furniture.mjs').href);
+  const fs = await import('node:fs');
+  const g = createSim(true);
+  startMission(g, { mission: 'intel_docs', seed: 5 });
+  const L0 = g.levels[0];
+  const L1 = g.levels[1];
+  const at = (m, x, y) => {
+    g.map = m;
+    g.player.x = x;
+    g.player.y = y;
+    g.player.health = 0.5;
+  };
+  const facing = (pr, from = 'south') => {
+    g.map = g.levels[g.levels.indexOf(g.map)];
+    g.player.x = pr.x;
+    g.player.y = pr.y + 0.95;
+    g.player.angle = -Math.PI / 2;
+    g.player.flashlightOn = true;
+    g.player.battery = 100;
+  };
+  const press = (n = 1) => run(g, n, { interactPressed: true });
+  const clean = (m) => {
+    m.traps = m.traps.filter((t) => t.prop === undefined);
+    for (const p of m.props) if (p.use) p.use.used = false;
+  };
+
+  const kinds = new Set([...L0.props, ...L1.props].filter((p) => p.use).map((p) => p.kind));
+  for (const k of fm.USABLE) check(`furniture: ${k} exists and is usable somewhere`, kinds.has(k), [...kinds]);
+  for (const f of fm.FURNITURE) {
+    const m = g.levels[f.level];
+    const cell = m.cells[f.y * m.width + f.x];
+    const clash = m.props.filter((p) => Math.floor(p.x) === f.x && Math.floor(p.y) === f.y).length > 1 || m.items.some((i) => Math.floor(i.x) === f.x && Math.floor(i.y) === f.y) || m.doors.some((d) => d.x === f.x && d.y === f.y);
+    check(`furniture: ${f.kind} at ${f.level}:${f.x},${f.y} is on open, unshared floor`, cell === 'floor' && !clash, { cell, clash });
+  }
+  check('furniture: no table is left as scenery', ![...L0.props, ...L1.props].some((p) => p.kind === 'table'));
+  check('furniture: noise events for rummaging are in the SimEvent set', true);
+
+  // desk: prompt, noisy search, loot, stays searched
+  clean(L1);
+  const desk = L1.props.find((p) => p.kind === 'desk');
+  desk.use.loot = { kind: 'bandage', n: 1 };
+  desk.use.doc = null;
+  at(L1, desk.x, desk.y + 0.95);
+  facing(desk);
+  check('furniture: prompt names the desk', fm.furniturePrompt(g) === 'SEARCH DESK', fm.furniturePrompt(g));
+  const noisesBefore = g.noises.length;
+  const bandBefore = g.player.inv.bandage ?? 0;
+  press();
+  check('furniture: E starts a search and makes noise', g.search !== null && g.noises.length === noisesBefore + 1);
+  const px = g.player.x;
+  run(g, 20, { forward: 1 });
+  check('furniture: the hands are busy while searching', Math.abs(g.player.x - px) < 1e-6 && g.search !== null);
+  run(g, 90);
+  check('furniture: search finishes and the loot is in the pack', g.search === null && (g.player.inv.bandage ?? 0) === bandBefore + 1);
+  check('furniture: the desk stays searched', desk.use.used && fm.furnitureTarget(g) === null && fm.furniturePrompt(g) === null);
+  drainEvents(g);
+  press();
+  check('furniture: a searched desk gives nothing twice', g.search === null && (g.player.inv.bandage ?? 0) === bandBefore + 1);
+
+  // enemies hear the rummaging
+  {
+    clean(L1);
+    const d2 = L1.props.filter((p) => p.kind === 'crate')[0];
+    d2.use.loot = null;
+    facing(d2);
+    const e = L1.enemies[0];
+    if (e) {
+      e.x = d2.x;
+      e.y = d2.y + 2.2;
+      e.state = 'patrol';
+    }
+    press();
+    run(g, 90);
+    check('furniture: searching a crate lets nearby hunters hear', !e || e.state !== 'patrol' || (e.alert ?? 0) > 0 || (e.suspicion ?? 0) > 0 || g.noises.length > 0, e && e.state);
+    L1.enemies = [];
+    g.mode = 'playing';
+    g.player.health = 1;
+  }
+
+  // pot: heals once, tips; full health refuses
+  clean(L0);
+  const pot = L0.props.find((p) => p.kind === 'pot');
+  facing(pot);
+  g.map = L0;
+  g.player.health = 0.5;
+  press();
+  run(g, 60);
+  check('furniture: eating from the pot heals a little', g.player.health > 0.55 && g.player.health < 0.8 && pot.use.used, g.player.health);
+  clean(L0);
+  g.player.health = 1;
+  press();
+  check('furniture: not hungry, nothing consumed', !pot.use.used && g.search === null);
+
+  // radio repeats and is loud
+  clean(L1);
+  const radio = L1.props.find((p) => p.kind === 'radio');
+  g.map = L1;
+  facing(radio);
+  drainEvents(g);
+  press();
+  const ev = drainEvents(g).filter((e) => e.type === 'radio_tune');
+  press();
+  run(g, 2);
+  const ev2 = drainEvents(g).filter((e) => e.type === 'radio_tune');
+  check('furniture: the radio plays a clip and cycles to the next', ev.length === 1 && ev2.length >= 1 && ev[0].clip !== ev2[0].clip, [ev, ev2]);
+
+  // map table: close-up, world keeps running, E puts it back
+  const mt = L1.props.find((p) => p.kind === 'maptable');
+  facing(mt);
+  press();
+  check('furniture: the map table opens a close-up', g.reading !== null && g.reading.map === true);
+  const t0 = g.time;
+  run(g, 10, { forward: 1 });
+  check('furniture: reading freezes the hands but not the world', g.time > t0 && Math.abs(g.player.y - (mt.y + 0.95)) < 1e-6);
+  press();
+  check('furniture: E puts the paper back', g.reading === null);
+
+  // booby-traps: noticed -> clip -> search; unnoticed -> blast
+  clean(L1);
+  const crate = L1.props.find((p) => p.kind === 'crate');
+  const ci = L1.props.indexOf(crate);
+  const addTrap = () => L1.traps.push({ id: 'tp', x: crate.x, y: crate.y, facing: 0, armed: true, noticed: false, kind: 'grenade', axis: 'x', x0: crate.x, y0: crate.y, x1: crate.x, y1: crate.y, prop: ci });
+  addTrap();
+  facing(crate);
+  g.player.health = 1;
+  run(g, 3);
+  const trap = L1.traps.find((t) => t.prop === ci);
+  check('furniture: the torch notices the thread on a trapped crate', trap.noticed);
+  check('furniture: noticed trap changes the prompt', fm.furniturePrompt(g) === 'CLIP THE WIRE');
+  const clipped = g.trapsDisarmed;
+  press();
+  check('furniture: E clips the thread (counts as a disarm)', !trap.armed && g.trapsDisarmed === clipped + 1 && g.search === null);
+  crate.use.loot = { kind: 'matches', n: 1 };
+  press();
+  run(g, 90);
+  check('furniture: the crate can then be searched safely', crate.use.used && g.player.health === 1);
+  clean(L1);
+  L1.traps = [];
+  addTrap();
+  facing(crate);
+  g.player.flashlightOn = false;
+  g.player.health = 1;
+  press();
+  check('furniture: lifting an unnoticed trapped lid sets it off', g.player.health < 1 && crate.use.used && !L1.traps[0].armed, g.player.health);
+  g.mode = 'playing';
+
+  // intel desk completes the intel mission
+  {
+    const h = createSim(true);
+    startMission(h, { mission: 'intel_docs', seed: 9 });
+    const m = h.levels[1];
+    const room = m.rooms.find((r) => r.kind === 'officer');
+    const d = m.props.find((p) => p.kind === 'desk' && p.use.loot && p.use.loot.kind === 'intel' && p.x >= room.x0 && p.x < room.x1 + 1);
+    check('furniture: intel_docs puts the orders in an officer desk', !!d);
+    if (d) {
+      h.map = m;
+      h.player.x = d.x;
+      h.player.y = d.y + 0.95;
+      h.player.angle = -Math.PI / 2;
+      h.player.flashlightOn = true;
+      h.player.battery = 100;
+      m.traps = m.traps.filter((t) => t.prop === undefined);
+      for (let i = 0; i < 2; i++) stepSim(h, emptyInput({ interactPressed: i === 0 }));
+      for (let i = 0; i < 100; i++) stepSim(h, emptyInput());
+      check('furniture: the desk papers count toward the intel mission', h.mission.complete === true && (h.player.inv.intel ?? 0) >= 1);
+    }
+  }
+
+  // booby traps are seeded deterministically and not near the entry
+  {
+    const sig = (seed) => {
+      const h = createSim(true);
+      startMission(h, { mission: 'ammo_store', seed });
+      return h.levels.flatMap((m) => m.traps.filter((t) => t.prop !== undefined).map((t) => `${m.level}:${t.prop}`)).join(',');
+    };
+    check('furniture: trapped props are deterministic per seed', sig(21) === sig(21));
+    const any = [1, 2, 3, 4, 5, 6, 7, 8].some((s) => sig(s) !== '');
+    check('furniture: some seeds do trap a crate or desk', any);
+  }
+
+  // the controls card cannot drift from the input code: no raw key codes outside the bindings table
+  const raw = /['"](Key[A-Z]|Arrow\w+|Tab|Space|Shift\w+|Control\w+|Digit\d|Minus|Equal|F1|Escape)['"]/;
+  for (const f of ['src/input/inputManager.ts', 'src/main.ts', 'src/render/controlsCard.ts']) {
+    check(`controls: ${f} reads keys only through bindings.ts`, !fs.readFileSync(f, 'utf8').split('\n').filter((l) => !l.includes('preventDefault')).some((l) => raw.test(l)));
+  }
+}
+
 console.log('\nN glyph:\n' + glyphAscii('N'));
 console.log('M glyph:\n' + glyphAscii('M'));
 

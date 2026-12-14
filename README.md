@@ -22,10 +22,10 @@ npm test
 | Action | Desktop | Touch |
 |--------|---------|-------|
 | Crawl | WASD (W/S forward/back, A/D sidestep) | Left stick |
-| Look | Mouse: click the canvas to lock, Esc to release. Moving up/down tilts the view a little. | Drag anywhere on the view |
+| Look | Mouse: click the canvas to lock, Esc to release (that pauses). Up/down tilts the view. Look is applied every rendered frame, 0.0018 rad per mouse pixel on both axes, no smoothing or acceleration. | Drag anywhere on the view |
 | Turn (keyboard) | Left / right arrows | n/a |
 | Flashlight | F | LIGHT |
-| Use / take (pick up what the beam found, open hatch / trapdoor, climb, pry, clip a noticed wire) | E | USE |
+| Use / take / search (pick up what the beam found, work the prop in front of you, open hatch / trapdoor, climb, pry, clip a noticed wire) | E | USE |
 | Strike: punch, or knife stab if you carry one; a silent takedown if an unaware hunter is right in front of you with his back to you | V | HIT (tap) |
 | Shove (makes space, stuns) | G | HIT (hold) |
 | Pack (pauses the game; arrows / WASD move, E or Enter uses) | Tab or I | PACK |
@@ -35,6 +35,8 @@ npm test
 | Jump (a short hop; crouched or standing only, needs head room) | Space | JUMP |
 | Pistol | R | FIRE |
 | Mute / volume | M, and - / = | Sound widget |
+| Controls card (every binding, from the table the input code reads) | H or F1 | ? button |
+| Pause | P, or releasing the mouse | n/a |
 | Start / return | Enter / click | Tap |
 
 ## What the view is
@@ -57,6 +59,7 @@ npm run verify:browser # builds preview/, drives it in Chromium at 1280x800 and 
 npm run verify:traps    # stances, jump and the trap roster at 1280x800 and 390x844 (screenshots to /opt/cursor/artifacts)
 npm run verify:gameplay # enemy in the beam, hatch/trapdoor, trap blast, game over -> title (+ reduced motion)
 npm run verify:hands    # hands in every stance, fire and reach, plus trap readability in the beam
+npm run verify:furniture # controls card, search prompts, searched props, close-up papers, booby-trapped crate (screenshots to /opt/cursor/artifacts)
 npm run verify:missions # title -> briefing -> descent -> mission HUDs -> complete screen, desktop + mobile
 ```
 
@@ -123,6 +126,26 @@ and E takes one with a short reach animation. Tab (or PACK) opens a small pack w
 used: rounds, bandages, matches and batteries (torch time), knife, wire cutters, charges, bar and key,
 and the mission items. The torch battery drains only while lit. Punching, stabbing, shoving and takedowns
 are quiet (a pistol shot is loud) and use their own hand frames.
+
+## Furniture
+
+E works on the props that make a room read as a room, with a prompt when you are close and facing
+one (`E: SEARCH DESK`, `E: CHECK POT`, `E: STUDY MAP`, `E: TUNE RADIO`):
+
+- Crates, shelves, bunks and desks are searched. Hands are busy for about a second (you cannot move or
+  shoot), and the rummaging is heard within a few steps of tunnel. Loot is seeded per level: rounds,
+  batteries, bandages, matches, or nothing. Searched props stay searched: open drawer, lid propped
+  aside, shelf ransacked, blanket dragged back.
+- Rice pots and kitchen tables are eaten from, once, for a little health (and a noisy tipped pot).
+  Stoves hold warm ash and sometimes matches, then bank to dull coals.
+- Map tables show a pencil sketch of the current level. Officer and radio desks hold papers that open as
+  a close-up after the search; the world keeps running while you read. E puts the paper away.
+- Radios can be tuned any number of times, and the static carries.
+- In `intel_docs` the orders may be in the officer's desk instead of the tin box, and in `hospital_intel`
+  a ward shelf holds a set of papers; either counts toward the objective.
+- Some crates, desks and shelves are wired with a grenade tin. With the torch on and pointed at it you
+  see the thread and the prompt becomes `E: CLIP THE WIRE` (silent with cutters). Lift the lid
+  unnoticed and it goes off for half a normal blast, loud enough for the whole level.
 
 ## Briefing voice
 

@@ -1,3 +1,4 @@
+import { equipProps } from './furniture';
 import { LEVEL_LOW, LEVEL_ROOMS, LEVEL_ROWS, PATROLS } from './layout';
 import type { CellKind, Door, Enemy, ItemKind, ListenPoint, PickupItem, Prop, Room, RoomKind, Trap, TunnelMap } from './types';
 
@@ -394,6 +395,7 @@ function buildLevel(level: number, rows: string[], rooms: Room[], low: [number, 
     e.facing = Math.atan2(e.patrol[1]!.y - e.y, e.patrol[1]!.x - e.x);
     map.enemies.push(e);
   });
+  equipProps(level, map);
   return map;
 }
 

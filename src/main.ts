@@ -109,7 +109,7 @@ function frame(now: number): void {
   if (sim.mode === 'title') sim.runSeed = (Math.random() * 4294967296) >>> 0;
 
   const look = input.takeLook();
-  if (sim.mode === 'playing' && !sim.invOpen && !sim.card && !sim.paused && (look.yaw || look.pitch)) applyLook(sim, look.yaw, look.pitch);
+  if (sim.mode === 'playing' && !sim.invOpen && !sim.card && !sim.paused && !sim.search && !sim.reading && (look.yaw || look.pitch)) applyLook(sim, look.yaw, look.pitch);
 
   let steps = 0;
   if (accum >= DT) {

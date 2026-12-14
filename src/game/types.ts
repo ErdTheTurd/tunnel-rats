@@ -61,6 +61,9 @@ export interface MissionState {
 
 export type SimEvent =
   | { type: 'drip' }
+  | { type: 'rummage'; kind: PropKind }
+  | { type: 'radio_tune'; clip: number }
+  | { type: 'eat' }
   | { type: 'crawl'; intensity: number }
   | { type: 'distant_scrape' }
   | { type: 'trap_click' }
@@ -174,6 +177,8 @@ export interface Trap {
   armed: boolean;
   noticed: boolean;
   triggered?: boolean;
+  /** Index into map.props when the charge sits in a lid or drawer instead of across a corridor. */
+  prop?: number;
   /** Seconds until a delayed trap lands (mace, deadfall, arrow). 0 when idle. */
   pending?: number;
   /** Seconds since it went off, for animation. */
@@ -205,7 +210,13 @@ export type PropKind =
   | 'table'
   | 'rubble'
   | 'cot'
-  | 'sacks';
+  | 'sacks'
+  | 'pot'
+  | 'radio'
+  | 'shelf'
+  | 'desk'
+  | 'maptable'
+  | 'ktable';
 
 export type ItemKind =
   | 'ammo'
@@ -284,6 +295,26 @@ export interface Prop {
   solidR: number;
   /** Items the player can pick up by walking over them (or pressing E for the bar). */
   pickup?: boolean;
+  /** Present when E does something here: search, read, eat, tune. */
+  use?: PropUse;
+}
+
+export type UseKind = 'search' | 'read' | 'eat' | 'radio' | 'ash';
+
+/** What a piece of furniture does when you work it, and what it has already done. */
+export interface PropUse {
+  kind: UseKind;
+  /** The prompt, e.g. SEARCH DESK. */
+  verb: string;
+  used: boolean;
+  /** What a search turns up. */
+  loot: { kind: ItemKind; n: number } | null;
+  /** Health recovered by eating or drinking. */
+  heal: number;
+  /** A close-up to read after the drawers are open (or straight away for a map). */
+  doc: { title: string; lines: string[]; map?: boolean } | null;
+  /** Radio: which clip plays next. */
+  clip?: number;
 }
 
 export interface ListenPoint {
@@ -398,6 +429,10 @@ export interface SimState {
   sceneT: number;
   runSeed: number;
   invOpen: boolean;
+  /** A close-up of a paper or map is open. */
+  /** The hands are busy with a drawer or a lid. */
+  search: { prop: number; t: number; total: number } | null;
+  reading: { title: string; lines: string[]; map: boolean } | null;
   /** The controls card is up. */
   card: boolean;
   /** Paused (P, or the mouse was released). */

@@ -6,10 +6,13 @@ import { MISSION_ART, MISSION_WIDTH } from './missionSprites';
 import type { Enemy, SimState, Trap, TunnelMap } from '../game/types';
 import { EYE_COLOR, enemyBitmap } from './enemies';
 import { crawlFrame, HAND_W, type HandFrame, HANDS, meleeBeat } from './hands';
+import { furniturePrompt } from '../game/furniture';
+import { FURNITURE_ART, FURNITURE_STATES } from './furnitureArt';
 import { ITEM_ART, ITEM_WORLD_W, PROP_ART } from './itemSprites';
 import { BATTERY_MAX, BATTERY_START, ITEM_DEFS, packList, pickupTarget } from '../game/items';
 import { meleeHint } from '../game/melee';
 import { PACK_CLOSE, PACK_USE } from '../game/sim';
+import { drawReading, drawSearchBar } from './reading';
 import { drawControlsCard, drawControlsHint, drawPause } from './controlsCard';
 import { DISPLAY_H, drawDisplay } from './display';
 import { drawText, drawTextCentered, textWidth, wrapText } from './font';
@@ -67,6 +70,7 @@ const SPRITE_DEFS: Record<string, SpriteDef> = {
   bar: { bm: BAR, wWorld: 0.34, hang: false, lift: 0 },
   medkit: { bm: MEDKIT, wWorld: 0.2, hang: false, lift: 0 },
   mat: { bm: MAT, wWorld: 0.62, hang: false, lift: 0 },
+  ...Object.fromEntries(Object.entries(FURNITURE_ART).map(([k, v]) => [k, { bm: v.bm, wWorld: v.wWorld, hang: v.hang, lift: 0, emit: v.emit }])),
   ...Object.fromEntries(Object.entries(PROP_ART).map(([k, v]) => [k, { bm: v.bm, wWorld: v.wWorld, hang: v.hang, lift: 0, emit: v.emit }])),
 };
 
@@ -207,6 +211,7 @@ export class Renderer {
       if (state.mode === 'escaped') this.drawOverlay('DAYLIGHT', 'CLICK OR TAP TO RETURN');
       if (state.mode === 'complete') this.drawComplete(state, ui);
     }
+    if (state.reading && state.mode === 'playing' && !state.card && !state.paused) drawReading(this.bctx, this.w, this.h, state, ui.touch);
     if (state.card) drawControlsCard(this.bctx, this.w, this.h, ui.touch);
     else if (state.paused && state.mode === 'playing') drawPause(this.bctx, this.w, this.h, ui.touch);
     this.blit();
@@ -614,7 +619,7 @@ export class Renderer {
 
     // --- tripwires (anchored to stakes at both wall ends) ---
     for (const trap of map.traps) {
-      if (!trap.armed || !WIRE_KINDS.includes(trap.kind)) continue;
+      if (!trap.armed || trap.prop !== undefined || !WIRE_KINDS.includes(trap.kind)) continue;
       for (let col = 0; col < w; col++) {
         const dx = this.colDx[col]!;
         const dy = this.colDy[col]!;
@@ -681,10 +686,16 @@ export class Renderer {
     const fx = Math.cos(viewAngle);
     const fy = Math.sin(viewAngle);
     const boards: Billboard[] = [];
-    for (const pr of map.props) {
+    map.props.forEach((pr, pi) => {
       const def = SPRITE_DEFS[pr.kind]!;
-      boards.push({ x: pr.x, y: pr.y, bm: def.bm, wWorld: def.wWorld, hang: def.hang, emit: def.emit, dz: pr.kind === 'lantern' ? 0.34 : pr.kind === 'vent' ? 0 : undefined });
-    }
+      let art: { bm: Bitmap; wWorld: number; emit?: boolean } = def;
+      const st = pr.use ? FURNITURE_STATES[pr.kind] : undefined;
+      if (st) {
+        if (pr.use!.used && st.used) art = { ...st.used, emit: false };
+        else if (!pr.use!.used && st.wired && map.traps.some((t) => t.prop === pi && t.armed)) art = st.wired;
+      }
+      boards.push({ x: pr.x, y: pr.y, bm: art.bm, wWorld: art.wWorld, hang: def.hang, emit: art.emit, dz: pr.kind === 'lantern' ? 0.34 : pr.kind === 'vent' ? 0 : undefined });
+    });
     const target = state.mode === 'playing' && !state.invOpen ? pickupTarget(state) : null;
     this.itemPrompt = null;
     for (const it of map.items) {
@@ -865,7 +876,7 @@ export class Renderer {
       const fired = t.triggered ? t.firedT ?? 0 : -1;
       const floorH = floorAt(map, t.x, t.y);
       const room = ceilAt(map, t.x, t.y) - floorH;
-      if (t.armed) {
+      if (t.armed && t.prop === undefined) {
         const side = (Math.round(t.x * 3 + t.y * 7) & 1) === 0 ? 1 : -1;
         if (t.kind === 'mace' || t.kind === 'deadfall' || t.kind === 'viper') {
           boards.push({ ...at(side * 0.3), bm: TRAP_ART.cutVine, wWorld: 0.06, hang: true, dz: 0.32, trap: 2 });
@@ -1125,6 +1136,9 @@ export class Renderer {
       }
       const mh = meleeHint(state);
       if (mh) this.promptPlate(g, w / 2, h - 58, ui.touch ? 'HIT' : 'V', mh);
+      const fp = furniturePrompt(state);
+      if (fp && !this.itemPrompt) this.promptPlate(g, w / 2, h - (mh ? 76 : 58), key, fp);
+      if (state.search) drawSearchBar(g, w, h, state);
       if (player.pickT > 0 && state.pickKind) {
         const def = ITEM_DEFS[state.pickKind];
         const label = `TOOK ${def.name}`;

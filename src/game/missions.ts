@@ -1,3 +1,4 @@
+import { seedFurniture } from './furniture';
 import { PISTOL_AMMO_START } from './constants';
 import { bfsDistances, findPath, makeEnemy } from './levels';
 import { give, take } from './items';
@@ -420,6 +421,8 @@ export function setupMission(state: SimState, id: MissionId, seed: number): Miss
       anchor = placeIn('camera', [[0, 'shrine'], [1, 'cistern'], [0, 'well']], 1);
       break;
   }
+
+  seedFurniture(levels, mulberry32((seed ^ hashString(id) ^ 0xf00d) >>> 0), id, [{ level: 0, x: start.x, y: start.y }]);
 
   // --- who is down there ---
   const keep = shuffle(rng, enemyCells.map((c) => c.e));

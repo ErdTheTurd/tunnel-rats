@@ -190,6 +190,16 @@ export class Sfx {
           this.tone(330, 0.07, 'triangle', 0.05, 440);
           setTimeout(() => this.tone(520, 0.09, 'triangle', 0.05, 640), 70);
           break;
+        case 'rummage':
+          this.rummage(e.kind);
+          break;
+        case 'eat':
+          this.noise(0.1, 0.05, 700);
+          setTimeout(() => this.tone(180, 0.08, 'triangle', 0.05, 120), 120);
+          break;
+        case 'radio_tune':
+          this.radioClip(e.clip);
+          break;
         case 'use_item':
           this.noise(0.18, 0.06, 1100);
           this.tone(240, 0.12, 'triangle', 0.05, 300);
@@ -314,6 +324,31 @@ export class Sfx {
     filter.connect(g);
     g.connect(this.out(pan));
     src.start(t0);
+  }
+
+  /** Hands working through wood, cloth and tin: a few scrapes with a clink in them. */
+  rummage(kind: string): void {
+    const low = kind === 'crate' || kind === 'desk' || kind === 'maptable' ? 520 : 900;
+    this.noise(0.22, 0.07, low);
+    setTimeout(() => this.noise(0.16, 0.06, low * 1.4), 240);
+    setTimeout(() => {
+      this.noise(0.05, 0.05, 2600);
+      this.tone(1900 + Math.random() * 500, 0.05, 'square', 0.015, 1500);
+    }, 470);
+    if (kind === 'pot') setTimeout(() => this.tone(300, 0.35, 'triangle', 0.06, 180), 520);
+  }
+
+  /** A field radio turned through the band: hiss, a drift of tone, and a clipped signal in it. */
+  radioClip(clip: number): void {
+    this.noise(1.5, 0.09, 4200);
+    setTimeout(() => this.noise(0.9, 0.06, 2600), 500);
+    const beeps = clip === 0 ? [[620, 0], [540, 380], [700, 760], [480, 1100]] : clip === 1 ? [[900, 120], [900, 260], [900, 400], [900, 680]] : [[300, 300]];
+    for (const [f, at] of beeps as [number, number][]) {
+      setTimeout(() => this.tone(f!, clip === 1 && at === 680 ? 0.28 : 0.12, 'square', 0.035, f! * 0.98), 250 + at!);
+    }
+    if (clip === 0) {
+      for (let i = 0; i < 3; i++) setTimeout(() => this.tone(150 + i * 25, 0.22, 'sawtooth', 0.025, 130 + i * 25), 450 + i * 300);
+    }
   }
 
   drip(): void {
