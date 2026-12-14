@@ -13,13 +13,17 @@
     />
     <title>Tunnel Rats</title>
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
-    <script type="module" crossorigin src="./assets/index-Dy7inesx.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-ipZpvX_D.css">
+    <script type="module" crossorigin src="./assets/index-BYGh49cJ.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-vNELvIXA.css">
   </head>
   <body>
     <div id="app">
       <canvas id="game" aria-label="Tunnel Rats game canvas"></canvas>
       <div id="ui-root"></div>
+      <div id="audio-ui" role="group" aria-label="Sound">
+        <button type="button" id="btn-mute" aria-label="Mute sound"></button>
+        <input type="range" id="vol" min="0" max="100" step="5" value="100" aria-label="Volume" />
+      </div>
       <div id="touch-controls" class="hidden" aria-hidden="true">
         <div id="stick-zone" class="stick-zone">
           <div id="stick-base" class="stick-base">
@@ -33,6 +37,8 @@
           <button type="button" id="btn-jump" class="touch-btn" aria-label="Jump"></button>
           <button type="button" id="btn-up" class="touch-btn" aria-label="Stand up a stance"></button>
           <button type="button" id="btn-down" class="touch-btn" aria-label="Lower stance"></button>
+          <button type="button" id="btn-melee" class="touch-btn" aria-label="Strike. Hold to shove"></button>
+          <button type="button" id="btn-pack" class="touch-btn" aria-label="Open the pack"></button>
         </div>
       </div>
     </div>

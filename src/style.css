@@ -160,25 +160,18 @@ body[data-mode='playing'] #audio-ui {
 
 @media (pointer: coarse) {
   body[data-mode='playing'] #audio-ui {
-    top: max(6px, env(safe-area-inset-top));
+    top: calc(max(6px, env(safe-area-inset-top)) + 62px);
     bottom: auto;
-    left: 50%;
-    transform: translateX(-50%);
+    left: max(6px, env(safe-area-inset-left));
   }
 }
 
-body[data-mode='descent'] #audio-ui,
-body[data-mode='briefing'] #audio-ui {
-  top: auto;
-  bottom: max(6px, env(safe-area-inset-bottom));
-}
-
 #btn-mute {
-  width: 44px;
-  height: 22px;
+  width: 56px;
+  height: 24px;
   padding: 0;
   border: 2px solid #4b2616;
-  background: #1c0f09 center / auto 100% no-repeat;
+  background: #1c0f09 center / contain no-repeat;
   image-rendering: pixelated;
   cursor: pointer;
 }
