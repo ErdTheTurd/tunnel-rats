@@ -95,7 +95,7 @@ async function desktop(browser, url, videoDir) {
   for (let i = 0; i < 40; i++) await move(640 + 130 + i, 340 - (i + 1) * 20, 1);
   await page.waitForTimeout(200);
   const p2 = await page.evaluate(() => window.__tunnelRats.getPlayer());
-  check('pitch stays inside +/-0.3', Math.abs(p2.pitch) <= 0.3 + 1e-6, p2);
+  check('pitch stays inside +/-0.38', Math.abs(p2.pitch) <= 0.38 + 1e-6, p2);
   await move(640, 400, 1);
   for (let i = 0; i < 12; i++) await move(640, 400 + (i + 1) * 20, 1);
   await page.waitForTimeout(150);

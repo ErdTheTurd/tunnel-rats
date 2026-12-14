@@ -27,6 +27,7 @@ import { clearanceAt, floorAt, isExit, isSolid, maxStanceAt } from './map';
 import { briefTimeline } from './cutscene';
 import { BATTERY_START, packList, pickupNearest, updateBattery, useItem, count as itemCount, type ItemHooks } from './items';
 import { startMelee, strikeKind, updateMelee, type MeleeHooks } from './melee';
+import { startFurniture, stepSearch, type FurnitureHooks } from './furniture';
 import type { Door, Enemy, InputFrame, MissionId, PlayerState, SimEvent, SimState, Trap, TrapKind, TunnelMap } from './types';
 
 function freshPlayer(map: TunnelMap): PlayerState {
@@ -93,6 +94,10 @@ export function createSim(reducedMotion = false): SimState {
     sceneT: 0,
     runSeed: 1,
     invOpen: false,
+    search: null,
+    reading: null,
+    card: false,
+    paused: false,
     pickKind: null,
     roomId: '',
     roomT: 0,
@@ -132,6 +137,10 @@ export function startMission(state: SimState, opts: StartOptions = {}): void {
   state.mission = null;
   state.sceneT = 0;
   state.invOpen = false;
+  state.search = null;
+  state.reading = null;
+  state.card = false;
+  state.paused = false;
   state.pickKind = null;
   state.roomId = '';
   state.roomT = 0;
@@ -191,6 +200,29 @@ function say(state: SimState, text: string, t = 3): void {
 
 function itemHooks(state: SimState): ItemHooks {
   return { push: (e) => push(state, e), say: (t, d) => say(state, t, d) };
+}
+
+function furnitureHooks(state: SimState): FurnitureHooks {
+  return {
+    say: (t, d) => say(state, t, d),
+    push: (e) => push(state, e),
+    noise: (x, y, r) => makeNoise(state, x, y, r),
+    trigger: (trap) => triggerTrap(state, trap),
+    intel: () => {
+      const ms = state.mission;
+      if (!ms || (ms.id !== 'intel_docs' && ms.id !== 'hospital_intel') || ms.complete) {
+        say(state, 'Papers, folded small. You keep them.', 3);
+        return;
+      }
+      ms.progress += 1;
+      push(state, { type: 'objective', step: 'take' });
+      if (ms.progress >= ms.total) {
+        ms.complete = true;
+        push(state, { type: 'objective', step: 'done' });
+      }
+      say(state, ms.id === 'intel_docs' ? 'Orders, in his own hand. You fold them into your shirt.' : 'The ward papers. You fold them away.', 4);
+    },
+  };
 }
 
 function meleeHooks(state: SimState): MeleeHooks {
@@ -415,7 +447,7 @@ export function triggerTrap(state: SimState, trap: Trap): void {
       state.shake = 1;
       state.blastT = 0;
       makeNoise(state, trap.x, trap.y, 18);
-      hurtPlayer(state, blastDamage(trap.kind, d), cause);
+      hurtPlayer(state, blastDamage(trap.kind, d) * (trap.prop !== undefined ? 0.5 : 1), cause);
       break;
     case 'punji':
       state.shake = Math.max(state.shake, 0.5);
@@ -487,6 +519,14 @@ function updateTraps(state: SimState, ox: number, oy: number): void {
   for (const trap of map.traps) {
     if (!trap.armed) continue;
     const d = dist(player.x, player.y, trap.x, trap.y);
+    if (trap.prop !== undefined) {
+      if (!trap.noticed && d < 1.7 && player.flashlightOn && Math.abs(angleTo(state, trap.x, trap.y)) < 0.7) {
+        trap.noticed = true;
+        const kind = map.props[trap.prop]?.kind;
+        say(state, kind === 'desk' ? 'A thread runs out of the drawer. Do not pull it.' : kind === 'shelf' ? 'A thread behind the tins, taut. Leave it alone.' : 'A thread under the lid. Do not lift it.', 3.6);
+      }
+      continue;
+    }
     if (!trap.noticed) {
       const lit = player.flashlightOn;
       if (isWire(trap.kind)) {
@@ -660,6 +700,7 @@ function interact(state: SimState): void {
     player.pickT = 2.2;
     return;
   }
+  if (startFurniture(state, furnitureHooks(state))) return;
   let best: Door | null = null;
   let bestD = 1.25;
   for (const door of map.doors) {
@@ -818,6 +859,15 @@ function runPack(state: SimState, input: InputFrame): void {
   if (use) useItem(state, list[state.invSel]!.kind, itemHooks(state));
 }
 
+/** Turns the view. The host calls this every rendered frame for the mouse; the tick uses it for keys. */
+export function applyLook(state: SimState, dYaw: number, dPitch: number): void {
+  const p = state.player;
+  p.angle += dYaw;
+  p.pitch = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, p.pitch + dPitch));
+  while (p.angle > Math.PI) p.angle -= Math.PI * 2;
+  while (p.angle < -Math.PI) p.angle += Math.PI * 2;
+}
+
 export function stepSim(state: SimState, input: InputFrame, dt = DT): void {
   if (state.messageT > 0) {
     state.messageT = Math.max(0, state.messageT - dt);
@@ -830,6 +880,14 @@ export function stepSim(state: SimState, input: InputFrame, dt = DT): void {
   for (const n of state.noises) n.t += dt;
 
   if (state.mode === 'title') {
+    if (state.card) {
+      if (input.controlsPressed || input.clickPressed) state.card = false;
+      return;
+    }
+    if (input.controlsPressed) {
+      state.card = true;
+      return;
+    }
     if (input.startPressed) startRun(state, state.runSeed);
     return;
   }
@@ -875,6 +933,38 @@ export function stepSim(state: SimState, input: InputFrame, dt = DT): void {
   }
 
   const p = state.player;
+  if (input.controlsPressed) state.card = !state.card;
+  if (input.pausePressed) {
+    state.paused = !state.paused;
+    state.card = false;
+  }
+  if (input.pauseSet && !state.card) state.paused = true;
+  if (state.card || state.paused) {
+    if (state.card && input.clickPressed) state.card = false;
+    else if (state.paused && !state.card && input.clickPressed) state.paused = false;
+    return;
+  }
+  if (state.reading && (input.interactPressed || input.clickPressed || input.inventoryPressed)) {
+    state.reading = null;
+    input = { ...input, interactPressed: false, inventoryPressed: false };
+  }
+  if (state.reading || state.search) {
+    input = {
+      ...input,
+      forward: 0,
+      strafe: 0,
+      turn: 0,
+      lookDelta: 0,
+      pitchDelta: 0,
+      firePressed: false,
+      interactPressed: false,
+      meleePressed: false,
+      shovePressed: false,
+      jumpPressed: false,
+      stanceDownPressed: false,
+      stanceUpPressed: false,
+    };
+  }
   if (input.inventoryPressed) {
     state.invOpen = !state.invOpen;
     state.invSel = 0;
@@ -912,10 +1002,7 @@ export function stepSim(state: SimState, input: InputFrame, dt = DT): void {
   updateMelee(state, dt, meleeHooks(state));
   if (input.interactPressed) interact(state);
 
-  p.angle += input.turn * TURN_SPEED * dt + input.lookDelta;
-  p.pitch = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, p.pitch + (input.pitchDelta ?? 0)));
-  while (p.angle > Math.PI) p.angle -= Math.PI * 2;
-  while (p.angle < -Math.PI) p.angle += Math.PI * 2;
+  applyLook(state, input.turn * TURN_SPEED * dt + input.lookDelta, input.pitchDelta ?? 0);
 
   if (input.stanceDownPressed && p.stance > 0) {
     p.stance = (p.stance - 1) as 0 | 1;
@@ -995,6 +1082,7 @@ export function stepSim(state: SimState, input: InputFrame, dt = DT): void {
 
   updateTraps(state, ox, oy);
   updateTrapTimers(state, dt);
+  stepSearch(state, dt, furnitureHooks(state));
   updateDoors(state, dt);
   updateListen(state);
   if (state.mode === 'playing') updateEnemies(state, dt, hooks(state));

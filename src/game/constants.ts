@@ -10,13 +10,13 @@ export const VIEW_H = 200;
 export const MOVE_SPEED = 0.72;
 export const STRAFE_SPEED = 0.5;
 export const TURN_SPEED = 1.35;
-/** Radians of yaw per pixel of mouse movement. */
-export const MOUSE_SENS = 0.0019;
+/** Radians of yaw per pixel of mouse movement (about 1.6 screen px per mouse px at 1280x800, like Red Hot). */
+export const MOUSE_SENS = 0.0018;
 /** Radians of yaw per CSS pixel of touch drag. */
 export const TOUCH_LOOK_SENS = 0.0042;
 /** Pitch is a y-shear, so keep the range small. */
-export const PITCH_LIMIT = 0.3;
-export const PITCH_SENS_RATIO = 0.75;
+export const PITCH_LIMIT = 0.38;
+export const PITCH_SENS_RATIO = 1;
 
 /** Eye height above the local floor (world units; wall cells are 1 wide). */
 export const EYE_HEIGHT = 0.25;

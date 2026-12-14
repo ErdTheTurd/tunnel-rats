@@ -9,7 +9,8 @@ import {
 import { floorAt } from './game/map';
 import { briefAt, briefTimeline } from './game/cutscene';
 import { MISSION_IDS } from './game/missions';
-import { createSim, drainEvents, startMission, stepSim } from './game/sim';
+import { isKey } from './input/bindings';
+import { applyLook, createSim, drainEvents, startMission, stepSim } from './game/sim';
 import type { InputFrame, SaveData, SimState } from './game/types';
 import { InputManager } from './input/inputManager';
 import { textToDataUrl } from './render/font';
@@ -70,6 +71,10 @@ function heldOnly(frame: InputFrame): InputFrame {
     startPressed: false,
     skipPressed: false,
     mutePressed: false,
+    controlsPressed: false,
+    pausePressed: false,
+    pauseSet: false,
+    clickPressed: false,
   };
 }
 
@@ -102,6 +107,9 @@ function frame(now: number): void {
 
   input.packOpen = sim.invOpen && sim.mode === 'playing';
   if (sim.mode === 'title') sim.runSeed = (Math.random() * 4294967296) >>> 0;
+
+  const look = input.takeLook();
+  if (sim.mode === 'playing' && !sim.invOpen && !sim.card && !sim.paused && !sim.search && !sim.reading && (look.yaw || look.pitch)) applyLook(sim, look.yaw, look.pitch);
 
   let steps = 0;
   if (accum >= DT) {
@@ -172,12 +180,13 @@ volSlider?.addEventListener('input', () => {
   sfx.setVolume(Number(volSlider.value) / 100);
   void ensureAudio();
 });
+document.getElementById('btn-help')?.addEventListener('click', () => input.pressControls());
 window.addEventListener('keydown', (e) => {
-  if (e.code === 'Minus' || e.code === 'Equal' || e.code === 'NumpadSubtract' || e.code === 'NumpadAdd') {
-    sfx.setVolume(sfx.volume + (e.code === 'Minus' || e.code === 'NumpadSubtract' ? -0.1 : 0.1));
+  if (isKey(e.code, 'volumeDown') || isKey(e.code, 'volumeUp')) {
+    sfx.setVolume(sfx.volume + (isKey(e.code, 'volumeDown') ? -0.1 : 0.1));
     syncAudioUi();
   }
-  if (e.code === 'KeyM') setTimeout(syncAudioUi, 60);
+  if (isKey(e.code, 'mute')) setTimeout(syncAudioUi, 60);
 });
 syncAudioUi();
 

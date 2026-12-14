@@ -1,5 +1,9 @@
 import { MOUSE_SENS, PITCH_SENS_RATIO, TOUCH_LOOK_SENS } from '../game/constants';
 import type { InputFrame } from '../game/types';
+import { isKey, KEYS, NON_SKIP } from './bindings';
+
+/** A single event bigger than this is the browser's lock-engage jump, not a hand. */
+const MOVE_SPIKE = 400;
 
 export const PACK_COLS = 4;
 
@@ -21,6 +25,10 @@ export class InputManager {
   private meleePressed = false;
   private shovePressed = false;
   private inventoryPressed = false;
+  private controlsPressed = false;
+  private pausePressed = false;
+  private pauseSet = false;
+  private clickPressed = false;
   private menuNav = 0;
   private menuPick = -1;
   /** True while the pack is open: movement keys steer the selection and Enter or Space uses the item. */
@@ -48,6 +56,7 @@ export class InputManager {
     window.addEventListener('blur', () => this.keys.clear());
     canvas.addEventListener('pointerdown', this.onPointerDown);
     canvas.addEventListener('pointermove', this.onPointerMove);
+    window.addEventListener('mousemove', this.onMouseMove);
     canvas.addEventListener('pointerup', this.onPointerUp);
     canvas.addEventListener('pointerleave', () => {
       this.hoverValid = false;
@@ -63,6 +72,11 @@ export class InputManager {
     this.setupTouch();
     this.detectTouch();
     window.addEventListener('resize', () => this.detectTouch());
+  }
+
+  /** The on-screen ? button. */
+  pressControls(): void {
+    this.controlsPressed = true;
   }
 
   get locked(): boolean {
@@ -203,34 +217,36 @@ export class InputManager {
   }
 
   private onKeyDown = (e: KeyboardEvent): void => {
-    if (e.code === 'Space' || e.code === 'Tab' || e.code.startsWith('Arrow')) e.preventDefault();
+    if (e.code === 'Space' || e.code === 'Tab' || e.code === 'F1' || e.code.startsWith('Arrow')) e.preventDefault();
     if (e.repeat) return;
-    if (e.code !== 'KeyM') this.skipPressed = true;
+    if (!NON_SKIP.some((a) => isKey(e.code, a))) this.skipPressed = true;
     this.keys.add(e.code);
-    if (e.code === 'Tab' || e.code === 'KeyI') this.inventoryPressed = true;
+    if (isKey(e.code, 'controls')) this.controlsPressed = true;
+    if (isKey(e.code, 'pause')) this.pausePressed = true;
+    if (isKey(e.code, 'pack')) this.inventoryPressed = true;
     if (this.packOpen) {
       const nav = this.packNav(e.code);
       if (nav) this.menuNav = nav;
-      if (e.code === 'Enter' || e.code === 'Space' || e.code === 'KeyE') this.interactPressed = true;
+      if (isKey(e.code, 'packUse')) this.interactPressed = true;
       return;
     }
-    if (e.code === 'KeyF') this.flashlightPressed = true;
-    if (e.code === 'KeyE') this.interactPressed = true;
-    if (e.code === 'KeyV') this.meleePressed = true;
-    if (e.code === 'KeyG') this.shovePressed = true;
-    if (e.code === 'KeyM') this.mutePressed = true;
-    if (e.code === 'Enter' || e.code === 'Space') this.startPressed = true;
-    if (e.code === 'KeyR') this.firePressed = true;
-    if (e.code === 'Space') this.jumpPressed = true;
-    if (e.code === 'KeyC' || e.code === 'ControlLeft' || e.code === 'ControlRight') this.stanceDownPressed = true;
-    if (e.code === 'KeyX') this.stanceUpPressed = true;
+    if (isKey(e.code, 'light')) this.flashlightPressed = true;
+    if (isKey(e.code, 'interact')) this.interactPressed = true;
+    if (isKey(e.code, 'melee')) this.meleePressed = true;
+    if (isKey(e.code, 'shove')) this.shovePressed = true;
+    if (isKey(e.code, 'mute')) this.mutePressed = true;
+    if (isKey(e.code, 'start')) this.startPressed = true;
+    if (isKey(e.code, 'fire')) this.firePressed = true;
+    if (isKey(e.code, 'jump')) this.jumpPressed = true;
+    if (isKey(e.code, 'crouch')) this.stanceDownPressed = true;
+    if (isKey(e.code, 'stand')) this.stanceUpPressed = true;
   };
 
   private packNav(code: string): number {
-    if (code === 'ArrowLeft' || code === 'KeyA') return -1;
-    if (code === 'ArrowRight' || code === 'KeyD') return 1;
-    if (code === 'ArrowUp' || code === 'KeyW') return -PACK_COLS;
-    if (code === 'ArrowDown' || code === 'KeyS') return PACK_COLS;
+    if (isKey(code, 'left') || isKey(code, 'turnLeft')) return -1;
+    if (isKey(code, 'right') || isKey(code, 'turnRight')) return 1;
+    if (isKey(code, 'forward')) return -PACK_COLS;
+    if (isKey(code, 'back')) return PACK_COLS;
     return 0;
   }
 
@@ -239,6 +255,7 @@ export class InputManager {
   };
 
   private onPointerDown = (e: PointerEvent): void => {
+    this.clickPressed = true;
     if (this.packOpen) {
       const hit = this.packHit ? this.packHit(e.clientX, e.clientY) : -1;
       if (hit >= 0) this.menuPick = hit;
@@ -260,19 +277,23 @@ export class InputManager {
     }
   };
 
-  private onPointerMove = (e: PointerEvent): void => {
-    if (e.pointerType === 'mouse') {
-      if (this.pointerLocked) {
-        this.applyMouse(e.movementX, e.movementY);
-      } else if (this.lockUnavailable) {
-        if (this.hoverValid) this.applyMouse(e.clientX - this.lastX, e.clientY - this.lastY);
-        this.hoverValid = true;
-      }
-      this.lastX = e.clientX;
-      this.lastY = e.clientY;
-      return;
+  /**
+   * Mouse look, as in Red Hot: every mousemove adds its raw movementX/Y to an accumulator that the
+   * game drains once per rendered frame. No smoothing, no acceleration; the OS curve is left alone.
+   */
+  private onMouseMove = (e: MouseEvent): void => {
+    if (this.pointerLocked) {
+      if (Math.abs(e.movementX) < MOVE_SPIKE && Math.abs(e.movementY) < MOVE_SPIKE) this.applyMouse(e.movementX || 0, e.movementY || 0);
+    } else if (this.lockUnavailable && e.target === this.canvas) {
+      if (this.hoverValid) this.applyMouse(e.clientX - this.lastX, e.clientY - this.lastY);
+      this.hoverValid = true;
     }
-    if (this.lookPointer !== e.pointerId) return;
+    this.lastX = e.clientX;
+    this.lastY = e.clientY;
+  };
+
+  private onPointerMove = (e: PointerEvent): void => {
+    if (e.pointerType === 'mouse' || this.lookPointer !== e.pointerId) return;
     const dx = e.clientX - this.lastX;
     const dy = e.clientY - this.lastY;
     this.lastX = e.clientX;
@@ -291,18 +312,29 @@ export class InputManager {
   }
 
   private onLockChange = (): void => {
+    const was = this.pointerLocked;
     this.pointerLocked = document.pointerLockElement === this.canvas;
     if (this.pointerLocked) this.lockUnavailable = false;
+    else if (was) this.pauseSet = true;
   };
+
+  /** Look accumulated since the last call, in radians. The game applies it every rendered frame. */
+  takeLook(): { yaw: number; pitch: number } {
+    const look = { yaw: this.yawAccum, pitch: this.pitchAccum };
+    this.yawAccum = 0;
+    this.pitchAccum = 0;
+    return look;
+  }
 
   sample(): InputFrame {
     const k = this.keys;
-    const forward = (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) - (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0) - this.stickY;
-    const strafe = (k.has('KeyD') ? 1 : 0) - (k.has('KeyA') ? 1 : 0) + this.stickX;
-    const turn = (k.has('ArrowRight') ? 1 : 0) - (k.has('ArrowLeft') ? 1 : 0);
+    const down = (a: keyof typeof KEYS): boolean => KEYS[a].some((c) => k.has(c));
+    const forward = (down('forward') ? 1 : 0) - (down('back') ? 1 : 0) - this.stickY;
+    const strafe = (down('right') ? 1 : 0) - (down('left') ? 1 : 0) + this.stickX;
+    const turn = (down('turnRight') ? 1 : 0) - (down('turnLeft') ? 1 : 0);
 
     // Shift: creep. Half speed makes a lot less noise.
-    const creep = k.has('ShiftLeft') || k.has('ShiftRight') ? 0.5 : 1;
+    const creep = down('creep') ? 0.5 : 1;
     const frame: InputFrame = {
       forward: clamp(forward, -1, 1) * creep,
       strafe: clamp(strafe, -1, 1) * creep,
@@ -323,6 +355,10 @@ export class InputManager {
       inventoryPressed: this.inventoryPressed,
       menuNav: this.menuNav,
       menuPick: this.menuPick,
+      controlsPressed: this.controlsPressed,
+      pausePressed: this.pausePressed,
+      pauseSet: this.pauseSet,
+      clickPressed: this.clickPressed,
     };
 
     this.yawAccum = 0;
@@ -341,6 +377,10 @@ export class InputManager {
     this.inventoryPressed = false;
     this.menuNav = 0;
     this.menuPick = -1;
+    this.controlsPressed = false;
+    this.pausePressed = false;
+    this.pauseSet = false;
+    this.clickPressed = false;
     void this.root;
     return frame;
   }
@@ -348,6 +388,7 @@ export class InputManager {
   dispose(): void {
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
+    window.removeEventListener('mousemove', this.onMouseMove);
     document.removeEventListener('pointerlockchange', this.onLockChange);
   }
 }
