@@ -2101,6 +2101,20 @@ check('pistol frames report a muzzle for the flash', !!HANDS.pistol.kick.muzzle 
     closeIt();
   }
 
+  // dying with the view open leaves it
+  {
+    clean(L1);
+    const sh2 = L1.props.find((p) => p.kind === 'shelf');
+    sh2.use.bench = undefined;
+    openBenchOf(L1, sh2);
+    g.player.health = 0;
+    g.mode = 'dead';
+    run(g, 2);
+    check('bench: dying closes the view', g.bench === null);
+    g.mode = 'playing';
+    g.player.health = 1;
+  }
+
   // intel desk completes the intel mission, from the view
   {
     const h = createSim(true);
@@ -2145,6 +2159,7 @@ check('pistol frames report a muzzle for the flash', !!HANDS.pistol.kick.muzzle 
   // ---- key and lock chains ----
   {
     const cm = await import(pathToFileURL('/tmp/tunnel-rats-test/game/chains.mjs').href);
+    const itemsM = await import(pathToFileURL('/tmp/tunnel-rats-test/game/items.mjs').href);
     const mission = (id, seed) => {
       const h = createSim(true);
       startMission(h, { mission: id, seed });
@@ -2177,12 +2192,6 @@ check('pistol frames report a muzzle for the flash', !!HANDS.pistol.kick.muzzle 
       }
       throw new Error(`no ${type} chain found`);
     };
-    const withSim = (h) => {
-      // the helpers above drive `g`; point them at this run
-      g.__swap = g;
-      return h;
-    };
-    void withSim;
     const worked = async (h, c, role, fn) => {
       const lv = h.levels[c[role][0]];
       const pr = lv.props[c[role][1]];
@@ -2288,6 +2297,9 @@ check('pistol frames report a muzzle for the flash', !!HANDS.pistol.kick.muzzle 
           if (m2 && !m2.taken) d.take(b, m2);
         }
         check('chains: the note is in the pack and readable', (h.player.inv.note ?? 0) === 1 && h.notes.some((n) => n.lines.join(' ').includes(c.code.join(' '))));
+        itemsM.useItem(h, 'note', { push() {}, say() {} });
+        check('chains: the note reads from the pack', !!h.reading && h.reading.lines.join(' ').includes(c.code.join(' ')));
+        h.reading = null;
         digits = c.code.join(' ');
         const pk = h.levels[0];
         void pk;

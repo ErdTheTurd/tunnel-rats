@@ -777,13 +777,13 @@ function darkness(w: number, h: number, cx: number, cy: number, lit: boolean, fl
   const d = dark.getContext('2d')!;
   d.globalCompositeOperation = 'source-over';
   d.clearRect(0, 0, w, h);
-  d.fillStyle = lit ? 'rgba(4,2,1,0.8)' : 'rgba(4,2,1,0.93)';
+  d.fillStyle = lit ? 'rgba(4,2,1,0.66)' : 'rgba(4,2,1,0.9)';
   d.fillRect(0, 0, w, h);
   d.globalCompositeOperation = 'destination-out';
-  const R = (lit ? 74 : 26) + flicker;
-  const rings = 7;
+  const R = (lit ? 112 : 34) + flicker;
+  const rings = 8;
   for (let i = 0; i < rings; i++) {
-    d.fillStyle = `rgba(0,0,0,${lit ? 0.2 : 0.3})`;
+    d.fillStyle = `rgba(0,0,0,${lit ? 0.17 : 0.3})`;
     d.beginPath();
     d.arc(cx, cy, R * (1 - i / rings), 0, Math.PI * 2);
     d.fill();

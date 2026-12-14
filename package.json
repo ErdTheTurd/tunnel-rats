@@ -14,7 +14,7 @@
     "verify:traps": "npm run build:preview && node scripts/browser-traps.mjs",
     "verify:gameplay": "npm run build:preview && node scripts/browser-gameplay.mjs",
     "verify:hands": "npm run build:preview && node scripts/browser-hands.mjs",
-    "verify:furniture": "npm run build:preview && node scripts/browser-furniture.mjs",
+    "verify:bench": "npm run build:preview && node scripts/browser-bench.mjs",
     "verify:missions": "npm run build:preview && node scripts/browser-missions.mjs"
   },
   "devDependencies": {

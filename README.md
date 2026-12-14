@@ -25,7 +25,8 @@ npm test
 | Look | Mouse: click the canvas to lock, Esc to release (that pauses). Up/down tilts the view. Look is applied every rendered frame, 0.0018 rad per mouse pixel on both axes, no smoothing or acceleration. | Drag anywhere on the view |
 | Turn (keyboard) | Left / right arrows | n/a |
 | Flashlight | F | LIGHT |
-| Use / take / search (pick up what the beam found, work the prop in front of you, open hatch / trapdoor, climb, pry, clip a noticed wire) | E | USE |
+| Use / take / search (pick up what the beam found, open the top-down view of the prop in front of you, open hatch / trapdoor, climb, pry, clip a noticed wire) | E | USE |
+| Back out of a prop's top-down view (the mouse is free there; the next click on the world re-locks it) | Esc, E or right-click | X button, or USE |
 | Strike: punch, or knife stab if you carry one; a silent takedown if an unaware hunter is right in front of you with his back to you | V | HIT (tap) |
 | Shove (makes space, stuns) | G | HIT (hold) |
 | Pack (pauses the game; arrows / WASD move, E or Enter uses) | Tab or I | PACK |
@@ -59,7 +60,7 @@ npm run verify:browser # builds preview/, drives it in Chromium at 1280x800 and 
 npm run verify:traps    # stances, jump and the trap roster at 1280x800 and 390x844 (screenshots to /opt/cursor/artifacts)
 npm run verify:gameplay # enemy in the beam, hatch/trapdoor, trap blast, game over -> title (+ reduced motion)
 npm run verify:hands    # hands in every stance, fire and reach, plus trap readability in the beam
-npm run verify:furniture # controls card, search prompts, searched props, close-up papers, booby-trapped crate (screenshots to /opt/cursor/artifacts)
+npm run verify:bench    # the top-down prop view with a real mouse and a finger: drawers, well crank, key and lock chains, mouse look after leaving (screenshots to /opt/cursor/artifacts)
 npm run verify:missions # title -> briefing -> descent -> mission HUDs -> complete screen, desktop + mobile
 ```
 
@@ -127,25 +128,45 @@ used: rounds, bandages, matches and batteries (torch time), knife, wire cutters,
 and the mission items. The torch battery drains only while lit. Punching, stabbing, shoving and takedowns
 are quiet (a pistol shot is loud) and use their own hand frames.
 
-## Furniture
+## Furniture: the top-down view
 
-E works on the props that make a room read as a room, with a prompt when you are close and facing
-one (`E: SEARCH DESK`, `E: CHECK POT`, `E: STUDY MAP`, `E: TUNE RADIO`):
+E on a prop (desk, crate, shelf, bunk, map table, kitchen table, pot, stove, radio, the wells, and the
+chain pieces below) lets go of the mouse and opens a hand-drawn top-down close view of it, lit by your
+torch (the circle follows the cursor; with the torch off you work by feel in a tiny glow). The cursor is a
+hand. Everything is click and drag, or touch and drag:
 
-- Crates, shelves, bunks and desks are searched. Hands are busy for about a second (you cannot move or
-  shoot), and the rummaging is heard within a few steps of tunnel. Loot is seeded per level: rounds,
-  batteries, bandages, matches, or nothing. Searched props stay searched: open drawer, lid propped
-  aside, shelf ransacked, blanket dragged back.
-- Rice pots and kitchen tables are eaten from, once, for a little health (and a noisy tipped pot).
-  Stoves hold warm ash and sometimes matches, then bank to dull coals.
-- Map tables show a pencil sketch of the current level. Officer and radio desks hold papers that open as
-  a close-up after the search; the world keeps running while you read. E puts the paper away.
-- Radios can be tuned any number of times, and the static carries.
+- Slide drawers open, lift lids and plates, shove papers, straw, rags, jars, pillows and pot lids aside to
+  uncover what is under them, drag an item (or a bowl of rice) to the PACK strip along the bottom edge to
+  take it. Tap a document to read it, tap again to turn it over. Radios have a dial you turn in a circle
+  and a battery hatch.
+- Each prop type has its own layout, and what is in it and where varies with the mission seed.
+- Esc, E or right-click backs out; the X in the corner works for touch. Pointer lock re-engages on the next
+  click, the look accumulator is cleared on the way in and out, so the view never jumps.
+- The world keeps running. Moving a drawer, a lid or a jar is heard by hunters nearby (the same noise
+  system as everything else), an approaching hunter tints the screen edges red, and taking a hit throws you
+  out of the view.
+- Booby traps keep working: a wired lid, drawer or jar shows its thread in the view. Drag across the wire
+  to clip it (silent with cutters, a bell without) before you pull the piece it is tied to; pull first and it goes
+  off for half a normal blast.
+- Rice pots and kitchen tables heal once; stoves hold warm ash and sometimes matches; map tables show a
+  sketch of the level; radios can be tuned any number of times and the static carries.
 - In `intel_docs` the orders may be in the officer's desk instead of the tin box, and in `hospital_intel`
   a ward shelf holds a set of papers; either counts toward the objective.
-- Some crates, desks and shelves are wired with a grenade tin. With the torch on and pointed at it you
-  see the thread and the prompt becomes `E: CLIP THE WIRE` (silent with cutters). Lift the lid
-  unnoticed and it goes off for half a normal blast, loud enough for the whole level.
+
+### Key and lock chains
+
+Each run seeds two to four multi-step puzzles (from the mission seed, so they differ every run and repeat for
+a given seed). Locked pieces show a keyhole or padlock, rattle when you try them, and open only for the right item
+from your pack; there are no hint banners.
+
+- Well key: crank a bucket down a well (drag in circles on the crank) to the water, wind it back, and a brass
+  key rides up in it. Tap the lock with the key in your pack to open a locked desk drawer or a footlocker.
+- Combination: a smudged supply memo (in a desk, crate, shelf or bunk, sometimes under other papers) gives
+  three digits. Turn the three wheels of a strongbox below (drag up or down) to open it.
+- Map and panel: a folded sketch marks a loose wall panel on one level. Slide the board and the cache is behind it.
+- Radio digits: tune a radio to the middle station and a voice counts the digits for a strongbox on the lower level.
+- Chains pay out extra batteries, bandages, ammo, wire cutters, matches, intel documents on the intel missions,
+  and the iron key for the barred hatch on the POW mission. Notes you pick up can be read from the pack.
 
 ## Briefing voice
 
