@@ -53,6 +53,9 @@ function heldOnly(frame: InputFrame): InputFrame {
     flashlightPressed: false,
     firePressed: false,
     interactPressed: false,
+    jumpPressed: false,
+    stanceDownPressed: false,
+    stanceUpPressed: false,
     startPressed: false,
     mutePressed: false,
   };
@@ -101,6 +104,9 @@ for (const [id, label] of [
   ['btn-light', 'LIGHT'],
   ['btn-clip', 'USE'],
   ['btn-fire', 'FIRE'],
+  ['btn-jump', 'JUMP'],
+  ['btn-up', 'UP'],
+  ['btn-down', 'DOWN'],
 ] as const) {
   const el = document.getElementById(id);
   if (el) el.style.backgroundImage = `url(${textToDataUrl(label, '#e6d8b8', 2, '#120a07')})`;

@@ -13,6 +13,10 @@ export type SimEvent =
   | { type: 'pickup'; item: PropKind }
   | { type: 'level_change' }
   | { type: 'melee_hit' }
+  | { type: 'jump' }
+  | { type: 'land' }
+  | { type: 'stance'; stance: number }
+  | { type: 'buzz'; pan: number; vol: number }
   | { type: 'enemy_sound'; kind: EnemySound; pan: number; vol: number }
   | { type: 'enemy_die'; pan: number; vol: number }
   | { type: 'enemy_hit'; pan: number }
@@ -23,7 +27,20 @@ export type SimEvent =
   | { type: 'die' }
   | { type: 'flashlight_toggle'; on: boolean };
 
-export type TrapKind = 'tripwire' | 'grenade' | 'punji';
+export type TrapKind =
+  | 'tripwire'
+  | 'grenade'
+  | 'punji'
+  | 'mace'
+  | 'whip'
+  | 'arrow'
+  | 'canwire'
+  | 'deadfall'
+  | 'viper'
+  | 'hornets'
+  | 'collapse'
+  | 'nail'
+  | 'flood';
 export type EnemySound = 'step' | 'scrape' | 'whisper';
 export type DoorKind = 'hatch' | 'floor' | 'ceiling';
 export type EnemyState = 'patrol' | 'investigate' | 'chase' | 'search' | 'dead';
@@ -44,6 +61,9 @@ export interface Door {
   /** Trapdoors: the level and door index this one connects to. */
   link: { level: number; door: number } | null;
   hinted?: boolean;
+  /** A spike board waits below this trapdoor until it is levered out. */
+  spikes?: boolean;
+  spikeSeen?: boolean;
 }
 
 export interface Enemy {
@@ -84,6 +104,12 @@ export interface Trap {
   armed: boolean;
   noticed: boolean;
   triggered?: boolean;
+  /** Seconds until a delayed trap lands (mace, deadfall, arrow). 0 when idle. */
+  pending?: number;
+  /** Seconds since it went off, for animation. */
+  firedT?: number;
+  /** Flooded tunnel: the cells that fill. */
+  region?: { x: number; y: number }[];
   kind: TrapKind;
   /** Axis the wire runs along. Stakes sit in the walls at both ends. */
   axis: 'x' | 'y';
@@ -150,6 +176,17 @@ export interface PlayerState {
   /** Advances with distance crawled; drives bob, sway and arm cycle. */
   crawlPhase: number;
   hasBar: boolean;
+  /** 0 crawl, 1 crouch, 2 stand. */
+  stance: 0 | 1 | 2;
+  /** Smoothed eye height above the floor. */
+  eye: number;
+  /** Height above the floor during a hop, and its vertical speed. */
+  jumpH: number;
+  jumpV: number;
+  poisonT: number;
+  slowT: number;
+  swarmT: number;
+  floodT: number;
   /** Seconds since the player last made a loud move; used for stealth. */
   stillT: number;
   noiseT: number;
@@ -196,6 +233,9 @@ export interface InputFrame {
   flashlightPressed: boolean;
   firePressed: boolean;
   interactPressed: boolean;
+  jumpPressed?: boolean;
+  stanceDownPressed?: boolean;
+  stanceUpPressed?: boolean;
   startPressed: boolean;
   mutePressed: boolean;
 }

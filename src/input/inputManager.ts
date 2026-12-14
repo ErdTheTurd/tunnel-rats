@@ -10,6 +10,9 @@ export class InputManager {
   private flashlightPressed = false;
   private firePressed = false;
   private interactPressed = false;
+  private jumpPressed = false;
+  private stanceDownPressed = false;
+  private stanceUpPressed = false;
   private startPressed = false;
   private mutePressed = false;
   private pointerLocked = false;
@@ -144,6 +147,15 @@ export class InputManager {
     bind('btn-clip', () => {
       this.interactPressed = true;
     });
+    bind('btn-jump', () => {
+      this.jumpPressed = true;
+    });
+    bind('btn-up', () => {
+      this.stanceUpPressed = true;
+    });
+    bind('btn-down', () => {
+      this.stanceDownPressed = true;
+    });
   }
 
   private onKeyDown = (e: KeyboardEvent): void => {
@@ -154,9 +166,10 @@ export class InputManager {
     if (e.code === 'KeyE') this.interactPressed = true;
     if (e.code === 'KeyM') this.mutePressed = true;
     if (e.code === 'Enter' || e.code === 'Space') this.startPressed = true;
-    if (e.code === 'KeyR' || e.code === 'ControlLeft' || e.code === 'ControlRight') {
-      this.firePressed = true;
-    }
+    if (e.code === 'KeyR') this.firePressed = true;
+    if (e.code === 'Space') this.jumpPressed = true;
+    if (e.code === 'KeyC' || e.code === 'ControlLeft' || e.code === 'ControlRight') this.stanceDownPressed = true;
+    if (e.code === 'KeyX') this.stanceUpPressed = true;
   };
 
   private onKeyUp = (e: KeyboardEvent): void => {
@@ -219,7 +232,7 @@ export class InputManager {
     const k = this.keys;
     const forward = (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) - (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0) - this.stickY;
     const strafe = (k.has('KeyD') ? 1 : 0) - (k.has('KeyA') ? 1 : 0) + this.stickX;
-    const turn = (k.has('ArrowRight') || k.has('KeyC') ? 1 : 0) - (k.has('ArrowLeft') || k.has('KeyQ') ? 1 : 0);
+    const turn = (k.has('ArrowRight') ? 1 : 0) - (k.has('ArrowLeft') ? 1 : 0);
 
     // Shift: creep. Half speed makes a lot less noise.
     const creep = k.has('ShiftLeft') || k.has('ShiftRight') ? 0.5 : 1;
@@ -232,6 +245,9 @@ export class InputManager {
       flashlightPressed: this.flashlightPressed,
       firePressed: this.firePressed,
       interactPressed: this.interactPressed,
+      jumpPressed: this.jumpPressed,
+      stanceDownPressed: this.stanceDownPressed,
+      stanceUpPressed: this.stanceUpPressed,
       startPressed: this.startPressed,
       mutePressed: this.mutePressed,
     };
@@ -242,6 +258,9 @@ export class InputManager {
     this.firePressed = false;
     this.interactPressed = false;
     this.startPressed = false;
+    this.jumpPressed = false;
+    this.stanceDownPressed = false;
+    this.stanceUpPressed = false;
     this.mutePressed = false;
     void this.root;
     return frame;

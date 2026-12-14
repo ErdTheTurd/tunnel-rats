@@ -38,3 +38,16 @@ export const MUTE_KEY = 'tunnel_rats_muted_v1';
 
 /** Current schema. Future unknown versions must still load known fields. */
 export const SAVE_VERSION = 1;
+
+/** Stances: 0 crawl, 1 crouch, 2 stand. */
+export const STANCE_EYE = [0.25, 0.38, 0.52] as const;
+export const STANCE_SPEED = [0.72, 0.88, 1.02] as const;
+/** Floor-to-ceiling clearance needed to hold each stance (eye + headroom). */
+export const STANCE_CLEARANCE = [0.4, 0.56, 0.78] as const;
+/** Noise radius (tunnel steps) at full speed and when creeping, per stance. */
+export const STANCE_NOISE_LOUD = [4.5, 6, 8] as const;
+export const STANCE_NOISE_SOFT = [1.8, 2.6, 3.6] as const;
+export const JUMP_VELOCITY = 1.7;
+export const JUMP_GRAVITY = 3.6;
+/** Highest step (world units) walked up without jumping. */
+export const STEP_HEIGHT = 0.16;

@@ -100,8 +100,9 @@ body:not([data-mode='playing']) #touch-controls {
   position: absolute;
   right: max(10px, env(safe-area-inset-right));
   bottom: calc(max(10px, env(safe-area-inset-bottom)) + 122px);
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(3, 40px);
   gap: 8px;
 }
 
