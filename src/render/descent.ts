@@ -2,6 +2,7 @@ import { DESCENT_CLICK, DESCENT_DURATION } from '../game/constants';
 import { DESCENT_CLEARING_END } from '../game/cutscene';
 import { missionDef } from '../game/missions';
 import type { SimState } from '../game/types';
+import { drawDescentCaptions } from './captions';
 import { drawText, textWidth } from './font';
 import { PAL } from './palette';
 import { layoutScene, SH, SW } from './sceneLayout';
@@ -507,18 +508,7 @@ export class Descent {
       g.fillRect(0, L.dy + L.dh - L.bar, w, L.bar);
     }
     const sh = PAL.textShadow;
-    const name = state.mission ? missionDef(state.mission.id).name : '';
-    if (t > 0.3 && t < 4.2) {
-      const a = Math.min(1, (t - 0.3) / 0.6) * Math.min(1, (4.2 - t) / 0.6);
-      const sc = w >= 380 ? 2 : 1;
-      const lbl = 'DUSK. THE HATCH.';
-      const y = L.portrait ? L.dy + L.dh + 14 : L.dy + L.dh - L.bar - 12 * sc - 6;
-      g.globalAlpha = a;
-      drawText(g, lbl, Math.floor((w - textWidth(lbl, sc)) / 2), y, PAL.text, sc, sh);
-      const nw = textWidth(name, 1);
-      drawText(g, name, Math.floor((w - nw) / 2), y + 10 * sc + 2, PAL.amber, 1, sh);
-      g.globalAlpha = 1;
-    }
+    drawDescentCaptions(g, w, L, t, state.mission ? missionDef(state.mission.id).name : '', reduced);
     const skip = 'ANY KEY TO SKIP';
     if (t > 0.8 && t < DESCENT_DURATION - 0.6) drawText(g, skip, w - textWidth(skip, 1) - 6, h - 12, PAL.textDim, 1, sh);
     const fadeIn = Math.min(1, t / 0.6);

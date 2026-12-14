@@ -8,7 +8,7 @@ import { deflateSync } from 'node:zlib';
 import { pathToFileURL } from 'node:url';
 
 const font = await import(pathToFileURL('/tmp/tunnel-rats-test/render/font.mjs').href);
-const { glyphOf, glyphAscii, GLYPH_W, GLYPH_H, GLYPH_ADVANCE, LINE_HEIGHT, drawText, textWidth } = font;
+const { glyphOf, glyphAscii, GLYPH_W, GLYPH_H, LINE_HEIGHT, drawText, textWidth, glyphPositions } = font;
 
 const lines = [
   'ABCDEFGHIJKLMNOPQRSTUVWXYZ',
@@ -34,11 +34,13 @@ lines.forEach((l, i) => drawText(ctx, l, pad, pad + i * LINE_HEIGHT * scale, '#e
 // Read every glyph back out of the raster and compare with the table.
 let bad = null;
 lines.forEach((l, li) => {
+  const pos = glyphPositions(l);
   [...l].forEach((ch, ci) => {
+    if (ch === ' ') return;
     const g = glyphOf(ch) ?? glyphOf('?');
     for (let r = 0; r < GLYPH_H; r++) {
       for (let c = 0; c < GLYPH_W; c++) {
-        const x = pad + ci * GLYPH_ADVANCE * scale + c * scale + 1;
+        const x = pad + (pos.xs[ci] + c) * scale + 1;
         const y = pad + li * LINE_HEIGHT * scale + r * scale + 1;
         const on = rgba[(y * W + x) * 4] > 100;
         if (on !== Boolean((g[r] >> (GLYPH_W - 1 - c)) & 1)) bad = bad ?? `${ch} r${r} c${c}`;

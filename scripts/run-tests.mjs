@@ -1552,9 +1552,33 @@ const mirrorOk = [...'AHIMOTUVWXY'].every((ch) => {
 check('symmetric letters are symmetric', mirrorOk);
 
 check('textWidth is even-spaced', textWidth('ABC', 1) === 17 && textWidth('ABC', 2) === 34 && textWidth('', 1) === 0, textWidth('ABC', 1));
+check('kerning pulls TA, AT, LT together', textWidth('TA', 1) < textWidth('TH', 1) && textWidth('LT', 1) < textWidth('LH', 1) && textWidth('AT', 1) < textWidth('AH', 1), [textWidth('TA'), textWidth('TH')]);
+check('punctuation is tight and tracking widens', textWidth('A.', 1) < textWidth('AB', 1) && textWidth('AB', 1, 1) === textWidth('AB', 1) + 1, [textWidth('A.'), textWidth('AB')]);
+
+// --- display font ---
+const disp = await import(pathToFileURL('/tmp/tunnel-rats-test/render/display.mjs').href);
+const dAll = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,:!?\'-/';
+const dBad = [...dAll].filter((c) => {
+  const g = disp.displayGlyph(c);
+  return !g || g.length !== disp.DISPLAY_H || g.some((r) => r.length !== g[0].length || /[^#.]/.test(r));
+});
+check('display glyphs are 11 rows with even rows', dBad.length === 0, dBad);
+const dSeen = new Map();
+let dDup = null;
+for (const c of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789') {
+  const k = disp.displayGlyph(c).join('/');
+  if (dSeen.has(k)) dDup = dSeen.get(k) + '/' + c;
+  dSeen.set(k, c);
+}
+check('display letters+digits are unique', dDup === null, dDup);
+check('display covers the caption strings', [...'DUSK. THE HATCH. TUNNEL KEEP LOW. KEEP QUIET. TUNNEL RATS DAYLIGHT YOU DID NOT MAKE IT MISSION COMPLETE PAUSED'].every((c) => disp.hasDisplayGlyph(c)));
+check('measureDisplay scales and tracks', disp.measureDisplay('TUNNEL', 2) === 2 * disp.measureDisplay('TUNNEL', 1) && disp.measureDisplay('TT', 1, 4) === disp.measureDisplay('TT', 1, 2) + 2);
+const dCalls = [];
+const dw = disp.drawDisplay({ fillStyle: '', fillRect: (...a) => dCalls.push(a) }, 'IO', 10, 20, { scale: 2, align: 'center' });
+check('drawDisplay returns width and stays near the anchor', dw === disp.measureDisplay('IO', 2) && dCalls.length > 0 && dCalls.every((c) => c[0] >= 10 - dw / 2 - 1 && c[0] <= 10 + dw / 2 + 1 && c[1] >= 20), [dw, dCalls[0]]);
 const calls = [];
 drawText({ fillStyle: '', fillRect: (...a) => calls.push(a) }, 'I', 3, 4, '#fff', 2);
-check('drawText scales pixels and rounds origin', calls.length > 0 && calls.every((c) => c[2] === 2 && c[3] === 2 && c[0] >= 3 && c[1] >= 4), calls.slice(0, 2));
+check('drawText scales pixels and rounds origin', calls.length > 0 && calls.every((c) => c[2] % 2 === 0 && c[3] === 2 && c[0] >= 3 && c[1] >= 4), calls.slice(0, 2));
 check('wrapText respects width', wrapText('SLOW AND DELIBERATE CRAWL', 12).every((l) => l.length <= 12), wrapText('SLOW AND DELIBERATE CRAWL', 12));
 
 // every string the sim can show is renderable
