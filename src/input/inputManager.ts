@@ -1,10 +1,10 @@
-import { MOUSE_SENS, TOUCH_LOOK_SENS } from '../game/constants';
+import { MOUSE_SENS, PITCH_SENS_RATIO, TOUCH_LOOK_SENS } from '../game/constants';
 import type { InputFrame } from '../game/types';
 
 export class InputManager {
   private keys = new Set<string>();
-  private lookAccum = 0;
-  private turnTouch = 0;
+  private yawAccum = 0;
+  private pitchAccum = 0;
   private stickX = 0;
   private stickY = 0;
   private flashlightPressed = false;
@@ -13,8 +13,12 @@ export class InputManager {
   private startPressed = false;
   private mutePressed = false;
   private pointerLocked = false;
-  private lookDragging = false;
-  private lastLookX = 0;
+  /** Mouse drag-look, used only if the browser refuses pointer lock. */
+  private mouseDown = false;
+  private lockFailed = false;
+  private lookPointer: number | null = null;
+  private lastX = 0;
+  private lastY = 0;
   touchEnabled = false;
 
   constructor(
@@ -23,25 +27,37 @@ export class InputManager {
   ) {
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
-    canvas.addEventListener('click', this.onCanvasClick);
+    window.addEventListener('blur', () => this.keys.clear());
+    canvas.addEventListener('pointerdown', this.onPointerDown);
+    canvas.addEventListener('pointermove', this.onPointerMove);
+    canvas.addEventListener('pointerup', this.onPointerUp);
+    canvas.addEventListener('pointercancel', this.onPointerUp);
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     document.addEventListener('pointerlockchange', this.onLockChange);
-    document.addEventListener('mousemove', this.onMouseMove);
+    document.addEventListener('pointerlockerror', () => {
+      this.lockFailed = true;
+    });
 
     this.setupTouch();
     this.detectTouch();
     window.addEventListener('resize', () => this.detectTouch());
   }
 
-  private detectTouch(): void {
-    const coarse = window.matchMedia('(pointer: coarse)').matches;
-    const narrow = window.innerWidth <= 900;
-    this.touchEnabled = coarse || narrow;
+  get locked(): boolean {
+    return this.pointerLocked;
+  }
+
+  private setTouch(on: boolean): void {
+    this.touchEnabled = on;
     const el = document.getElementById('touch-controls');
     if (el) {
-      el.classList.toggle('hidden', !this.touchEnabled);
-      el.setAttribute('aria-hidden', this.touchEnabled ? 'false' : 'true');
+      el.classList.toggle('hidden', !on);
+      el.setAttribute('aria-hidden', on ? 'false' : 'true');
     }
+  }
+
+  private detectTouch(): void {
+    if (window.matchMedia('(pointer: coarse)').matches) this.setTouch(true);
   }
 
   private setupTouch(): void {
@@ -50,7 +66,7 @@ export class InputManager {
     const base = document.getElementById('stick-base');
     if (stickZone && knob && base) {
       let activeId: number | null = null;
-      const maxR = 40;
+      const maxR = 36;
       const update = (cx: number, cy: number, clientX: number, clientY: number) => {
         let dx = clientX - cx;
         let dy = clientY - cy;
@@ -85,67 +101,25 @@ export class InputManager {
       stickZone.addEventListener('pointercancel', reset);
     }
 
-    const btnLight = document.getElementById('btn-light');
-    const btnFire = document.getElementById('btn-fire');
-    const btnClip = document.getElementById('btn-clip');
-    const btnLook = document.getElementById('btn-look');
-    btnLight?.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
+    const bind = (id: string, fn: () => void) => {
+      document.getElementById(id)?.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        fn();
+      });
+    };
+    bind('btn-light', () => {
       this.flashlightPressed = true;
     });
-    btnFire?.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
+    bind('btn-fire', () => {
       this.firePressed = true;
     });
-    btnClip?.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
+    bind('btn-clip', () => {
       this.interactPressed = true;
-    });
-
-    // Look pad: hold LOOK and drag on canvas / look button area
-    btnLook?.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      this.lookDragging = true;
-      this.lastLookX = e.clientX;
-      btnLook.setPointerCapture(e.pointerId);
-    });
-    btnLook?.addEventListener('pointermove', (e) => {
-      if (!this.lookDragging) return;
-      const dx = e.clientX - this.lastLookX;
-      this.lastLookX = e.clientX;
-      this.lookAccum += dx * TOUCH_LOOK_SENS * 60;
-    });
-    btnLook?.addEventListener('pointerup', () => {
-      this.lookDragging = false;
-    });
-
-    // Also allow look drag on right half of canvas for touch
-    this.canvas.addEventListener(
-      'pointerdown',
-      (e) => {
-        if (!this.touchEnabled || e.pointerType === 'mouse') return;
-        if (e.clientX > window.innerWidth * 0.45) {
-          this.lookDragging = true;
-          this.lastLookX = e.clientX;
-          this.canvas.setPointerCapture(e.pointerId);
-        } else {
-          this.startPressed = true;
-        }
-      },
-      { passive: false },
-    );
-    this.canvas.addEventListener('pointermove', (e) => {
-      if (!this.lookDragging || e.pointerType === 'mouse') return;
-      const dx = e.clientX - this.lastLookX;
-      this.lastLookX = e.clientX;
-      this.lookAccum += dx * TOUCH_LOOK_SENS * 60;
-    });
-    this.canvas.addEventListener('pointerup', () => {
-      if (this.touchEnabled) this.lookDragging = false;
     });
   }
 
   private onKeyDown = (e: KeyboardEvent): void => {
+    if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
     if (e.repeat) return;
     this.keys.add(e.code);
     if (e.code === 'KeyF') this.flashlightPressed = true;
@@ -161,39 +135,81 @@ export class InputManager {
     this.keys.delete(e.code);
   };
 
-  private onCanvasClick = (): void => {
+  private onPointerDown = (e: PointerEvent): void => {
     this.startPressed = true;
-    if (!this.touchEnabled) {
-      this.canvas.requestPointerLock?.();
+    if (e.pointerType === 'mouse') {
+      this.mouseDown = true;
+      if (!this.pointerLocked && !this.lockFailed) {
+        try {
+          const r = this.canvas.requestPointerLock?.() as unknown;
+          if (r && typeof (r as Promise<void>).catch === 'function') {
+            (r as Promise<void>).catch(() => {
+              this.lockFailed = true;
+            });
+          }
+        } catch {
+          this.lockFailed = true;
+        }
+      }
+      this.lastX = e.clientX;
+      this.lastY = e.clientY;
+      return;
+    }
+    this.setTouch(true);
+    if (this.lookPointer === null) {
+      this.lookPointer = e.pointerId;
+      this.lastX = e.clientX;
+      this.lastY = e.clientY;
+      this.canvas.setPointerCapture(e.pointerId);
     }
   };
+
+  private onPointerMove = (e: PointerEvent): void => {
+    if (e.pointerType === 'mouse') {
+      if (this.pointerLocked) {
+        this.applyMouse(e.movementX, e.movementY);
+      } else if (this.mouseDown && this.lockFailed) {
+        this.applyMouse(e.clientX - this.lastX, e.clientY - this.lastY);
+      }
+      this.lastX = e.clientX;
+      this.lastY = e.clientY;
+      return;
+    }
+    if (this.lookPointer !== e.pointerId) return;
+    const dx = e.clientX - this.lastX;
+    const dy = e.clientY - this.lastY;
+    this.lastX = e.clientX;
+    this.lastY = e.clientY;
+    this.yawAccum += dx * TOUCH_LOOK_SENS;
+    this.pitchAccum += -dy * TOUCH_LOOK_SENS * PITCH_SENS_RATIO;
+  };
+
+  private onPointerUp = (e: PointerEvent): void => {
+    if (e.pointerType === 'mouse') this.mouseDown = false;
+    else if (this.lookPointer === e.pointerId) this.lookPointer = null;
+  };
+
+  private applyMouse(dx: number, dy: number): void {
+    this.yawAccum += dx * MOUSE_SENS;
+    this.pitchAccum += -dy * MOUSE_SENS * PITCH_SENS_RATIO;
+  }
 
   private onLockChange = (): void => {
     this.pointerLocked = document.pointerLockElement === this.canvas;
   };
 
-  private onMouseMove = (e: MouseEvent): void => {
-    if (!this.pointerLocked) return;
-    this.lookAccum += e.movementX * MOUSE_SENS * 60;
-  };
-
   sample(): InputFrame {
-    const forward =
-      (this.keys.has('KeyW') || this.keys.has('ArrowUp') ? 1 : 0) -
-      (this.keys.has('KeyS') || this.keys.has('ArrowDown') ? 1 : 0) -
-      this.stickY;
-    const strafe =
-      (this.keys.has('KeyD') || this.keys.has('ArrowRight') ? 1 : 0) -
-      (this.keys.has('KeyA') || this.keys.has('ArrowLeft') ? 1 : 0) +
-      this.stickX;
-    const turn =
-      (this.keys.has('KeyQ') ? -1 : 0) + (this.keys.has('KeyC') ? 1 : 0) + this.turnTouch;
+    const k = this.keys;
+    const forward = (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) - (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0) - this.stickY;
+    const strafe = (k.has('KeyD') ? 1 : 0) - (k.has('KeyA') ? 1 : 0) + this.stickX;
+    const turn = (k.has('ArrowRight') || k.has('KeyC') ? 1 : 0) - (k.has('ArrowLeft') || k.has('KeyQ') ? 1 : 0);
 
     const frame: InputFrame = {
       forward: clamp(forward, -1, 1),
       strafe: clamp(strafe, -1, 1),
-      turn: clamp(turn, -1, 1),
-      lookDelta: this.lookAccum,
+      turn,
+      lookDelta: this.yawAccum,
+      pitchDelta: this.pitchAccum,
       flashlightPressed: this.flashlightPressed,
       firePressed: this.firePressed,
       interactPressed: this.interactPressed,
@@ -201,13 +217,13 @@ export class InputManager {
       mutePressed: this.mutePressed,
     };
 
-    this.lookAccum = 0;
+    this.yawAccum = 0;
+    this.pitchAccum = 0;
     this.flashlightPressed = false;
     this.firePressed = false;
     this.interactPressed = false;
     this.startPressed = false;
     this.mutePressed = false;
-    this.turnTouch = 0;
     void this.root;
     return frame;
   }
@@ -216,7 +232,6 @@ export class InputManager {
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
     document.removeEventListener('pointerlockchange', this.onLockChange);
-    document.removeEventListener('mousemove', this.onMouseMove);
   }
 }
 

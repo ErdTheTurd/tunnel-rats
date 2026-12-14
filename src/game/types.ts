@@ -24,6 +24,22 @@ export interface Trap {
   armed: boolean;
   noticed: boolean;
   kind: 'tripwire';
+  /** Axis the wire runs along. Stakes sit in the walls at both ends. */
+  axis: 'x' | 'y';
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+export type PropKind = 'crate' | 'canteen' | 'root';
+
+export interface Prop {
+  kind: PropKind;
+  x: number;
+  y: number;
+  /** Collision radius; 0 = walk-through. */
+  solidR: number;
 }
 
 export interface ListenPoint {
@@ -37,6 +53,12 @@ export interface TunnelMap {
   width: number;
   height: number;
   cells: CellKind[];
+  /** Per-cell floor / ceiling height at cell centre (world units). Walls hold the blur of their neighbours. */
+  floorZ: number[];
+  ceilZ: number[];
+  /** Wall texture variant per cell. */
+  wallTex: number[];
+  props: Prop[];
   spawnX: number;
   spawnY: number;
   spawnAngle: number;
@@ -53,6 +75,12 @@ export interface PlayerState {
   flashlightOn: boolean;
   pistolCd: number;
   crawling: boolean;
+  /** Vertical look as a y-shear amount (radians-ish, small). */
+  pitch: number;
+  /** Floor height under the player, smoothed. */
+  z: number;
+  /** Advances with distance crawled; drives bob, sway and arm cycle. */
+  crawlPhase: number;
 }
 
 export interface SimState {
@@ -75,7 +103,10 @@ export interface InputFrame {
   forward: number;
   strafe: number;
   turn: number;
+  /** Yaw change in radians for this frame (mouse / touch drag). */
   lookDelta: number;
+  /** Pitch change in radians for this frame; optional. */
+  pitchDelta?: number;
   flashlightPressed: boolean;
   firePressed: boolean;
   interactPressed: boolean;

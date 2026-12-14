@@ -1,8 +1,10 @@
 import { hexRgb, PAL } from './palette';
 
-const TEX_SIZE = 64;
+export const TEX_W = 64;
+const N = TEX_W;
 
-/** 4×4 Bayer matrix for ordered dither (values 0..15). */
+type RGB = [number, number, number];
+
 const BAYER4 = [
   [0, 8, 2, 10],
   [12, 4, 14, 6],
@@ -10,112 +12,310 @@ const BAYER4 = [
   [15, 7, 13, 5],
 ];
 
-function setPixel(
-  data: Uint8ClampedArray,
-  x: number,
-  y: number,
-  r: number,
-  g: number,
-  b: number,
-): void {
-  const i = (y * TEX_SIZE + x) * 4;
-  data[i] = r;
-  data[i + 1] = g;
-  data[i + 2] = b;
-  data[i + 3] = 255;
+function rng(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
 }
 
-function pickRamp(
-  ramp: [number, number, number][],
-  t: number,
-  x: number,
-  y: number,
-): [number, number, number] {
-  const n = ramp.length - 1;
+/** Tileable value noise with `period` lattice cells across the texture. */
+function noiseField(seed: number, period: number): Float32Array {
+  const r = rng(seed);
+  const lat = new Float32Array(period * period);
+  for (let i = 0; i < lat.length; i++) lat[i] = r();
+  const out = new Float32Array(N * N);
+  const step = N / period;
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const gx = x / step;
+      const gy = y / step;
+      const x0 = Math.floor(gx) % period;
+      const y0 = Math.floor(gy) % period;
+      const x1 = (x0 + 1) % period;
+      const y1 = (y0 + 1) % period;
+      let fx = gx - Math.floor(gx);
+      let fy = gy - Math.floor(gy);
+      fx = fx * fx * (3 - 2 * fx);
+      fy = fy * fy * (3 - 2 * fy);
+      const a = lat[y0 * period + x0]!;
+      const b = lat[y0 * period + x1]!;
+      const c = lat[y1 * period + x0]!;
+      const d = lat[y1 * period + x1]!;
+      out[y * N + x] = (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy;
+    }
+  }
+  return out;
+}
+
+const wrap = (v: number) => ((v % N) + N) % N;
+
+class Tex {
+  readonly data = new Uint8ClampedArray(N * N * 4);
+  set(x: number, y: number, c: RGB): void {
+    const i = (wrap(y) * N + wrap(x)) * 4;
+    this.data[i] = c[0];
+    this.data[i + 1] = c[1];
+    this.data[i + 2] = c[2];
+    this.data[i + 3] = 255;
+  }
+  get(x: number, y: number): RGB {
+    const i = (wrap(y) * N + wrap(x)) * 4;
+    return [this.data[i]!, this.data[i + 1]!, this.data[i + 2]!];
+  }
+}
+
+const RAMP_CLAY: RGB[] = [PAL.lat1, PAL.lat2, PAL.lat3, PAL.lat4, PAL.lat5, PAL.lat6].map(hexRgb) as RGB[];
+
+function ramp(r: RGB[], t: number, x: number, y: number): RGB {
+  const n = r.length - 1;
   const f = Math.max(0, Math.min(0.999, t)) * n;
   const i0 = f | 0;
   const frac = f - i0;
-  const threshold = (BAYER4[y & 3]![x & 3]! + 0.5) / 16;
-  return frac > threshold ? ramp[i0 + 1]! : ramp[i0]!;
+  const th = (BAYER4[y & 3]![x & 3]! + 0.5) / 16;
+  return frac > th ? r[i0 + 1]! : r[i0]!;
 }
 
 /**
- * Clay wall: horizontal strata, chunky clusters, root/crack lines,
- * 5-color ramp + ordered dither (not per-pixel noise speckles).
+ * Clods of packed laterite: two octaves of blobby noise, embossed from the
+ * upper left so lumps catch light, banded into a 6-step brick-red ramp.
  */
-export function makeWallTexture(_seed = 1): ImageData {
-  const img = new ImageData(TEX_SIZE, TEX_SIZE);
-  const d = img.data;
-
-  const ramp: [number, number, number][] = [
-    hexRgb(PAL.clay0),
-    hexRgb(PAL.clay1),
-    hexRgb(PAL.clay2),
-    hexRgb(PAL.clay3),
-    hexRgb(PAL.oliveDark),
-  ];
-  const damp = hexRgb(PAL.damp);
-  const root = hexRgb(PAL.olive);
-
-  for (let y = 0; y < TEX_SIZE; y++) {
-    // Horizontal strata — slow vertical bands with gentle waviness
-    const stratum = ((y + ((y >> 3) & 1) * 2) % 14) / 14;
-    const band = 0.25 + stratum * 0.55;
-
-    for (let x = 0; x < TEX_SIZE; x++) {
-      let t = band;
-      // Soft horizontal shift per band (hand strata, not noise)
-      t += Math.sin((x + (y >> 2) * 3) * 0.08) * 0.04;
-
-      // Chunky clay clusters (blocky 4×4 / 8×4 regions)
-      const cx = x >> 3;
-      const cy = y >> 2;
-      const cluster = ((cx * 3 + cy * 5) % 7) / 7;
-      if (cluster > 0.72) t += 0.18;
-      else if (cluster < 0.18) t -= 0.12;
-
-      // Occasional damp patch (large rounded blob)
-      const dx = x - 20 - (cy % 3) * 12;
-      const dy = y - 28 - (cx % 2) * 16;
-      if (dx * dx + dy * dy < 90) t = Math.min(1, t + 0.12);
-
-      let col = pickRamp(ramp, t, x, y);
-
-      // Crack / bedding lines — sparse horizontal hairlines
-      if (y % 14 === 0 || y % 14 === 1) {
-        if ((x + y) % 3 !== 0) col = pickRamp(ramp, Math.min(1, t + 0.25), x, y);
-      }
-
-      // Vertical root threads (few, deliberate)
-      const rootX = 11 + (cy % 4) * 13;
-      if (x === rootX || x === rootX + 1) {
-        if ((y + cx) % 5 !== 0) col = root;
-      }
-      // Diagonal crack
-      if ((x + y * 2) % 37 === 0) col = damp;
-
-      setPixel(d, x, y, col[0], col[1], col[2]);
+function clayBase(t: Tex, seed: number, bias = 0): void {
+  const big = noiseField(seed, 4);
+  const mid = noiseField(seed + 11, 8);
+  const small = noiseField(seed + 23, 16);
+  const h = new Float32Array(N * N);
+  for (let i = 0; i < h.length; i++) h[i] = big[i]! * 0.45 + mid[i]! * 0.4 + small[i]! * 0.15;
+  const at = (x: number, y: number) => h[wrap(y) * N + wrap(x)]!;
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const emboss = (at(x - 1, y - 1) - at(x + 1, y + 1)) * 2.0;
+      // Faint bedding: gently tilted strata every ~13px
+      const strata = Math.sin((y + x * 0.12) * ((Math.PI * 2) / 16)) > 0.86 ? -0.1 : 0;
+      const v = 0.12 + (at(x, y) - 0.5) * 1.5 + emboss * 0.55 + strata + bias;
+      t.set(x, y, ramp(RAMP_CLAY, 0.18 + v * 0.62, x, y));
     }
   }
-  return img;
 }
 
-export function makeFloorTexture(_seed = 2): ImageData {
-  const img = new ImageData(TEX_SIZE, TEX_SIZE);
-  const d = img.data;
-  const ramp: [number, number, number][] = [
-    hexRgb(PAL.clay0),
-    hexRgb(PAL.clay1),
-    hexRgb(PAL.clay2),
-  ];
-  for (let y = 0; y < TEX_SIZE; y++) {
-    for (let x = 0; x < TEX_SIZE; x++) {
-      const t = 0.35 + ((y >> 3) % 3) * 0.12 + ((x >> 4) & 1) * 0.08;
-      const col = pickRamp(ramp, t, x, y);
-      setPixel(d, x, y, col[0] >> 1, col[1] >> 1, col[2] >> 1);
+function pebbles(t: Tex, seed: number, count: number): void {
+  const r = rng(seed);
+  const lit = hexRgb(PAL.lat4);
+  const mid = hexRgb(PAL.lat2);
+  const dark = hexRgb(PAL.lat0);
+  for (let i = 0; i < count; i++) {
+    const x = (r() * N) | 0;
+    const y = (r() * N) | 0;
+    const w = 2 + ((r() * 2) | 0);
+    t.set(x, y + 2, dark);
+    t.set(x + 1, y + 2, dark);
+    t.set(x + w, y + 1, dark);
+    for (let dx = 0; dx < w; dx++) {
+      t.set(x + dx, y, lit);
+      t.set(x + dx, y + 1, mid);
     }
   }
-  return img;
 }
 
-export const TEX_W = TEX_SIZE;
+/** Short curved pick gouges in sets of three, each with a lit upper lip. */
+function toolMarks(t: Tex, seed: number, sets: number): void {
+  const r = rng(seed);
+  const dark = hexRgb(PAL.lat0);
+  const shadow = hexRgb(PAL.lat1);
+  const lip = hexRgb(PAL.lat6);
+  for (let s = 0; s < sets; s++) {
+    const ox = (r() * N) | 0;
+    const oy = (r() * N) | 0;
+    const len = 7 + ((r() * 5) | 0);
+    for (let k = 0; k < 3; k++) {
+      for (let i = 0; i < len; i++) {
+        const x = ox + i + k * 4;
+        const y = oy + ((i * 0.55) | 0) - k * 2 + (i > len - 3 ? 1 : 0);
+        t.set(x, y, dark);
+        t.set(x, y + 1, shadow);
+        if (i % 2 === 0) t.set(x, y - 1, lip);
+      }
+    }
+  }
+}
+
+function damp(t: Tex, cx: number, cy: number, rw: number, rh: number, moss: boolean): void {
+  const wet0 = hexRgb(PAL.wet0);
+  const wet1 = hexRgb(PAL.wet1);
+  const m0 = hexRgb(PAL.moss0);
+  const m1 = hexRgb(PAL.moss1);
+  for (let y = cy - rh - 2; y <= cy + rh + 2; y++) {
+    for (let x = cx - rw - 2; x <= cx + rw + 2; x++) {
+      const dx = (x - cx) / rw;
+      const dy = (y - cy) / rh;
+      const d = dx * dx + dy * dy;
+      if (d > 1.15) continue;
+      const edge = d > 0.78;
+      const th = (BAYER4[wrap(y) & 3]![wrap(x) & 3]! + 0.5) / 16;
+      if (edge) {
+        if (th > 0.55) t.set(x, y, moss && dy > 0 ? m0 : wet1);
+      } else {
+        t.set(x, y, dy > 0.2 ? wet0 : wet1);
+        if (moss && dy > 0.35 && th > 0.7) t.set(x, y, m1);
+      }
+    }
+  }
+  // streak running down from the patch
+  for (let y = cy + rh; y < cy + rh + 14; y++) {
+    if ((y & 1) === 0 || y < cy + rh + 8) t.set(cx + ((y - cy) >> 3), y, wet0);
+  }
+}
+
+function rootLine(t: Tex, x0: number, y0: number, len: number, drift: number, thick: boolean): void {
+  const core = hexRgb(PAL.root2);
+  const body = hexRgb(PAL.root1);
+  const edge = hexRgb(PAL.root0);
+  let x = x0;
+  for (let i = 0; i < len; i++) {
+    const y = y0 + i;
+    x += Math.sin(i * 0.37 + drift) > 0.55 ? 1 : Math.sin(i * 0.37 + drift) < -0.55 ? -1 : 0;
+    t.set(x - 1, y, edge);
+    t.set(x + 1, y, edge);
+    t.set(x, y, i % 3 === 0 ? core : body);
+    if (thick) {
+      t.set(x + 1, y, body);
+      t.set(x + 2, y, edge);
+    }
+  }
+}
+
+function roots(t: Tex): void {
+  rootLine(t, 12, 0, 64, 0.4, true);
+  rootLine(t, 46, 0, 64, 2.1, false);
+  rootLine(t, 29, 4, 40, 4.2, false);
+  // fine side tendrils
+  const body = hexRgb(PAL.root1);
+  const edge = hexRgb(PAL.root0);
+  for (let i = 0; i < 10; i++) {
+    t.set(14 + i, 20 + (i >> 1), body);
+    t.set(14 + i, 21 + (i >> 1), edge);
+    t.set(40 - i, 34 + (i >> 1), body);
+    t.set(40 - i, 35 + (i >> 1), edge);
+  }
+}
+
+/** A squared timber post with a cap beam, grain lines, knots and nail heads. */
+function timber(t: Tex): void {
+  const c0 = hexRgb(PAL.wood0);
+  const c1 = hexRgb(PAL.wood1);
+  const c2 = hexRgb(PAL.wood2);
+  const c3 = hexRgb(PAL.wood3);
+  const postL = 22;
+  const postR = 41;
+  for (let y = 0; y < N; y++) {
+    for (let x = postL; x <= postR; x++) {
+      let c = c1;
+      if (x === postL || x === postR) c = c0;
+      else if (x === postL + 1) c = c3;
+      else if (x === postR - 1) c = c0;
+      else if ((x + (y >> 4)) % 5 === 0) c = c2;
+      else if ((x * 3 + (y >> 3)) % 7 === 0) c = c0;
+      t.set(x, y, c);
+    }
+  }
+  for (let x = 0; x < N; x++) {
+    for (let y = 0; y < 9; y++) {
+      let c = c1;
+      if (y === 0 || y === 8) c = c0;
+      else if (y === 1) c = c3;
+      else if (y === 2 || y === 5) c = c2;
+      if (x === 0 || x === N - 1) c = c0;
+      t.set(x, y, c);
+    }
+  }
+  // knots + nails
+  for (const [kx, ky] of [[29, 26], [35, 47]] as const) {
+    t.set(kx, ky, c0);
+    t.set(kx + 1, ky, c0);
+    t.set(kx - 1, ky + 1, c0);
+    t.set(kx, ky + 1, c3);
+    t.set(kx + 1, ky + 1, c0);
+    t.set(kx, ky + 2, c0);
+  }
+  t.set(27, 4, c3);
+  t.set(36, 4, c3);
+  t.set(27, 5, c0);
+  t.set(36, 5, c0);
+  // clay crumbs spilling down against the post
+  const lat3 = hexRgb(PAL.lat3);
+  for (let y = 9; y < 64; y += 7) {
+    t.set(postL - 1, y, lat3);
+    t.set(postR + 1, y + 3, lat3);
+  }
+}
+
+function makeWallVariant(variant: number): Uint8ClampedArray {
+  const t = new Tex();
+  const seed = 1000 + variant * 37;
+  if (variant === 3) clayBase(t, seed, -0.06);
+  else clayBase(t, seed, variant === 2 ? -0.03 : 0);
+  if (variant === 0) {
+    pebbles(t, 5, 9);
+  } else if (variant === 1) {
+    toolMarks(t, 17, 5);
+    pebbles(t, 6, 4);
+  } else if (variant === 2) {
+    pebbles(t, 7, 4);
+    roots(t);
+  } else if (variant === 3) {
+    pebbles(t, 8, 3);
+    damp(t, 22, 22, 13, 10, true);
+    damp(t, 48, 46, 8, 7, false);
+  } else if (variant === 4) {
+    timber(t);
+  }
+  return t.data;
+}
+
+function makeFloor(): Uint8ClampedArray {
+  const t = new Tex();
+  clayBase(t, 4000, -0.14);
+  // two shallow drag ruts from crawling, edge-lit
+  const lip = hexRgb(PAL.lat3);
+  for (let y = 0; y < N; y++) {
+    const x1 = 18 + Math.round(Math.sin(y * 0.11) * 2);
+    const x2 = 44 + Math.round(Math.sin(y * 0.09 + 1) * 2);
+    for (const x of [x1, x2]) {
+      t.set(x, y, hexRgb(PAL.lat1));
+      t.set(x + 1, y, hexRgb(PAL.lat1));
+      t.set(x - 1, y, lip);
+    }
+  }
+  pebbles(t, 31, 12);
+  damp(t, 50, 12, 9, 5, false);
+  return t.data;
+}
+
+function makeCeiling(): Uint8ClampedArray {
+  const t = new Tex();
+  clayBase(t, 7000, -0.2);
+  toolMarks(t, 41, 4);
+  // hanging fibres
+  rootLine(t, 8, 10, 14, 1, false);
+  rootLine(t, 40, 30, 20, 3, false);
+  pebbles(t, 12, 5);
+  return t.data;
+}
+
+export interface TextureSet {
+  walls: Uint8ClampedArray[];
+  floor: Uint8ClampedArray;
+  ceiling: Uint8ClampedArray;
+}
+
+export function makeTextureSet(): TextureSet {
+  return {
+    walls: [0, 1, 2, 3, 4].map(makeWallVariant),
+    floor: makeFloor(),
+    ceiling: makeCeiling(),
+  };
+}

@@ -42,52 +42,161 @@ function serve(dir) {
   });
 }
 
-async function capture(browser, name, viewport, url, mobile = false) {
+const check = (name, ok, info) => {
+  console.log(ok ? 'PASS' : 'FAIL', name, ok ? '' : JSON.stringify(info));
+  if (!ok) process.exitCode = 1;
+};
+
+const CURSOR = `
+  const dot = document.createElement('div');
+  dot.style.cssText = 'position:fixed;width:14px;height:14px;border:2px solid #fff;border-radius:50%;background:rgba(255,80,40,.6);pointer-events:none;z-index:99999;left:-50px;top:-50px;margin:-9px 0 0 -9px';
+  document.addEventListener('DOMContentLoaded', () => document.body.appendChild(dot));
+  window.__cur = (x, y) => { dot.style.left = x + 'px'; dot.style.top = y + 'px'; };
+`;
+
+async function desktop(browser, url, videoDir) {
+  const viewport = { width: 1280, height: 800 };
   const context = await browser.newContext({
     viewport,
     deviceScaleFactor: 1,
-    hasTouch: mobile,
-    isMobile: mobile,
+    ...(videoDir ? { recordVideo: { dir: videoDir, size: viewport } } : {}),
+  });
+  if (videoDir) await context.addInitScript(CURSOR);
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  const move = async (x, y, steps = 1) => {
+    await page.mouse.move(x, y, { steps });
+    await page.evaluate(([a, b]) => window.__cur?.(a, b), [x, y]);
+  };
+
+  await page.goto(url, { waitUntil: 'networkidle' });
+  await page.waitForTimeout(500);
+  const size = await page.evaluate(() => window.__tunnelRats.getRenderSize());
+  check('desktop internal res is 320x200 at 4x', size.w === 320 && size.h === 200 && size.scale === 4, size);
+  await move(640, 400, 6);
+  await page.screenshot({ path: join(outDir, 'title-desktop-1280x800.png') });
+
+  await page.mouse.click(640, 400);
+  await page.waitForTimeout(500);
+  check('click starts mission', (await page.evaluate(() => window.__tunnelRats.getMode())) === 'playing');
+  const locked = await page.evaluate(() => window.__tunnelRats.isLocked());
+  console.log('pointer lock held:', locked);
+
+  // Mouse look: yaw + clamped pitch.
+  const p0 = await page.evaluate(() => window.__tunnelRats.getPlayer());
+  for (let i = 0; i < 10; i++) await move(640 + (i + 1) * 12, 400 - (i + 1) * 6, 1);
+  await page.waitForTimeout(200);
+  const p1 = await page.evaluate(() => window.__tunnelRats.getPlayer());
+  check('mouse right turns view right', p1.angle - p0.angle > 0.1, { p0, p1 });
+  check('mouse up looks up', p1.pitch > 0.02, p1);
+  for (let i = 0; i < 40; i++) await move(640 + 130 + i, 340 - (i + 1) * 20, 1);
+  await page.waitForTimeout(200);
+  const p2 = await page.evaluate(() => window.__tunnelRats.getPlayer());
+  check('pitch stays inside +/-0.3', Math.abs(p2.pitch) <= 0.3 + 1e-6, p2);
+  await move(640, 400, 1);
+  for (let i = 0; i < 12; i++) await move(640, 400 + (i + 1) * 20, 1);
+  await page.waitForTimeout(150);
+  // Level the view for the gameplay shot.
+  for (let i = 0; i < 8; i++) await move(640, 400 - (i + 1) * 8, 1);
+
+  // Keyboard turn still works.
+  const a0 = (await page.evaluate(() => window.__tunnelRats.getPlayer())).angle;
+  await page.keyboard.down('ArrowLeft');
+  await page.waitForTimeout(400);
+  await page.keyboard.up('ArrowLeft');
+  const a1 = (await page.evaluate(() => window.__tunnelRats.getPlayer())).angle;
+  check('arrow left turns left', a1 < a0 - 0.2, { a0, a1 });
+
+  // Crawl down the shaft, flashlight on, hands visible.
+  await page.evaluate(() => window.__tunnelRats.pose(3.5, 1.5, Math.PI / 2));
+  await page.keyboard.down('KeyW');
+  await page.waitForTimeout(1300);
+  await page.screenshot({ path: join(outDir, 'gameplay-crawl-desktop-1280x800.png') });
+  await page.waitForTimeout(450);
+  await page.screenshot({ path: join(outDir, 'gameplay-crawl-2-desktop-1280x800.png') });
+  await page.keyboard.up('KeyW');
+  const moved = await page.evaluate(() => window.__tunnelRats.getPlayer());
+  check('W crawls forward slowly', moved.y > 2.2 && moved.y < 4.1, moved);
+
+  await page.evaluate(() => window.__tunnelRats.poseNearTrap());
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: join(outDir, 'gameplay-tripwire-desktop-1280x800.png') });
+  await page.evaluate(() => window.__tunnelRats.pose(7.6, 13.5, 0));
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: join(outDir, 'gameplay-chamber-desktop-1280x800.png') });
+  await page.evaluate(() => window.__tunnelRats.pose(16.5, 11.5, Math.PI));
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: join(outDir, 'gameplay-nook-desktop-1280x800.png') });
+
+  const vid = page.video();
+  await context.close();
+  const videoPath = vid ? await vid.path() : null;
+  return { errors, videoPath };
+}
+
+async function mobile(browser, url) {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    deviceScaleFactor: 3,
+    hasTouch: true,
+    isMobile: true,
   });
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
-  page.on('console', (msg) => {
-    if (msg.type() === 'error') errors.push(msg.text());
-  });
-
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
   await page.goto(url, { waitUntil: 'networkidle' });
-  await page.waitForTimeout(400);
-  await page.screenshot({ path: join(outDir, `${name}-title.png`) });
+  await page.waitForTimeout(500);
+  const size = await page.evaluate(() => window.__tunnelRats.getRenderSize());
+  // 390x3 = 1170 device px; the buffer must cover the screen with whole-pixel scaling.
+  check('mobile buffer covers screen at integer scale', size.w * size.scale >= 1170 && size.h * size.scale >= 2532 && size.w * size.scale - 1170 < size.scale, size);
+  await page.screenshot({ path: join(outDir, 'title-mobile-390x844.png') });
 
-  // Pose near tripwire with light on so tunnel clay + wire read in the shot.
-  await page.evaluate(() => window.__tunnelRats?.poseNearTrap());
-  await page.waitForTimeout(450);
-  await page.screenshot({ path: join(outDir, `${name}-gameplay.png`) });
+  const cdp = await context.newCDPSession(page);
+  const touch = (type, x, y) =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 1 }] });
+  await touch('touchStart', 195, 300);
+  await touch('touchEnd');
+  await page.waitForTimeout(500);
+  check('tap starts mission', (await page.evaluate(() => window.__tunnelRats.getMode())) === 'playing');
 
-  const mode = await page.evaluate(() => window.__tunnelRats?.getMode());
+  const p0 = await page.evaluate(() => window.__tunnelRats.getPlayer());
+  await touch('touchStart', 150, 300);
+  for (let i = 1; i <= 10; i++) await touch('touchMove', 150 + i * 10, 300 - i * 6);
+  await touch('touchEnd');
+  await page.waitForTimeout(200);
+  const p1 = await page.evaluate(() => window.__tunnelRats.getPlayer());
+  check('touch drag turns view', p1.angle - p0.angle > 0.2, { p0, p1 });
+  check('touch drag up looks up', p1.pitch > 0.05, p1);
+
+  await page.evaluate(() => window.__tunnelRats.pose(3.5, 1.5, Math.PI / 2));
+  await page.waitForTimeout(300);
+  // Hold the left stick forward.
+  await touch('touchStart', 80, 640);
+  await touch('touchMove', 80, 600);
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: join(outDir, 'gameplay-mobile-390x844.png') });
+  await touch('touchEnd');
+  await page.evaluate(() => window.__tunnelRats.poseNearTrap());
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: join(outDir, 'gameplay-tripwire-mobile-390x844.png') });
   await context.close();
-  return { name, errors, mode };
+  return { errors };
 }
 
+const videoDir = process.env.VIDEO_DIR || null;
 const { server, url } = await serve(root);
 const browser = await chromium.launch({ headless: true });
 
 try {
-  const desktop = await capture(browser, 'desktop-1280x800', { width: 1280, height: 800 }, url, false);
-  const mobile = await capture(browser, 'mobile-390x844', { width: 390, height: 844 }, url, true);
-
-  console.log(JSON.stringify({ desktop, mobile, url }, null, 2));
-  const bad = [...desktop.errors, ...mobile.errors];
-  if (bad.length) {
-    console.error('CONSOLE ERRORS', bad);
-    process.exit(1);
-  }
-  if (desktop.mode !== 'playing' || mobile.mode !== 'playing') {
-    console.error('Expected playing mode', { desktop: desktop.mode, mobile: mobile.mode });
-    process.exit(1);
-  }
-  console.log('OK screenshots in', outDir);
+  const d = await desktop(browser, url, videoDir);
+  const m = await mobile(browser, url);
+  const bad = [...d.errors, ...m.errors];
+  check('no console errors', bad.length === 0, bad);
+  if (d.videoPath) console.log('video:', d.videoPath);
+  console.log('screenshots in', outDir);
 } finally {
   await browser.close();
   server.close();
