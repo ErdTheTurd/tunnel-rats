@@ -202,9 +202,9 @@ stepSim(lk, emptyInput({ lookDelta: 0.1, pitchDelta: 0.1 }));
 check('lookDelta is yaw radians', Math.abs(lk.player.angle - a0 - 0.1) < 1e-6, lk.player.angle - a0);
 check('pitchDelta applies', Math.abs(lk.player.pitch - 0.1) < 1e-6, lk.player.pitch);
 stepSim(lk, emptyInput({ pitchDelta: 5 }));
-check('pitch clamped up', lk.player.pitch <= 0.3 + 1e-9 && lk.player.pitch > 0.2, lk.player.pitch);
+check('pitch clamped up', lk.player.pitch <= 0.38 + 1e-9 && lk.player.pitch > 0.3, lk.player.pitch);
 stepSim(lk, emptyInput({ pitchDelta: -50 }));
-check('pitch clamped down', lk.player.pitch >= -0.3 - 1e-9 && lk.player.pitch < -0.2, lk.player.pitch);
+check('pitch clamped down', lk.player.pitch >= -0.38 - 1e-9 && lk.player.pitch < -0.3, lk.player.pitch);
 stepSim(lk, emptyInput({ turn: 1 }));
 check('keyboard turn still works', Math.abs(lk.player.angle - (a0 + 0.1 + 1.35 / 60)) < 1e-6, lk.player.angle);
 
@@ -1803,6 +1803,19 @@ check('pistol frames report a muzzle for the flash', !!HANDS.pistol.kick.muzzle 
     }
     check('every room joins the rest of its level on foot (hatches and doors count as floor)', bad.length === 0, bad);
   }
+}
+
+{
+  const g = createSim(true);
+  startMission(g);
+  g.player.angle = 3.0;
+  g.player.pitch = 0;
+  simMod.applyLook(g, 0.5, 0.1);
+  check('applyLook turns and wraps the view', Math.abs(g.player.angle - (3.5 - Math.PI * 2)) < 1e-9 && Math.abs(g.player.pitch - 0.1) < 1e-9, g.player.angle);
+  simMod.applyLook(g, 0, 5);
+  check('applyLook clamps pitch', g.player.pitch <= 0.4 && g.player.pitch > 0.3, g.player.pitch);
+  const consts = await import(pathToFileURL('/tmp/tunnel-rats-test/game/constants.mjs').href);
+  check('mouse look is equal on both axes, as in Red Hot', consts.PITCH_SENS_RATIO === 1);
 }
 
 console.log('\nN glyph:\n' + glyphAscii('N'));

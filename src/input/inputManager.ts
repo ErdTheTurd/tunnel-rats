@@ -1,6 +1,9 @@
 import { MOUSE_SENS, PITCH_SENS_RATIO, TOUCH_LOOK_SENS } from '../game/constants';
 import type { InputFrame } from '../game/types';
 
+/** A single event bigger than this is the browser's lock-engage jump, not a hand. */
+const MOVE_SPIKE = 400;
+
 export const PACK_COLS = 4;
 
 export class InputManager {
@@ -48,6 +51,7 @@ export class InputManager {
     window.addEventListener('blur', () => this.keys.clear());
     canvas.addEventListener('pointerdown', this.onPointerDown);
     canvas.addEventListener('pointermove', this.onPointerMove);
+    window.addEventListener('mousemove', this.onMouseMove);
     canvas.addEventListener('pointerup', this.onPointerUp);
     canvas.addEventListener('pointerleave', () => {
       this.hoverValid = false;
@@ -260,19 +264,23 @@ export class InputManager {
     }
   };
 
-  private onPointerMove = (e: PointerEvent): void => {
-    if (e.pointerType === 'mouse') {
-      if (this.pointerLocked) {
-        this.applyMouse(e.movementX, e.movementY);
-      } else if (this.lockUnavailable) {
-        if (this.hoverValid) this.applyMouse(e.clientX - this.lastX, e.clientY - this.lastY);
-        this.hoverValid = true;
-      }
-      this.lastX = e.clientX;
-      this.lastY = e.clientY;
-      return;
+  /**
+   * Mouse look, as in Red Hot: every mousemove adds its raw movementX/Y to an accumulator that the
+   * game drains once per rendered frame. No smoothing, no acceleration; the OS curve is left alone.
+   */
+  private onMouseMove = (e: MouseEvent): void => {
+    if (this.pointerLocked) {
+      if (Math.abs(e.movementX) < MOVE_SPIKE && Math.abs(e.movementY) < MOVE_SPIKE) this.applyMouse(e.movementX || 0, e.movementY || 0);
+    } else if (this.lockUnavailable && e.target === this.canvas) {
+      if (this.hoverValid) this.applyMouse(e.clientX - this.lastX, e.clientY - this.lastY);
+      this.hoverValid = true;
     }
-    if (this.lookPointer !== e.pointerId) return;
+    this.lastX = e.clientX;
+    this.lastY = e.clientY;
+  };
+
+  private onPointerMove = (e: PointerEvent): void => {
+    if (e.pointerType === 'mouse' || this.lookPointer !== e.pointerId) return;
     const dx = e.clientX - this.lastX;
     const dy = e.clientY - this.lastY;
     this.lastX = e.clientX;
@@ -294,6 +302,14 @@ export class InputManager {
     this.pointerLocked = document.pointerLockElement === this.canvas;
     if (this.pointerLocked) this.lockUnavailable = false;
   };
+
+  /** Look accumulated since the last call, in radians. The game applies it every rendered frame. */
+  takeLook(): { yaw: number; pitch: number } {
+    const look = { yaw: this.yawAccum, pitch: this.pitchAccum };
+    this.yawAccum = 0;
+    this.pitchAccum = 0;
+    return look;
+  }
 
   sample(): InputFrame {
     const k = this.keys;
@@ -348,6 +364,7 @@ export class InputManager {
   dispose(): void {
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
+    window.removeEventListener('mousemove', this.onMouseMove);
     document.removeEventListener('pointerlockchange', this.onLockChange);
   }
 }

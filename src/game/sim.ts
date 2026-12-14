@@ -818,6 +818,15 @@ function runPack(state: SimState, input: InputFrame): void {
   if (use) useItem(state, list[state.invSel]!.kind, itemHooks(state));
 }
 
+/** Turns the view. The host calls this every rendered frame for the mouse; the tick uses it for keys. */
+export function applyLook(state: SimState, dYaw: number, dPitch: number): void {
+  const p = state.player;
+  p.angle += dYaw;
+  p.pitch = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, p.pitch + dPitch));
+  while (p.angle > Math.PI) p.angle -= Math.PI * 2;
+  while (p.angle < -Math.PI) p.angle += Math.PI * 2;
+}
+
 export function stepSim(state: SimState, input: InputFrame, dt = DT): void {
   if (state.messageT > 0) {
     state.messageT = Math.max(0, state.messageT - dt);
@@ -912,10 +921,7 @@ export function stepSim(state: SimState, input: InputFrame, dt = DT): void {
   updateMelee(state, dt, meleeHooks(state));
   if (input.interactPressed) interact(state);
 
-  p.angle += input.turn * TURN_SPEED * dt + input.lookDelta;
-  p.pitch = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, p.pitch + (input.pitchDelta ?? 0)));
-  while (p.angle > Math.PI) p.angle -= Math.PI * 2;
-  while (p.angle < -Math.PI) p.angle += Math.PI * 2;
+  applyLook(state, input.turn * TURN_SPEED * dt + input.lookDelta, input.pitchDelta ?? 0);
 
   if (input.stanceDownPressed && p.stance > 0) {
     p.stance = (p.stance - 1) as 0 | 1;

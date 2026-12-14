@@ -9,7 +9,7 @@ import {
 import { floorAt } from './game/map';
 import { briefAt, briefTimeline } from './game/cutscene';
 import { MISSION_IDS } from './game/missions';
-import { createSim, drainEvents, startMission, stepSim } from './game/sim';
+import { applyLook, createSim, drainEvents, startMission, stepSim } from './game/sim';
 import type { InputFrame, SaveData, SimState } from './game/types';
 import { InputManager } from './input/inputManager';
 import { textToDataUrl } from './render/font';
@@ -102,6 +102,9 @@ function frame(now: number): void {
 
   input.packOpen = sim.invOpen && sim.mode === 'playing';
   if (sim.mode === 'title') sim.runSeed = (Math.random() * 4294967296) >>> 0;
+
+  const look = input.takeLook();
+  if (sim.mode === 'playing' && !sim.invOpen && (look.yaw || look.pitch)) applyLook(sim, look.yaw, look.pitch);
 
   let steps = 0;
   if (accum >= DT) {
