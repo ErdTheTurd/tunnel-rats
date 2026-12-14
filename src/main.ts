@@ -140,6 +140,10 @@ declare global {
       poseNearTrap: () => void;
       /** Test helper: the live sim, for browser verification. */
       sim: () => SimState;
+      /** Test helper: jump to a point in a mission's briefing or descent. */
+      /** Test helper: start a mission straight into play. */
+      mission: (mission: string, seed: number) => void;
+      scene: (mode: 'briefing' | 'descent', mission: string, seed: number, t: number) => void;
     };
   }
 }
@@ -147,6 +151,16 @@ declare global {
 window.__tunnelRats = {
   getMode: () => sim.mode,
   sim: () => sim,
+  mission: (mission, seed) => {
+    startMission(sim, { mission: mission as never, seed });
+    sim.lastMission = mission as never;
+    sim.player.flashlightOn = true;
+  },
+  scene: (mode, mission, seed, t) => {
+    startMission(sim, { mission: mission as never, seed });
+    sim.mode = mode;
+    sim.sceneT = t;
+  },
   start: () => startMission(sim),
   getPlayer: () => ({
     x: sim.player.x,

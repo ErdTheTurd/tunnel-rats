@@ -535,6 +535,28 @@ function nearestObject(state: SimState, reach: number): MissionObject | null {
   return best;
 }
 
+const PROMPTS: Record<string, string> = {
+  pow: 'CUT HIM LOOSE',
+  cache: 'PLANT THE CHARGE',
+  ammostore: 'PLANT THE CHARGE',
+  marker: 'CHALK THE POINT',
+  docs: 'TAKE THE PAPERS',
+  radio: 'TAKE THE CODEBOOK',
+  tags: 'TAKE THE TAGS',
+  mapcase: 'TAKE THE CASE',
+  ledger: 'TAKE THE LEDGER',
+  medcrate: 'LIST THE SUPPLIES',
+  camera: 'TAKE THE FILM',
+};
+
+/** The short prompt for whatever E would act on, or null. */
+export function objectPrompt(state: SimState): string | null {
+  const o = nearestObject(state, INTERACT_REACH);
+  if (!o) return null;
+  if ((o.kind === 'cache' || o.kind === 'ammostore') && state.mission?.fuse !== null) return null;
+  return PROMPTS[o.kind] ?? null;
+}
+
 /** What E would do on a mission object right now, for a prompt-free HUD flash and tests. */
 export function missionInteract(state: SimState, h: MissionHooks): boolean {
   const ms = state.mission;
