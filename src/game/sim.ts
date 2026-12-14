@@ -93,6 +93,9 @@ export function createSim(reducedMotion = false): SimState {
     sceneT: 0,
     runSeed: 1,
     invOpen: false,
+    pickKind: null,
+    roomId: '',
+    roomT: 0,
     invSel: 0,
   };
 }
@@ -129,6 +132,9 @@ export function startMission(state: SimState, opts: StartOptions = {}): void {
   state.mission = null;
   state.sceneT = 0;
   state.invOpen = false;
+  state.pickKind = null;
+  state.roomId = '';
+  state.roomT = 0;
   state.invSel = 0;
   if (opts.mission) setupMission(state, opts.mission, opts.seed ?? 1);
   push(state, { type: 'flashlight_toggle', on: true });
@@ -651,7 +657,7 @@ function interact(state: SimState): void {
   if (disarmNearest(state)) return;
   if (missionInteract(state, missionHooks(state))) return;
   if (pickupNearest(state, itemHooks(state))) {
-    player.pickT = 0.6;
+    player.pickT = 2.2;
     return;
   }
   let best: Door | null = null;
@@ -784,6 +790,10 @@ function firePistol(state: SimState): void {
 /**
  * One fixed timestep. Pure: no DOM. Events queue here and are drained by the host.
  */
+/** Virtual pack slots for touch: the USE button and the close button. */
+export const PACK_USE = 1000;
+export const PACK_CLOSE = 1001;
+
 /** The pack is open: the world holds its breath while you choose. */
 function runPack(state: SimState, input: InputFrame): void {
   const list = packList(state.player);
@@ -792,12 +802,18 @@ function runPack(state: SimState, input: InputFrame): void {
     state.invSel = 0;
     return;
   }
-  if (input.menuNav) state.invSel = (((state.invSel + Math.sign(input.menuNav)) % n) + n) % n;
+  if (input.menuNav) {
+    const next = state.invSel + input.menuNav;
+    state.invSel = Math.abs(input.menuNav) > 1 ? Math.max(0, Math.min(n - 1, next)) : ((next % n) + n) % n;
+  }
   state.invSel = Math.max(0, Math.min(n - 1, state.invSel));
   let use = input.interactPressed;
-  if (input.menuPick !== undefined && input.menuPick >= 0 && input.menuPick < n) {
-    if (state.invSel === input.menuPick) use = true;
-    state.invSel = input.menuPick;
+  const pick = input.menuPick ?? -1;
+  if (pick === PACK_USE) use = true;
+  else if (pick === PACK_CLOSE) state.invOpen = false;
+  else if (pick >= 0 && pick < n) {
+    if (state.invSel === pick) use = true;
+    state.invSel = pick;
   }
   if (use) useItem(state, list[state.invSel]!.kind, itemHooks(state));
 }
@@ -873,6 +889,13 @@ export function stepSim(state: SimState, input: InputFrame, dt = DT): void {
   if (p.reachT > 0) p.reachT = Math.max(0, p.reachT - dt);
   if (p.pickT > 0) p.pickT = Math.max(0, p.pickT - dt);
   updateBattery(state, dt, itemHooks(state));
+  const here = state.map.rooms.find((r) => p.x >= r.x0 && p.x < r.x1 + 1 && p.y >= r.y0 && p.y < r.y1 + 1);
+  const hereId = here ? `${state.map.level}:${here.id}` : state.roomId;
+  if (hereId !== state.roomId) {
+    state.roomId = hereId;
+    state.roomT = here ? 3.4 : 0;
+  }
+  if (state.roomT > 0) state.roomT = Math.max(0, state.roomT - dt);
 
   if (input.flashlightPressed) {
     if (p.flashlightOn || p.battery > 0) {

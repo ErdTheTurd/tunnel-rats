@@ -103,11 +103,11 @@ body:not([data-mode='playing']) #touch-controls {
   display: grid;
   grid-auto-flow: column;
   grid-template-rows: repeat(3, 40px);
-  gap: 8px;
+  gap: 7px;
 }
 
 .touch-btn {
-  width: 76px;
+  width: 66px;
   height: 40px;
   padding: 0;
   border: 3px solid #4b2616;
@@ -127,5 +127,76 @@ body:not([data-mode='playing']) #touch-controls {
   * {
     animation: none !important;
     transition: none !important;
+  }
+}
+
+#audio-ui {
+  position: absolute;
+  z-index: 6;
+  top: max(6px, env(safe-area-inset-top));
+  right: max(6px, env(safe-area-inset-right));
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 5px;
+  background: rgba(16, 9, 6, 0.62);
+  border: 2px solid #4b2616;
+  opacity: 0.72;
+  transition: opacity 0.2s;
+}
+
+#audio-ui:hover,
+#audio-ui:focus-within {
+  opacity: 1;
+}
+
+body[data-mode='playing'] #audio-ui {
+  opacity: 0.35;
+  top: auto;
+  right: auto;
+  left: max(6px, env(safe-area-inset-left));
+  bottom: max(6px, env(safe-area-inset-bottom));
+}
+
+@media (pointer: coarse) {
+  body[data-mode='playing'] #audio-ui {
+    top: max(6px, env(safe-area-inset-top));
+    bottom: auto;
+    left: 50%;
+    transform: translateX(-50%);
+  }
+}
+
+body[data-mode='descent'] #audio-ui,
+body[data-mode='briefing'] #audio-ui {
+  top: auto;
+  bottom: max(6px, env(safe-area-inset-bottom));
+}
+
+#btn-mute {
+  width: 44px;
+  height: 22px;
+  padding: 0;
+  border: 2px solid #4b2616;
+  background: #1c0f09 center / auto 100% no-repeat;
+  image-rendering: pixelated;
+  cursor: pointer;
+}
+
+#btn-mute[aria-pressed='true'] {
+  border-color: #d8a850;
+}
+
+#vol {
+  width: 78px;
+  height: 14px;
+  accent-color: #c4a35a;
+  background: transparent;
+  cursor: pointer;
+}
+
+@media (max-width: 520px) {
+  #vol {
+    width: 56px;
   }
 }

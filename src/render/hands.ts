@@ -254,6 +254,165 @@ export function buildPistolHand(p: PistolPose): Bitmap {
   return c.toBitmap();
 }
 
+export interface StrikePose {
+  gx: number;
+  gy: number;
+  rot: number;
+  sc: number;
+  ex: number;
+}
+
+const sized = (fn: Fn, sc: number): Fn => (u, v) => fn(u / sc, v / sc);
+
+/** A closed fist seen from behind as it drives forward: knuckle row on top, thumb folded across the side. */
+export function buildFistHand(p: StrikePose): Bitmap {
+  const c = new Canvas(HAND_W, HAND_H);
+  forearm(c, p.gx - 1, p.gy - 9 * p.sc, p.ex, HAND_H + 4, 22);
+  layer(c, p.gx, p.gy, p.rot, sized((u, v) => {
+    // four curled fingers stacked above the back of the hand, each a rounded bump with a dark seam
+    for (let i = 0; i < 4; i++) {
+      const cu = -8.4 + i * 5.6;
+      const d = Math.hypot((u - cu) / 3.2, (v - 9.5 - (i === 1 || i === 2 ? 1.2 : 0)) / 3.6);
+      if (d < 1) return d > 0.78 ? 'K' : u - cu < -1 ? 'h' : v > 11 ? 'H' : 'k';
+    }
+    return null;
+  }, p.sc));
+  layer(c, p.gx, p.gy, p.rot, sized((u, v) => backOfHand(u, v, 0, -1, 12.4, 10.8), p.sc));
+  layer(c, p.gx, p.gy, p.rot, sized((u, v) => {
+    const d = segDist(u, v, 11, -5, 7, 7);
+    if (d < 3.3) return d > 2.4 ? 'K' : v > 5 ? 'H' : 'k';
+    return null;
+  }, p.sc));
+  c.ink();
+  return c.toBitmap();
+}
+
+/** A knife held in a forward grip, blade out beyond the fist. */
+export function buildKnifeHand(p: StrikePose): Bitmap {
+  const c = new Canvas(HAND_W, HAND_H);
+  forearm(c, p.gx - 1, p.gy - 9 * p.sc, p.ex, HAND_H + 4, 22);
+  const len = 30;
+  layer(c, p.gx, p.gy, p.rot, sized((u, v) => {
+    if (v > 3 && v < 4 + len) {
+      const k = (v - 3) / len;
+      const hw = 3.9 * (1 - k * 0.82);
+      if (Math.abs(u) <= hw) {
+        if (Math.abs(u) < 0.5 && k > 0.12) return 'M';
+        if (u < -hw * 0.45) return 'N';
+        if (u > hw * 0.5) return 'm';
+        return 'n';
+      }
+    }
+    // crossguard
+    if (v >= 1 && v < 3.6 && Math.abs(u) < 7.4) return u < 0 ? 'm' : 'M';
+    return null;
+  }, p.sc));
+  layer(c, p.gx, p.gy, p.rot, sized((u, v) => {
+    for (let i = 0; i < 4; i++) {
+      const fv = 4.6 - i * 4.4;
+      const f = finger(u, v, -6, fv, -13.5 + i * 0.4, fv - 1.3, 2.7);
+      if (f) return f;
+    }
+    return null;
+  }, p.sc));
+  layer(c, p.gx, p.gy, p.rot, sized((u, v) => backOfHand(u, v, 0, -3, 12.4, 10.8), p.sc));
+  layer(c, p.gx, p.gy, p.rot, sized((u, v) => {
+    const d = segDist(u, v, 9.5, -7, 7.5, 2);
+    if (d < 3.1) return d > 2.2 ? 'K' : 'k';
+    return null;
+  }, p.sc));
+  c.ink();
+  return c.toBitmap();
+}
+
+/** An open palm pushing away: back of the hand to us, four straight fingers, thumb out to the side. */
+export function buildPalmHand(p: StrikePose): Bitmap {
+  const c = new Canvas(HAND_W, HAND_H);
+  forearm(c, p.gx, p.gy - 9 * p.sc, p.ex, HAND_H + 4, 24);
+  layer(c, p.gx, p.gy, p.rot, sized((u, v) => {
+    const reach = [13.5, 16, 15, 11.5];
+    for (let i = 0; i < 4; i++) {
+      const cu = -8.2 + i * 5.5;
+      const f = finger(u, v, cu, 7, cu + (i - 1.5) * 0.9, 7 + reach[i]!, 2.55);
+      if (f) return f;
+    }
+    return null;
+  }, p.sc));
+  layer(c, p.gx, p.gy, p.rot, sized((u, v) => backOfHand(u, v, 0, -1, 12.4, 10.8), p.sc));
+  layer(c, p.gx, p.gy, p.rot, sized((u, v) => {
+    const d1 = segDist(u, v, 11, -4, 17, 2);
+    if (d1 < 3.2) return d1 > 2.3 ? 'K' : 'k';
+    const d2 = segDist(u, v, 17, 2, 19.5, 9);
+    if (d2 < 2.8) return d2 > 2 ? 'K' : v > 7.5 ? 'H' : 'h';
+    return null;
+  }, p.sc));
+  c.ink();
+  return c.toBitmap();
+}
+
+function mirror(bm: Bitmap): Bitmap {
+  const px: Bitmap['px'] = [];
+  for (let y = 0; y < bm.h; y++) for (let x = 0; x < bm.w; x++) px.push(bm.px[y * bm.w + (bm.w - 1 - x)]!);
+  return { w: bm.w, h: bm.h, px };
+}
+
+export interface MeleeBeat {
+  /** Progress through the swing, 0..1, at which this frame begins. */
+  from: number;
+  left?: Bitmap;
+  right?: Bitmap;
+  /** Offsets from the usual hand positions, in pixels. */
+  lx: number;
+  ly: number;
+  rx: number;
+  ry: number;
+}
+
+const fist = (p: StrikePose): Bitmap => buildFistHand(p);
+const knife = (p: StrikePose): Bitmap => buildKnifeHand(p);
+const palm = (p: StrikePose): Bitmap => buildPalmHand(p);
+
+/** The hand-made beats of each blow. The pistol hand is the one that swings; the torch hand stays put. */
+export const MELEE_BEATS: Record<'punch' | 'stab' | 'shove' | 'takedown', MeleeBeat[]> = {
+  punch: [
+    { from: 0, left: fist({ gx: 24, gy: 80, rot: 0.55, sc: 0.8, ex: 6 }), lx: 0, ly: 0, rx: 0, ry: 1 },
+    { from: 0.2, left: fist({ gx: 27, gy: 84, rot: 0.7, sc: 0.78, ex: 2 }), lx: 0, ly: 0, rx: 0, ry: 2 },
+    { from: 0.4, left: fist({ gx: 36, gy: 40, rot: 0.1, sc: 1.3, ex: 24 }), lx: 38, ly: -14, rx: 0, ry: 1 },
+    { from: 0.58, left: fist({ gx: 34, gy: 46, rot: 0.06, sc: 1.2, ex: 22 }), lx: 34, ly: -8, rx: 0, ry: 0 },
+    { from: 0.76, left: fist({ gx: 30, gy: 62, rot: 0.22, sc: 0.95, ex: 14 }), lx: 12, ly: 2, rx: 0, ry: 0 },
+  ],
+  stab: [
+    { from: 0, left: knife({ gx: 26, gy: 78, rot: 0.75, sc: 0.8, ex: 6 }), lx: 0, ly: 0, rx: 0, ry: 1 },
+    { from: 0.22, left: knife({ gx: 25, gy: 84, rot: 0.9, sc: 0.78, ex: 2 }), lx: 0, ly: 0, rx: 0, ry: 2 },
+    { from: 0.42, left: knife({ gx: 36, gy: 52, rot: 0.04, sc: 1.2, ex: 22 }), lx: 42, ly: -26, rx: 0, ry: 1 },
+    { from: 0.6, left: knife({ gx: 34, gy: 56, rot: 0.04, sc: 1.1, ex: 20 }), lx: 38, ly: -18, rx: 0, ry: 0 },
+    { from: 0.78, left: knife({ gx: 31, gy: 64, rot: 0.3, sc: 0.92, ex: 12 }), lx: 14, ly: 2, rx: 0, ry: 0 },
+  ],
+  shove: (() => {
+    const l = (p: StrikePose): Bitmap => palm(p);
+    return [
+      { from: 0, left: l({ gx: 30, gy: 74, rot: 0.3, sc: 0.85, ex: 8 }), right: mirror(l({ gx: 30, gy: 74, rot: 0.3, sc: 0.85, ex: 8 })), lx: 8, ly: 0, rx: -8, ry: 2 },
+      { from: 0.28, left: l({ gx: 33, gy: 56, rot: 0.08, sc: 1.2, ex: 14 }), right: mirror(l({ gx: 31, gy: 56, rot: 0.08, sc: 1.2, ex: 14 })), lx: 26, ly: -18, rx: -26, ry: -18 },
+      { from: 0.5, left: l({ gx: 33, gy: 50, rot: 0.04, sc: 1.4, ex: 12 }), right: mirror(l({ gx: 31, gy: 50, rot: 0.04, sc: 1.4, ex: 12 })), lx: 30, ly: -24, rx: -30, ry: -24 },
+      { from: 0.74, left: l({ gx: 31, gy: 62, rot: 0.2, sc: 1, ex: 10 }), right: mirror(l({ gx: 31, gy: 62, rot: 0.2, sc: 1, ex: 10 })), lx: 14, ly: -4, rx: -14, ry: -4 },
+    ] as MeleeBeat[];
+  })(),
+  takedown: [
+    { from: 0, left: palm({ gx: 32, gy: 60, rot: 0.1, sc: 1, ex: 10 }), right: knife({ gx: 32, gy: 74, rot: -0.2, sc: 0.85, ex: 52 }), lx: 40, ly: -14, rx: -2, ry: 4 },
+    { from: 0.3, left: palm({ gx: 32, gy: 48, rot: 0.02, sc: 1.4, ex: 10 }), right: knife({ gx: 32, gy: 74, rot: -0.2, sc: 0.85, ex: 52 }), lx: 52, ly: -26, rx: -2, ry: 4 },
+    { from: 0.46, left: palm({ gx: 32, gy: 46, rot: 0.02, sc: 1.5, ex: 10 }), right: knife({ gx: 30, gy: 50, rot: -0.35, sc: 1.2, ex: 52 }), lx: 54, ly: -30, rx: -8, ry: -8 },
+    { from: 0.7, left: palm({ gx: 32, gy: 52, rot: 0.06, sc: 1.3, ex: 10 }), right: knife({ gx: 31, gy: 64, rot: -0.25, sc: 1, ex: 52 }), lx: 48, ly: -20, rx: -4, ry: 0 },
+  ],
+};
+
+/** The beat on show for a given progress. */
+export function meleeBeat(kind: keyof typeof MELEE_BEATS, progress: number): MeleeBeat {
+  const beats = MELEE_BEATS[kind];
+  let pick = beats[0]!;
+  for (const b of beats) if (progress >= b.from) pick = b;
+  return pick;
+}
+
 export type Stance = 0 | 1 | 2;
 
 const TORCH_STAND: TorchPose = { gx: 33, gy: 50, rot: -0.14, sc: 1, ex: 52 };

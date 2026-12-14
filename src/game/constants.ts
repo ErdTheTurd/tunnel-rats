@@ -35,6 +35,7 @@ export const SAVE_KEY = 'tunnel_rats_save_v1';
 export const SAVE_BACKUP_KEY = 'tunnel_rats_save_v1_bak';
 export const SAVE_CORRUPT_KEY = 'tunnel_rats_save_v1_corrupt';
 export const MUTE_KEY = 'tunnel_rats_muted_v1';
+export const VOLUME_KEY = 'tunnel_rats_volume_v1';
 
 /** Current schema. Future unknown versions must still load known fields. */
 export const SAVE_VERSION = 1;

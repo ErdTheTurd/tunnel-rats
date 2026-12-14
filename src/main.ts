@@ -7,7 +7,7 @@ import {
   writeMutedPreference,
 } from './game/save';
 import { floorAt } from './game/map';
-import { briefAt } from './game/cutscene';
+import { briefAt, briefTimeline } from './game/cutscene';
 import { MISSION_IDS } from './game/missions';
 import { createSim, drainEvents, startMission, stepSim } from './game/sim';
 import type { InputFrame, SaveData, SimState } from './game/types';
@@ -30,6 +30,7 @@ if (typeof save.lastMission === 'string' && (MISSION_IDS as string[]).includes(s
 }
 const input = new InputManager(canvas, uiRoot);
 const renderer = new Renderer(canvas);
+input.packHit = (x, y) => renderer.packHitTest(x, y, sim);
 
 let accum = 0;
 let last = performance.now();
@@ -58,6 +59,11 @@ function heldOnly(frame: InputFrame): InputFrame {
     flashlightPressed: false,
     firePressed: false,
     interactPressed: false,
+    meleePressed: false,
+    shovePressed: false,
+    inventoryPressed: false,
+    menuNav: 0,
+    menuPick: -1,
     jumpPressed: false,
     stanceDownPressed: false,
     stanceUpPressed: false,
@@ -67,12 +73,34 @@ function heldOnly(frame: InputFrame): InputFrame {
   };
 }
 
+let voiceKey = '';
+function driveVoice(): void {
+  if (sim.mode !== 'briefing' || !sim.mission) {
+    if (voiceKey) {
+      sfx.stopVoice();
+      voiceKey = '';
+    }
+    return;
+  }
+  const id = sim.mission.id;
+  const tl = briefTimeline(id);
+  for (const l of tl.lines) if (l.voice) void sfx.preloadVoice(`${import.meta.env.BASE_URL}audio/brief/${l.voice.file}`);
+  const f = briefAt(id, sim.sceneT);
+  const line = tl.lines[f.lineIdx]!;
+  if (!line.voice || sim.sceneT < line.typeStart || sim.sceneT >= line.typeEnd) return;
+  const key = `${id}:${f.lineIdx}`;
+  if (key === voiceKey) return;
+  voiceKey = key;
+  void sfx.playVoice(`${import.meta.env.BASE_URL}audio/brief/${line.voice.file}`, sim.sceneT - line.typeStart);
+}
+
 function frame(now: number): void {
   let dt = (now - last) / 1000;
   last = now;
   if (dt > MAX_FRAME_DT) dt = MAX_FRAME_DT;
   accum += dt;
 
+  input.packOpen = sim.invOpen && sim.mode === 'playing';
   if (sim.mode === 'title') sim.runSeed = (Math.random() * 4294967296) >>> 0;
 
   let steps = 0;
@@ -93,8 +121,8 @@ function frame(now: number): void {
   const events = drainEvents(sim);
   sfx.handleEvents(events, now);
   const scene = sim.mode === 'briefing' ? 'briefing' : sim.mode === 'descent' ? 'descent' : 'none';
-  const speaking = sim.mode === 'briefing' && sim.mission ? briefAt(sim.mission.id, sim.sceneT).speaking : false;
-  sfx.update(scene, sim.sceneT, speaking, now, reducedMotion);
+  driveVoice();
+  sfx.update(scene, sim.sceneT, now, reducedMotion);
 
   if ((sim.mode === 'escaped' || sim.mode === 'complete' || sim.mode === 'dead') && !runRecorded) {
     runRecorded = true;
@@ -119,10 +147,39 @@ for (const [id, label] of [
   ['btn-jump', 'JUMP'],
   ['btn-up', 'UP'],
   ['btn-down', 'DOWN'],
+  ['btn-melee', 'HIT'],
+  ['btn-pack', 'PACK'],
 ] as const) {
   const el = document.getElementById(id);
   if (el) el.style.backgroundImage = `url(${textToDataUrl(label, '#e6d8b8', 2, '#120a07')})`;
 }
+
+const muteBtn = document.getElementById('btn-mute') as HTMLButtonElement | null;
+const volSlider = document.getElementById('vol') as HTMLInputElement | null;
+function syncAudioUi(): void {
+  if (muteBtn) {
+    muteBtn.style.backgroundImage = `url(${textToDataUrl(sfx.muted ? 'MUTED' : 'SOUND', sfx.muted ? '#d8a850' : '#e6d8b8', 1, '#120a07')})`;
+    muteBtn.setAttribute('aria-pressed', sfx.muted ? 'true' : 'false');
+  }
+  if (volSlider) volSlider.value = String(Math.round(sfx.volume * 100));
+}
+muteBtn?.addEventListener('click', () => {
+  save = writeMutedPreference(sfx.toggleMute(), save);
+  syncAudioUi();
+  void ensureAudio();
+});
+volSlider?.addEventListener('input', () => {
+  sfx.setVolume(Number(volSlider.value) / 100);
+  void ensureAudio();
+});
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'Minus' || e.code === 'Equal' || e.code === 'NumpadSubtract' || e.code === 'NumpadAdd') {
+    sfx.setVolume(sfx.volume + (e.code === 'Minus' || e.code === 'NumpadSubtract' ? -0.1 : 0.1));
+    syncAudioUi();
+  }
+  if (e.code === 'KeyM') setTimeout(syncAudioUi, 60);
+});
+syncAudioUi();
 
 requestAnimationFrame(frame);
 

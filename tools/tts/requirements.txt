@@ -1,0 +1,8 @@
+kokoro==0.9.4
+misaki==0.9.4
+torch==2.15.0  # CPU wheel: --index-url https://download.pytorch.org/whl/cpu
+soundfile
+numpy
+scipy
+pyloudnorm
+# system: ffmpeg (libvorbis), sox, espeak-ng

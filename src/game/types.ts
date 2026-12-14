@@ -398,6 +398,10 @@ export interface SimState {
   sceneT: number;
   runSeed: number;
   invOpen: boolean;
+  /** What was last picked up (for the toast) and the room you are in (for the caption). */
+  pickKind: ItemKind | null;
+  roomId: string;
+  roomT: number;
   invSel: number;
 }
 

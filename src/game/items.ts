@@ -137,6 +137,7 @@ export function pickupNearest(state: SimState, hooks: ItemHooks): boolean {
     return true;
   }
   it.taken = true;
+  state.pickKind = it.kind;
   hooks.push({ type: 'pickup', item: it.kind });
   hooks.say(PICKUP_LINES[it.kind], 3.2);
   return true;
