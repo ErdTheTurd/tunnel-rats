@@ -12,7 +12,8 @@
     "verify:font": "npm test >/dev/null && node scripts/verify-font.mjs",
     "verify:browser": "npm run build:preview && node scripts/browser-verify.mjs",
     "verify:traps": "npm run build:preview && node scripts/browser-traps.mjs",
-    "verify:gameplay": "npm run build:preview && node scripts/browser-gameplay.mjs"
+    "verify:gameplay": "npm run build:preview && node scripts/browser-gameplay.mjs",
+    "verify:missions": "npm run build:preview && node scripts/browser-missions.mjs"
   },
   "devDependencies": {
     "esbuild": "^0.25.0",

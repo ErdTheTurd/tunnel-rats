@@ -80,7 +80,8 @@ async function desktop(browser, url, videoDir) {
 
   await page.mouse.click(640, 400);
   await page.waitForTimeout(500);
-  check('click starts mission', (await page.evaluate(() => window.__tunnelRats.getMode())) === 'playing');
+  check('click starts mission (into the briefing)', (await page.evaluate(() => window.__tunnelRats.getMode())) === 'briefing');
+  await page.evaluate(() => window.__tunnelRats.start());
   const locked = await page.evaluate(() => window.__tunnelRats.isLocked());
   console.log('pointer lock held:', locked);
 
@@ -144,6 +145,7 @@ async function lockScenarios(browser, url) {
   await page.mouse.click(640, 400);
   await page.waitForTimeout(400);
   check('one click starts and locks', (await page.evaluate(() => window.__tunnelRats.isLocked())) === true);
+  await page.evaluate(() => window.__tunnelRats.start());
   let a0 = (await page.evaluate(() => window.__tunnelRats.getPlayer())).angle;
   for (let i = 1; i <= 10; i++) await page.mouse.move(640 + i * 10, 400);
   await page.waitForTimeout(200);
@@ -171,7 +173,8 @@ async function lockScenarios(browser, url) {
   await page.goto(url, { waitUntil: 'networkidle' });
   await page.mouse.click(640, 400);
   await page.waitForTimeout(400);
-  check('fallback: click still starts', (await page.evaluate(() => window.__tunnelRats.getMode())) === 'playing');
+  check('fallback: click still starts (into the briefing)', (await page.evaluate(() => window.__tunnelRats.getMode())) === 'briefing');
+  await page.evaluate(() => window.__tunnelRats.start());
   a0 = (await page.evaluate(() => window.__tunnelRats.getPlayer())).angle;
   for (let i = 1; i <= 10; i++) await page.mouse.move(640 + i * 10, 400);
   await page.waitForTimeout(200);
@@ -205,7 +208,8 @@ async function mobile(browser, url) {
   await touch('touchStart', 195, 300);
   await touch('touchEnd');
   await page.waitForTimeout(500);
-  check('tap starts mission', (await page.evaluate(() => window.__tunnelRats.getMode())) === 'playing');
+  check('tap starts mission (into the briefing)', (await page.evaluate(() => window.__tunnelRats.getMode())) === 'briefing');
+  await page.evaluate(() => window.__tunnelRats.start());
 
   const p0 = await page.evaluate(() => window.__tunnelRats.getPlayer());
   await touch('touchStart', 150, 300);
