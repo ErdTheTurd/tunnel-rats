@@ -320,6 +320,8 @@ export interface SaveData {
   bestDisarmed: number;
   listenCuesHeard: number;
   runs: number;
+  lastMission?: string | null;
+  missionsCompleted?: string[];
   /** Preserve unknown future keys. */
   [key: string]: unknown;
 }

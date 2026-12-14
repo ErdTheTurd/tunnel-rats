@@ -1,5 +1,14 @@
 import { MUTE_KEY } from '../game/constants';
+import { DESCENT_CLICK } from '../game/constants';
 import type { SimEvent } from '../game/types';
+
+export type AmbientScene = 'none' | 'briefing' | 'descent';
+
+interface Ambience {
+  rotor: GainNode;
+  wind: GainNode;
+  drone: GainNode;
+}
 
 /**
  * Procedural Web Audio — drips, crawl, distant scrape, trap click.
@@ -12,6 +21,11 @@ export class Sfx {
   private master: GainNode | null = null;
   private crawlGain: GainNode | null = null;
   private lastCrawl = 0;
+  private amb: Ambience | null = null;
+  private nextCrackle = 0;
+  private nextArty = 0;
+  private nextSyllable = 0;
+  private nextDrip = 0;
 
   constructor(muted = true) {
     this.muted = muted;
@@ -134,7 +148,21 @@ export class Sfx {
           this.escapeTone();
           break;
         case 'flashlight_toggle':
-          this.clickSoft();
+          if (e.on) this.flashlightClick();
+          else this.clickSoft();
+          break;
+        case 'objective':
+          this.objective(e.step);
+          break;
+        case 'fuse_tick':
+          this.tone(1250, 0.03, 'square', 0.04, 900);
+          this.noise(0.03, 0.04, 3000);
+          break;
+        case 'mission_blast':
+          this.blast('collapse');
+          this.noise(1.6, 0.28, 220);
+          this.tone(34, 1.4, 'sine', 0.25, 22);
+          this.ring();
           break;
         default:
           break;
@@ -341,6 +369,225 @@ export class Sfx {
   escapeTone(): void {
     this.tone(220, 0.4, 'triangle', 0.06, 330);
     this.tone(330, 0.5, 'sine', 0.05, 440);
+  }
+
+  objective(step: string): void {
+    switch (step) {
+      case 'blocked':
+        this.knock();
+        break;
+      case 'plant':
+        this.noise(0.12, 0.08, 1800);
+        this.tone(420, 0.08, 'square', 0.05, 300);
+        setTimeout(() => this.tone(300, 0.1, 'square', 0.05, 220), 140);
+        break;
+      case 'free':
+        this.noise(0.25, 0.08, 2400);
+        this.tone(200, 0.15, 'triangle', 0.05, 120);
+        break;
+      case 'done':
+        this.tone(330, 0.3, 'triangle', 0.06, 440);
+        setTimeout(() => this.tone(495, 0.4, 'sine', 0.06, 660), 160);
+        break;
+      default:
+        this.noise(0.1, 0.07, 1400);
+        this.tone(520, 0.08, 'triangle', 0.05, 700);
+        break;
+    }
+  }
+
+  flashlightClick(): void {
+    this.tone(900, 0.015, 'square', 0.06, 500);
+    this.noise(0.02, 0.06, 3200);
+    setTimeout(() => {
+      this.tone(520, 0.02, 'square', 0.05, 300);
+      this.noise(0.03, 0.05, 1400);
+    }, 55);
+  }
+
+  private loopNoise(): AudioBufferSourceNode | null {
+    if (!this.ctx) return null;
+    const n = this.ctx.sampleRate * 2;
+    const buffer = this.ctx.createBuffer(1, n, this.ctx.sampleRate);
+    const d = buffer.getChannelData(0);
+    for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+    const src = this.ctx.createBufferSource();
+    src.buffer = buffer;
+    src.loop = true;
+    src.start();
+    return src;
+  }
+
+  private ensureAmbience(): Ambience | null {
+    if (this.amb) return this.amb;
+    if (!this.ctx || !this.master) return null;
+    const ctx = this.ctx;
+    const master = this.master;
+
+    const rotorSrc = this.loopNoise()!;
+    const rotorLp = ctx.createBiquadFilter();
+    rotorLp.type = 'lowpass';
+    rotorLp.frequency.value = 210;
+    const chop = ctx.createGain();
+    chop.gain.value = 0.55;
+    const lfo = ctx.createOscillator();
+    lfo.frequency.value = 9.5;
+    const lfoDepth = ctx.createGain();
+    lfoDepth.gain.value = 0.45;
+    lfo.connect(lfoDepth);
+    lfoDepth.connect(chop.gain);
+    lfo.start();
+    const rotor = ctx.createGain();
+    rotor.gain.value = 0;
+    rotorSrc.connect(rotorLp);
+    rotorLp.connect(chop);
+    chop.connect(rotor);
+    rotor.connect(master);
+
+    const windSrc = this.loopNoise()!;
+    const windBp = ctx.createBiquadFilter();
+    windBp.type = 'bandpass';
+    windBp.frequency.value = 380;
+    windBp.Q.value = 0.7;
+    const wind = ctx.createGain();
+    wind.gain.value = 0;
+    windSrc.connect(windBp);
+    windBp.connect(wind);
+    wind.connect(master);
+
+    const droneLp = ctx.createBiquadFilter();
+    droneLp.type = 'lowpass';
+    droneLp.frequency.value = 160;
+    const drone = ctx.createGain();
+    drone.gain.value = 0;
+    for (const [f, t] of [
+      [46, 'sine'],
+      [49, 'sawtooth'],
+    ] as const) {
+      const o = ctx.createOscillator();
+      o.type = t;
+      o.frequency.value = f;
+      o.connect(droneLp);
+      o.start();
+    }
+    droneLp.connect(drone);
+    drone.connect(master);
+
+    this.amb = { rotor, wind, drone };
+    return this.amb;
+  }
+
+  /** Per-frame scene bed: distant rotor, artillery and radio crackle in the bunker, wind and rope in the shaft. */
+  update(scene: AmbientScene, t: number, speaking: boolean, nowMs: number, calm = false): void {
+    if (!this.unlocked || !this.ctx) return;
+    const a = this.ensureAmbience();
+    if (!a) return;
+    const now = this.ctx.currentTime;
+    let rotor = 0;
+    let wind = 0;
+    let drone = 0;
+    if (scene === 'briefing') {
+      rotor = 0.05 + 0.02 * Math.sin(t * 0.35);
+      drone = 0.012;
+    } else if (scene === 'descent') {
+      rotor = Math.max(0, 0.05 * (1 - t / 3.3));
+      wind = t > 2.6 ? Math.min(0.035, (t - 2.6) * 0.02) : 0;
+      drone = t > 3.3 ? Math.min(0.07, 0.015 + (t - 3.3) * 0.016) : 0.012;
+      if (t >= DESCENT_CLICK) drone = 0;
+    }
+    a.rotor.gain.setTargetAtTime(rotor, now, 0.3);
+    a.wind.gain.setTargetAtTime(wind, now, 0.3);
+    a.drone.gain.setTargetAtTime(drone, now, t >= DESCENT_CLICK && scene === 'descent' ? 0.05 : 0.4);
+
+    if (scene === 'briefing') {
+      if (nowMs > this.nextCrackle) {
+        this.crackle();
+        this.nextCrackle = nowMs + 450 + Math.random() * 2200;
+      }
+      if (nowMs > this.nextArty && !calm) {
+        this.artillery();
+        this.nextArty = nowMs + 2800 + Math.random() * 3800;
+      }
+      if (speaking && nowMs > this.nextSyllable) {
+        this.syllable();
+        this.nextSyllable = nowMs + 120 + Math.random() * 110;
+      }
+    } else if (scene === 'descent') {
+      if (t > 3.4 && t < DESCENT_CLICK && nowMs > this.nextDrip) {
+        this.drip();
+        this.nextDrip = nowMs + 500 + Math.random() * 900;
+      }
+      if (t > 3.4 && t < DESCENT_CLICK && nowMs > this.nextCrackle) {
+        this.tone(130 + Math.random() * 30, 0.3, 'sawtooth', 0.012, 90);
+        this.nextCrackle = nowMs + 900 + Math.random() * 1200;
+      }
+    }
+  }
+
+  private crackle(): void {
+    if (!this.ctx || !this.master) return;
+    const t0 = this.ctx.currentTime;
+    const dur = 0.06 + Math.random() * 0.14;
+    const n = Math.floor(this.ctx.sampleRate * dur);
+    const buffer = this.ctx.createBuffer(1, n, this.ctx.sampleRate);
+    const d = buffer.getChannelData(0);
+    for (let i = 0; i < n; i++) d[i] = Math.random() < 0.07 ? Math.random() * 2 - 1 : 0;
+    const src = this.ctx.createBufferSource();
+    src.buffer = buffer;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 1800 + Math.random() * 1400;
+    bp.Q.value = 1.2;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.06, t0);
+    g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(this.out(-0.6));
+    src.start(t0);
+  }
+
+  private artillery(): void {
+    const pan = Math.random() * 1.2 - 0.6;
+    this.noise(1.1, 0.16, 150, pan);
+    this.tone(52, 0.9, 'sine', 0.12, 30, pan);
+  }
+
+  /** A mumble: a buzzy glottal tone through a vowel-ish band, no words in it. */
+  private syllable(): void {
+    if (!this.ctx || !this.master) return;
+    const t0 = this.ctx.currentTime;
+    const f0 = 82 + Math.random() * 26;
+    const o = this.ctx.createOscillator();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(f0, t0);
+    o.frequency.linearRampToValueAtTime(f0 * (0.85 + Math.random() * 0.2), t0 + 0.11);
+    const formants = [
+      [640, 1100],
+      [420, 1800],
+      [760, 1250],
+      [520, 900],
+    ];
+    const [f1, f2] = formants[Math.floor(Math.random() * formants.length)];
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.linearRampToValueAtTime(0.1, t0 + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.13);
+    for (const f of [f1, f2]) {
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = f;
+      bp.Q.value = 5;
+      o.connect(bp);
+      bp.connect(g);
+    }
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 2200;
+    g.connect(lp);
+    lp.connect(this.out(0.15));
+    o.start(t0);
+    o.stop(t0 + 0.15);
   }
 
   clickSoft(): void {

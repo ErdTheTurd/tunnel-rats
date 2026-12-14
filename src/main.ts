@@ -7,6 +7,8 @@ import {
   writeMutedPreference,
 } from './game/save';
 import { floorAt } from './game/map';
+import { briefAt } from './game/cutscene';
+import { MISSION_IDS } from './game/missions';
 import { createSim, drainEvents, startMission, stepSim } from './game/sim';
 import type { InputFrame, SaveData, SimState } from './game/types';
 import { InputManager } from './input/inputManager';
@@ -23,6 +25,9 @@ const reducedMotion =
 let save: SaveData = loadSave();
 const sfx = new Sfx(readMutedPreference(save));
 const sim = createSim(reducedMotion);
+if (typeof save.lastMission === 'string' && (MISSION_IDS as string[]).includes(save.lastMission)) {
+  sim.lastMission = save.lastMission as SimState['lastMission'];
+}
 const input = new InputManager(canvas, uiRoot);
 const renderer = new Renderer(canvas);
 
@@ -57,6 +62,7 @@ function heldOnly(frame: InputFrame): InputFrame {
     stanceDownPressed: false,
     stanceUpPressed: false,
     startPressed: false,
+    skipPressed: false,
     mutePressed: false,
   };
 }
@@ -66,6 +72,8 @@ function frame(now: number): void {
   last = now;
   if (dt > MAX_FRAME_DT) dt = MAX_FRAME_DT;
   accum += dt;
+
+  if (sim.mode === 'title') sim.runSeed = (Math.random() * 4294967296) >>> 0;
 
   let steps = 0;
   if (accum >= DT) {
@@ -84,13 +92,17 @@ function frame(now: number): void {
 
   const events = drainEvents(sim);
   sfx.handleEvents(events, now);
+  const scene = sim.mode === 'briefing' ? 'briefing' : sim.mode === 'descent' ? 'descent' : 'none';
+  const speaking = sim.mode === 'briefing' && sim.mission ? briefAt(sim.mission.id, sim.sceneT).speaking : false;
+  sfx.update(scene, sim.sceneT, speaking, now, reducedMotion);
 
-  if ((sim.mode === 'escaped' || sim.mode === 'dead') && !runRecorded) {
+  if ((sim.mode === 'escaped' || sim.mode === 'complete' || sim.mode === 'dead') && !runRecorded) {
     runRecorded = true;
     save = recordRunResult(save, {
       escaped: sim.escaped,
       disarmed: sim.trapsDisarmed,
       listenHeard: sim.listenHeard,
+      mission: sim.mission?.id,
     });
   }
   if (sim.mode === 'title') runRecorded = false;
