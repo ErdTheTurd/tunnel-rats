@@ -93,7 +93,7 @@ function frame(now: number): void {
   if (sim.mode === 'title') runRecorded = false;
 
   if (document.body.dataset.mode !== sim.mode) document.body.dataset.mode = sim.mode;
-  renderer.render(sim, now, { locked: input.locked, touch: input.touchEnabled, muted: sfx.muted });
+  renderer.render(sim, now, { locked: input.locked, hover: input.hoverLook, touch: input.touchEnabled, muted: sfx.muted });
   requestAnimationFrame(frame);
 }
 
