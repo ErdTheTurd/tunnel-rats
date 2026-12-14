@@ -27,6 +27,7 @@ const { createSim, startMission, startRun, stepSim, drainEvents, castRay, makeNo
 const missionMod = await import(pathToFileURL('/tmp/tunnel-rats-test/game/missions.mjs').href);
 const cutMod = await import(pathToFileURL('/tmp/tunnel-rats-test/game/cutscene.mjs').href);
 const enemyMod = await import(pathToFileURL('/tmp/tunnel-rats-test/render/enemies.mjs').href);
+const wireIn = (m) => m.traps.find((t) => t.kind === 'tripwire' && t.axis === 'x');
 const { allEnemyFrames, enemyBitmap } = enemyMod;
 const { SAVE_KEY, SAVE_BACKUP_KEY } = {
   SAVE_KEY: 'tunnel_rats_save_v1',
@@ -136,7 +137,7 @@ const lightBefore = sim.player.flashlightOn;
 stepSim(sim, emptyInput({ flashlightPressed: true }));
 check('flashlight toggles', sim.player.flashlightOn !== lightBefore, sim.player.flashlightOn);
 
-const trap = sim.map.traps[0];
+const trap = wireIn(sim.map);
 check('map has tripwire', !!trap && trap.armed, trap);
 if (trap) {
   sim.player.x = trap.x;
@@ -223,7 +224,7 @@ const world = createSim(true);
 const levels = world.levels;
 check('two levels, each 3-4x the old 30x22 map', levels.length === 2 && levels.every((l) => l.width * l.height >= 52 * 36), levels.map((l) => [l.width, l.height]));
 const openCount = levels.reduce((n, l) => n + l.cells.filter((c) => c !== 'wall').length, 0);
-check('walkable area is 3-4x the original 239 cells', openCount > 3 * 239 && openCount < 4.6 * 239, openCount);
+check('walkable area is 4-6x the original 239 cells', openCount > 900 && openCount < 1500, openCount);
 let maxRun = 0;
 for (const mp of levels) {
   const solid = (x, y) => x < 0 || y < 0 || x >= mp.width || y >= mp.height || mp.cells[y * mp.width + x] === 'wall';
@@ -242,7 +243,7 @@ for (const mp of levels) {
     }
   }
 }
-check('no long straight corridors (max 1-wide run <= 5)', maxRun <= 5, maxRun);
+check('no endless corridors (max 1-wide run <= 16)', maxRun <= 16, maxRun);
 
 // Reachability across both levels. Trapdoor pairs link levels; the locked hatch needs the bar,
 // so it is allowed once the bar is reachable.
@@ -260,7 +261,7 @@ function reach(withLocked) {
     if (di >= 0 && mp.doors[di].locked && !withLocked) continue;
     seen.add(k);
     if (mp.cells[cy * mp.width + cx] === 'exit') exit = true;
-    if (mp.props.some((p) => p.kind === 'bar' && Math.floor(p.x) === cx && Math.floor(p.y) === cy)) found.bar = true;
+    if (mp.items.some((p) => p.kind === 'bar' && Math.floor(p.x) === cx && Math.floor(p.y) === cy)) found.bar = true;
     if (di >= 0 && mp.doors[di].link) stack.push([mp.doors[di].link.level, cx, cy]);
     stack.push([li, cx + 1, cy], [li, cx - 1, cy], [li, cx, cy + 1], [li, cx, cy - 1]);
   }
@@ -292,11 +293,11 @@ check('eye fits under every ceiling', minClear > 0.25 + 0.15, minClear);
 const mp = levels[0];
 const solid = (x, y) => x < 0 || y < 0 || x >= mp.width || y >= mp.height || mp.cells[y * mp.width + x] === 'wall';
 check('props placed (crate + canteen)', levels.some((l) => l.props.some((p) => p.kind === 'crate')) && levels.some((l) => l.props.some((p) => p.kind === 'canteen')));
-const kinds = new Set(levels.flatMap((l) => l.props.map((p) => p.kind)));
-check('chambers have supplies, bar, aid kit and sleeping mats', ['ammo', 'bar', 'medkit', 'mat'].every((k) => kinds.has(k)), [...kinds]);
+const kinds = new Set(levels.flatMap((l) => [...l.props.map((p) => p.kind), ...l.items.map((i) => i.kind)]));
+check('chambers have supplies, bar, aid kit and sleeping mats', ['ammo', 'bar', 'bandage', 'mat'].every((k) => kinds.has(k)), [...kinds]);
 
 // --- tripwire anchored to wall stakes ---
-const tw = mp.traps[0];
+const tw = wireIn(mp);
 const solidAt = (x, y) => solid(Math.floor(x), Math.floor(y));
 const e0 = tw.axis === 'x' ? [tw.x0 - 0.1, tw.y0] : [tw.x0, tw.y0 - 0.1];
 const e1 = tw.axis === 'x' ? [tw.x1 + 0.1, tw.y1] : [tw.x1, tw.y1 + 0.1];
@@ -331,7 +332,7 @@ const run = (g, n, input = {}) => {
 // --- warning cue removed ---
 {
   const g = play();
-  const t = g.map.traps[0];
+  const t = wireIn(g.map);
   g.player.x = t.x;
   g.player.y = t.y - 1.2;
   g.player.angle = Math.PI / 2;
@@ -345,7 +346,7 @@ const run = (g, n, input = {}) => {
 // --- tripwire: walking through sets it off ---
 {
   const g = play();
-  const t = g.map.traps[0];
+  const t = wireIn(g.map);
   check('first trap is a tripwire', t.kind === 'tripwire', t.kind);
   g.player.x = t.x;
   g.player.y = t.y - 0.25;
@@ -376,7 +377,7 @@ const run = (g, n, input = {}) => {
 // --- tripwire: clipping with E still disarms, then walking is safe ---
 {
   const g = play();
-  const t = g.map.traps[0];
+  const t = wireIn(g.map);
   g.player.x = t.x;
   g.player.y = t.y - 1.0;
   g.player.angle = Math.PI / 2;
@@ -390,7 +391,7 @@ const run = (g, n, input = {}) => {
 // --- a shot can part a wire from a distance ---
 {
   const g = play();
-  const t = g.map.traps[0];
+  const t = wireIn(g.map);
   g.player.x = t.x;
   g.player.y = t.y - 4.5;
   g.player.angle = Math.PI / 2;
@@ -462,19 +463,28 @@ const run = (g, n, input = {}) => {
   const g = play();
   const j = g.map.doors.find((d) => d.locked);
   check('one hatch is locked', !!j);
-  g.player.x = j.x - 0.6;
-  g.player.y = j.y + 0.5;
-  g.player.angle = 0;
+  const w = g.map.width;
+  const horiz = g.map.cells[j.y * w + j.x - 1] !== 'wall';
+  const standAt = () => {
+    g.player.x = horiz ? j.x - 0.6 : j.x + 0.5;
+    g.player.y = horiz ? j.y + 0.5 : j.y - 0.6;
+    g.player.angle = horiz ? 0 : Math.PI / 2;
+  };
+  standAt();
   run(g, 1, { interactPressed: true });
   const ev = drainEvents(g);
   check('locked hatch will not open without the bar', !j.wantOpen && j.locked && types(ev).includes('door_locked'), types(ev));
-  const bar = g.map.props.find((p) => p.kind === 'bar');
+  const bar = g.map.items.find((p) => p.kind === 'bar');
+  g.player.x = bar.x - 0.5;
+  g.player.y = bar.y;
+  g.player.angle = 0;
+  run(g, 1);
+  check('walking over the bar does not pick it up', !g.player.hasBar && !bar.taken);
   g.player.x = bar.x;
   g.player.y = bar.y;
-  run(g, 1);
-  check('walking over the bar picks it up', g.player.hasBar && !g.map.props.includes(bar));
-  g.player.x = j.x - 0.6;
-  g.player.y = j.y + 0.5;
+  run(g, 1, { interactPressed: true });
+  check('E takes the prying bar', g.player.hasBar && bar.taken && g.player.inv.bar === 1);
+  standAt();
   run(g, 1, { interactPressed: true });
   run(g, 100);
   check('bar pries the locked hatch open', !j.locked && j.wantOpen && j.open === 1);
@@ -520,7 +530,7 @@ const run = (g, n, input = {}) => {
 
 // --- hunters ---
 const hunters = levels.flatMap((l) => l.enemies);
-check('3-5 hunters on the map', hunters.length >= 3 && hunters.length <= 5, hunters.length);
+check('authored patrol beats cover both levels (8-16)', hunters.length >= 8 && hunters.length <= 16 && levels.every((l) => l.enemies.length >= 4), hunters.length);
 check('hunters start on patrol with routes', hunters.every((e) => e.state === 'patrol' && e.patrol.length >= 2 && e.hp === 2));
 {
   const frames = allEnemyFrames();
@@ -840,7 +850,7 @@ function lone(lvl = 1, idx = 0) {
     for (let dy = -2; dy <= 2; dy++)
       for (let dx = -2; dx <= 2; dx++) {
         const i = (Math.floor(tallA.y) + dy) * h.map.width + Math.floor(tallA.x) + dx;
-        if (h.map.cells[i] !== 'wall') h.map.ceilZ[i] = h.map.floorZ[i] + 0.5;
+        if (h.map.cells[i] !== 'wall') h.map.ceilZ[i] = h.map.floorZ[i] + 0.45;
       }
     run(h, 1, { jumpPressed: true });
     check('ceiling check refuses a jump with no head room', h.player.jumpH === 0, clearanceAt(h.map, tallA.x, tallA.y));
@@ -1550,9 +1560,9 @@ check('wrapText respects width', wrapText('SLOW AND DELIBERATE CRAWL', 12).every
 // every string the sim can show is renderable
 const fs = await import('node:fs');
 const msgs = [];
-for (const f of ['sim.ts', 'ai.ts', 'missions.ts']) {
+for (const f of ['sim.ts', 'ai.ts', 'missions.ts', 'items.ts', 'melee.ts']) {
   const src = fs.readFileSync(new URL('../src/game/' + f, import.meta.url), 'utf8');
-  for (const m of src.matchAll(/'([^'\n]{5,})'/g)) if (m[1].includes(' ')) msgs.push(m[1]);
+  for (const m of src.matchAll(/'([^'\n\[\]|\\]{5,})'/g)) if (m[1].includes(' ')) msgs.push(m[1]);
 }
 const missing = [];
 for (const raw of msgs) for (const ch of raw) if (!hasGlyph(ch)) missing.push(ch);

@@ -1,8 +1,9 @@
 import { PISTOL_AMMO_START } from './constants';
 import { bfsDistances, findPath, makeEnemy } from './levels';
+import { give, take } from './items';
 import { floorAt, isSolid, maxStanceAt } from './map';
 import { hashString, mulberry32, pick, shuffle } from './rng';
-import type { Enemy, MissionId, MissionObject, MissionObjectKind, MissionState, SimEvent, SimState, TunnelMap } from './types';
+import type { Enemy, ItemKind, MissionId, MissionObject, MissionObjectKind, MissionState, SimEvent, SimState, TunnelMap } from './types';
 
 export interface MissionDef {
   id: MissionId;
@@ -330,12 +331,9 @@ export function setupMission(state: SimState, id: MissionId, seed: number): Miss
   const m0 = levels[0]!;
   const home = globalDistances(levels, 0, Math.floor(m0.spawnX), Math.floor(m0.spawnY));
   const enemyCells = levels.flatMap((m) => m.enemies.map((e) => ({ m, e })));
-  const startPool = candidates(levels, home, [0], 0, 2).filter(
-    (s) =>
-      !nearTrapOrDoor(m0, Math.floor(s.x), Math.floor(s.y), 3) &&
-      enemyCells.every(({ m, e }) => m.level !== 0 || dist(e.x, e.y, s.x, s.y) > 9),
-  );
-  const start = startPool.length ? pick(rng, startPool) : { level: 0, x: m0.spawnX, y: m0.spawnY, d: 0 };
+  void home;
+  const entryPick = m0.entries.length ? pick(rng, m0.entries) : { x: m0.spawnX, y: m0.spawnY };
+  const start = { level: 0, x: entryPick.x, y: entryPick.y, d: 0 };
   m0.spawnX = start.x;
   m0.spawnY = start.y;
   m0.spawnAngle = openDirection(m0, start.x, start.y);
@@ -353,33 +351,52 @@ export function setupMission(state: SimState, id: MissionId, seed: number): Miss
     addObject(ms, kind, s.level, s.x, s.y);
     return s;
   };
-  const levelPick = (): number[] => [pick(rng, def.levels)];
   let anchor: Spot | null = null;
+
+  /** Put the object inside one of the named rooms, away from traps and hatches. */
+  const placeIn = (kind: MissionObjectKind, homes: [number, string][], stance = 2, sep = 3): Spot => {
+    const allowed = homes.filter(([l]) => def.levels.includes(l));
+    for (const [level, roomId] of shuffle(rng, allowed.length ? allowed : homes)) {
+      const room = levels[level]!.rooms.find((r) => r.id === roomId);
+      if (!room) continue;
+      const pool = candidates(levels, fromStart, [level], 0, stance).filter(
+        (c) => c.x > room.x0 && c.x < room.x1 + 1 && c.y > room.y0 && c.y < room.y1 + 1 && !levels[level]!.items.some((it) => dist(it.x, it.y, c.x, c.y) < 1),
+      );
+      const s = chooseSpot(rng, pool, spots, sep);
+      if (!s) continue;
+      spots.push(s);
+      addObject(ms, kind, s.level, s.x, s.y);
+      return s;
+    }
+    return place(kind, def.levels, 12, sep, stance);
+  };
 
   switch (id) {
     case 'rescue_pow':
-      anchor = place('pow', def.levels, 30);
+      anchor = placeIn('pow', [[1, 'cells']]);
       ms.total = 1;
       break;
     case 'intel_docs':
-      anchor = place('docs', levelPick(), 26);
+      anchor = placeIn('docs', [[1, 'conference'], [1, 'officer']]);
       break;
     case 'destroy_cache':
-      anchor = place('cache', levelPick(), 22);
+      anchor = placeIn('cache', [[0, 'store'], [1, 'supply']]);
       ms.fuseLen = FUSE_CACHE;
       break;
     case 'radio_codebook':
-      anchor = place('radio', levelPick(), 24);
+      anchor = placeIn('radio', [[1, 'radio']]);
       break;
     case 'map_network':
       ms.total = 4;
-      for (const l of [0, 0, 1, 1]) place('marker', [l], 12, 12, 1);
+      for (const home of shuffle(rng, [[0, 'junction'], [0, 'shrine'], [0, 'well'], [0, 'kitchen'], [1, 'conference'], [1, 'aid'], [1, 'lantern'], [1, 'cistern']] as [number, string][]).slice(0, 4)) {
+        placeIn('marker', [home], 1);
+      }
       break;
     case 'dog_tags':
-      anchor = place('tags', levelPick(), 26);
+      anchor = placeIn('tags', [[0, 'collapse'], [1, 'collapse']], 1);
       break;
     case 'ammo_store': {
-      anchor = place('ammostore', def.levels, 20);
+      anchor = placeIn('ammostore', [[1, 'ammo']]);
       const toExit = bfsDistances(levels[1]!, Math.floor(anchor.x), Math.floor(anchor.y))[exit.y * levels[1]!.width + exit.x]!;
       ms.fuseLen = Math.min(120, Math.ceil(Math.max(0, toExit) / 0.8 + 14));
       break;
@@ -388,7 +405,7 @@ export function setupMission(state: SimState, id: MissionId, seed: number): Miss
       ms.total = 1;
       break;
     case 'hospital_intel': {
-      anchor = place('ledger', def.levels, 28);
+      anchor = placeIn('ledger', [[1, 'aid']]);
       ms.total = 3;
       const pool = candidates(levels, fromStart, [1], 0, 1).filter(
         (s) => dist(s.x, s.y, anchor!.x, anchor!.y) > 1.2 && dist(s.x, s.y, anchor!.x, anchor!.y) < 3.2,
@@ -400,7 +417,7 @@ export function setupMission(state: SimState, id: MissionId, seed: number): Miss
       break;
     }
     case 'recon_film':
-      anchor = place('camera', def.levels, 26);
+      anchor = placeIn('camera', [[0, 'shrine'], [1, 'cistern'], [0, 'well']], 1);
       break;
   }
 
@@ -412,21 +429,41 @@ export function setupMission(state: SimState, id: MissionId, seed: number): Miss
   const add = (e: Enemy, level: number): void => {
     levels[level]!.enemies.push(e);
   };
+  const remaining = (): number => levels.reduce((n, m) => n + m.enemies.length, 0);
+  const placed = new Set<Enemy>();
   if (anchor) {
-    const m = levels[anchor.level]!;
-    const dd = bfsDistances(m, Math.floor(anchor.x), Math.floor(anchor.y), 7);
+    // The nearest authored beats are the guards on the objective; the room itself decides who they are.
+    const a = anchor;
+    const near = keep
+      .map((e) => ({ e, lvl: enemyCells.find((c) => c.e === e)!.m.level }))
+      .filter((c) => c.lvl === a.level)
+      .map((c) => ({ ...c, d: dist(c.e.x, c.e.y, a.x, a.y) }))
+      .sort((p, q) => p.d - q.d);
+    for (const c of near.slice(0, def.guards)) {
+      add(c.e, c.lvl);
+      placed.add(c.e);
+    }
+    const m = levels[a.level]!;
+    const dd = bfsDistances(m, Math.floor(a.x), Math.floor(a.y), 7);
     const ring: number[] = [];
     for (let i = 0; i < dd.length; i++) if (dd[i]! >= 3 && dd[i]! <= 6 && m.cells[i] === 'floor') ring.push(i);
-    for (let g = 0; g < def.guards && ring.length; g++) {
+    for (let g = placed.size; g < def.guards && ring.length; g++) {
       const c = ring.splice(Math.floor(rng() * ring.length), 1)[0]!;
-      add(makeEnemy(m, nextId++, (c % m.width) + 0.5, ((c / m.width) | 0) + 0.5), anchor.level);
+      add(makeEnemy(m, nextId++, (c % m.width) + 0.5, ((c / m.width) | 0) + 0.5), a.level);
     }
   }
-  const remaining = (): number => levels.reduce((n, m) => n + m.enemies.length, 0);
+  if (id === 'officer_case') {
+    const hq = keep.find((e) => levels[1]!.rooms.some((r) => r.id === 'conference' && e.x >= r.x0 && e.x < r.x1 + 1 && e.y >= r.y0 && e.y < r.y1 + 1) || (e.patrol[1] && e.patrol[1].x >= 22 && e.patrol[1].x < 32 && e.patrol[1].y >= 3 && e.patrol[1].y < 8));
+    if (hq) {
+      add(hq, enemyCells.find((c) => c.e === hq)!.m.level);
+      placed.add(hq);
+    }
+  }
   for (const e of keep) {
     if (remaining() >= target) break;
+    if (placed.has(e)) continue;
     const lvl = enemyCells.find((c) => c.e === e)!.m.level;
-    if (dist(e.x, e.y, start.x, start.y) < 9 && lvl === 0) continue;
+    if (dist(e.x, e.y, start.x, start.y) < 12 && lvl === 0) continue;
     add(e, lvl);
   }
   const farPool = candidates(levels, fromStart, [0, 1], 16, 1);
@@ -436,7 +473,8 @@ export function setupMission(state: SimState, id: MissionId, seed: number): Miss
   }
   if (id === 'officer_case') {
     const all = levels.flatMap((m) => m.enemies);
-    const officer = pick(rng, all);
+    const inHq = all.filter((e) => levels[1]!.enemies.includes(e) && levels[1]!.rooms.some((r) => (r.id === 'conference' || r.id === 'officer') && e.x >= r.x0 && e.x < r.x1 + 1 && e.y >= r.y0 && e.y < r.y1 + 1));
+    const officer = inHq.length ? pick(rng, inHq) : pick(rng, all);
     officer.variant = 4;
     officer.hp = 3;
     officer.officer = true;
@@ -459,6 +497,7 @@ export function setupMission(state: SimState, id: MissionId, seed: number): Miss
   p.angle = m0.spawnAngle;
   p.z = floorAt(m0, p.x, p.y);
   p.ammo = id === 'officer_case' ? PISTOL_AMMO_START + 6 : PISTOL_AMMO_START;
+  if (id === 'destroy_cache' || id === 'ammo_store') give(p, 'charge');
   return ms;
 }
 
@@ -535,6 +574,15 @@ function nearestObject(state: SimState, reach: number): MissionObject | null {
   return best;
 }
 
+const TAKEN_AS: Partial<Record<MissionObjectKind, ItemKind>> = {
+  docs: 'intel',
+  radio: 'codebook',
+  tags: 'tags',
+  mapcase: 'mapcase',
+  ledger: 'ledger',
+  camera: 'camera',
+};
+
 const PROMPTS: Record<string, string> = {
   pow: 'CUT HIM LOOSE',
   cache: 'PLANT THE CHARGE',
@@ -577,6 +625,10 @@ export function missionInteract(state: SimState, h: MissionHooks): boolean {
     case 'cache':
     case 'ammostore': {
       if (ms.fuse !== null) return true;
+      if (!take(p, 'charge')) {
+        h.say('You have no charge to set. Look around for one.', 3);
+        return true;
+      }
       o.done = true;
       ms.fuse = ms.fuseLen;
       addObject(ms, 'charge', o.level, o.x + 0.35, o.y + 0.25);
@@ -602,6 +654,7 @@ export function missionInteract(state: SimState, h: MissionHooks): boolean {
     default:
       o.done = true;
       ms.progress += 1;
+      if (TAKEN_AS[o.kind]) give(p, TAKEN_AS[o.kind]!);
       h.push({ type: 'objective', step: 'take' });
       h.noise(p.x, p.y, 3);
       if (ms.progress >= ms.total) {

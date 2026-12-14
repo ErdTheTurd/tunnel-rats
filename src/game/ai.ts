@@ -132,6 +132,12 @@ export function updateEnemies(state: SimState, dt: number, hooks: AiHooks): void
     }
     e.hitFlash = Math.max(0, e.hitFlash - dt);
     e.attackCd = Math.max(0, e.attackCd - dt);
+    if ((e.stunT ?? 0) > 0) {
+      e.stunT = Math.max(0, e.stunT! - dt);
+      e.moving = false;
+      e.windup = 0;
+      continue;
+    }
     e.repathT -= dt;
     const dx = player.x - e.x;
     const dy = player.y - e.y;
