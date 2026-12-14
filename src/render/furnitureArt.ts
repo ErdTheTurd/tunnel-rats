@@ -284,6 +284,79 @@ function mapTable(c: Canvas): void {
   c.set(1, 3, 'y');
 }
 
+
+// ---------------------------------------------------------------- chain pieces
+
+function strongbox(c: Canvas, open: boolean): void {
+  c.ellipse(11, 17, 10, 1.6, 'D');
+  c.rect(1, 6, 20, 16, 'n');
+  c.rect(1, 6, 20, 7, 'N');
+  c.rect(1, 14, 20, 16, 'M');
+  c.rect(2, 16, 19, 16, 'm');
+  for (const x of [3, 8, 13, 18]) c.rect(x, 7, x, 15, 'n');
+  c.rect(1, 6, 20, 6, 'j');
+  if (open) {
+    c.rect(1, 1, 20, 6, 'm');
+    c.rect(2, 2, 19, 5, 'M');
+    c.rect(3, 3, 18, 3, 'i');
+  } else {
+    c.rect(1, 2, 20, 7, 'm');
+    c.rect(1, 2, 20, 3, 'N');
+    c.rect(1, 8, 20, 8, 'M');
+    c.rect(8, 0, 13, 1, 'M');
+    c.rect(9, 1, 12, 1, 'n');
+  }
+  for (const [x, y] of [[2, 3], [19, 3], [2, 14], [19, 14]] as const) c.set(x, y, 'j');
+  c.rect(7, 10, 14, 15, 'M');
+  c.ellipse(10.5, 12.5, 3, 2.6, 'n');
+  c.ellipse(10.5, 12.5, 2, 1.7, 'i');
+  for (const x of [8, 10, 12]) c.set(x, 12, 'y');
+}
+
+function footlocker(c: Canvas, open: boolean): void {
+  c.ellipse(13, 17, 11, 1.6, 'D');
+  c.rect(1, 6, 24, 16, 'p');
+  c.rect(1, 6, 24, 9, 'V');
+  c.rect(1, 13, 24, 16, 'p');
+  c.rect(1, 6, 24, 6, 'P');
+  c.rect(1, 16, 24, 16, 'i');
+  c.rect(8, 6, 9, 16, 'c');
+  c.rect(17, 6, 18, 16, 'c');
+  if (open) {
+    c.rect(1, 1, 24, 5, 'p');
+    c.rect(2, 2, 23, 4, 'i');
+    c.rect(2, 2, 23, 2, 'D');
+  } else {
+    c.rect(1, 2, 24, 5, 'p');
+    c.rect(1, 2, 24, 3, 'V');
+    c.rect(8, 2, 9, 5, 'c');
+    c.rect(17, 2, 18, 5, 'c');
+  }
+  for (const [x, y] of [[2, 7], [23, 7], [2, 15], [23, 15]] as const) c.set(x, y, 'N');
+  c.rect(11, open ? 8 : 6, 14, open ? 11 : 9, 'q');
+  c.rect(11, open ? 8 : 6, 14, open ? 8 : 6, 'y');
+  c.set(12, open ? 10 : 8, 'i');
+}
+
+function panelBoards(c: Canvas, loose: boolean): void {
+  c.rect(0, 14, 17, 15, 'D');
+  c.rect(1, 1, 16, 14, 'b');
+  for (const x of [1, 6, 11]) {
+    c.rect(x, 0, x + 4, 14, loose ? 'c' : 'b');
+    c.rect(x, 0, x, 14, 'a');
+    c.rect(x + 1, 1, x + 1, 13, 'd');
+    c.set(x + 2, 3, 'i');
+    c.set(x + 2, 11, 'i');
+  }
+  if (loose) {
+    c.rect(2, 4, 4, 13, 'i');
+    c.rect(11, 0, 15, 4, 'a');
+  } else {
+    c.set(12, 6, 'a');
+    c.set(12, 7, 'a');
+  }
+}
+
 // ---------------------------------------------------------------- worked variants of existing props
 
 /** The stove with its fire banked: coals under ash, no glow. */
@@ -333,6 +406,9 @@ export const FURNITURE_ART: Record<string, PropState> = {
   ktable: { bm: sprite(29, 21, (c) => ktable(c, false)), wWorld: 0.78, hang: false },
   radio: { bm: sprite(22, 20, radio), wWorld: 0.46, hang: false, emit: true },
   maptable: { bm: sprite(35, 21, mapTable), wWorld: 0.9, hang: false },
+  strongbox: { bm: sprite(22, 18, (c) => strongbox(c, false)), wWorld: 0.5, hang: false },
+  footlocker: { bm: sprite(26, 18, (c) => footlocker(c, false)), wWorld: 0.62, hang: false },
+  panel: { bm: sprite(18, 16, (c) => panelBoards(c, false)), wWorld: 0.36, hang: false },
 };
 
 /** What a worked prop looks like, and what a trapped one gives away. */
@@ -344,4 +420,7 @@ export const FURNITURE_STATES: Record<string, { used?: PropState; wired?: PropSt
   ktable: { used: { bm: sprite(29, 21, (c) => ktable(c, true)), wWorld: 0.78, hang: false } },
   stove: { used: { bm: bankedStove(), wWorld: 0.7, hang: false } },
   cot: { used: { bm: rumpledCot(), wWorld: 0.86, hang: false } },
+  strongbox: { used: { bm: sprite(22, 18, (c) => strongbox(c, true)), wWorld: 0.5, hang: false } },
+  footlocker: { used: { bm: sprite(26, 18, (c) => footlocker(c, true)), wWorld: 0.62, hang: false } },
+  panel: { used: { bm: sprite(18, 16, (c) => panelBoards(c, true)), wWorld: 0.36, hang: false } },
 };

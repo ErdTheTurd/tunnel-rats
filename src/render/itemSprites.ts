@@ -138,6 +138,24 @@ function key(c: Canvas): void {
   c.set(9, 8, 'N');
 }
 
+function brasskey(c: Canvas): void {
+  c.ellipse(4.5, 5, 3, 3, 'y');
+  c.ellipse(4.5, 5, 1.2, 1.2, 'i');
+  c.rect(7, 5, 13, 6, 'y');
+  c.rect(7, 6, 13, 6, 'Q');
+  c.rect(11, 7, 11, 9, 'y');
+  c.rect(13, 7, 13, 8, 'y');
+  c.set(3, 3, 'W');
+}
+
+function note(c: Canvas): void {
+  c.poly([[3, 3], [12, 2], [13, 12], [4, 13]], 'u');
+  c.rect(4, 5, 11, 5, 'j');
+  c.rect(4, 7, 9, 7, 'j');
+  c.rect(5, 9, 10, 9, 'i');
+  c.set(12, 12, 'j');
+}
+
 function intel(c: Canvas): void {
   c.rect(4, 2, 11, 6, 'u');
   line(c, 5, 3, 10, 3, 'j');
@@ -223,6 +241,8 @@ export const ITEM_ART: Record<ItemKind, Bitmap> = {
   charge: icon(charge),
   bar: icon(bar),
   key: icon(key),
+  brasskey: icon(brasskey),
+  note: icon(note),
   intel: icon(intel),
   tags: icon(tags),
   codebook: icon(codebook),
@@ -242,6 +262,8 @@ export const ITEM_WORLD_W: Record<ItemKind, number> = {
   charge: 0.2,
   bar: 0.3,
   key: 0.14,
+  brasskey: 0.1,
+  note: 0.12,
   intel: 0.2,
   tags: 0.14,
   codebook: 0.16,

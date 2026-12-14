@@ -32,6 +32,7 @@ if (typeof save.lastMission === 'string' && (MISSION_IDS as string[]).includes(s
 const input = new InputManager(canvas, uiRoot);
 const renderer = new Renderer(canvas);
 input.packHit = (x, y) => renderer.packHitTest(x, y, sim);
+input.benchPoint = (x, y) => renderer.benchPoint(x, y, sim);
 
 let accum = 0;
 let last = performance.now();
@@ -75,6 +76,8 @@ function heldOnly(frame: InputFrame): InputFrame {
     pausePressed: false,
     pauseSet: false,
     clickPressed: false,
+    cancelPressed: false,
+    pointer: frame.pointer ? { ...frame.pointer, pressed: false, released: false } : undefined,
   };
 }
 
@@ -106,10 +109,12 @@ function frame(now: number): void {
   accum += dt;
 
   input.packOpen = sim.invOpen && sim.mode === 'playing';
+  input.setBench(!!sim.bench && sim.mode === 'playing');
+  sim.view = { w: renderer.size.w, h: renderer.size.h };
   if (sim.mode === 'title') sim.runSeed = (Math.random() * 4294967296) >>> 0;
 
   const look = input.takeLook();
-  if (sim.mode === 'playing' && !sim.invOpen && !sim.card && !sim.paused && !sim.search && !sim.reading && (look.yaw || look.pitch)) applyLook(sim, look.yaw, look.pitch);
+  if (sim.mode === 'playing' && !sim.invOpen && !sim.card && !sim.paused && !sim.bench && !sim.reading && (look.yaw || look.pitch)) applyLook(sim, look.yaw, look.pitch);
 
   let steps = 0;
   if (accum >= DT) {

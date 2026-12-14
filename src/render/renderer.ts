@@ -12,7 +12,8 @@ import { ITEM_ART, ITEM_WORLD_W, PROP_ART } from './itemSprites';
 import { BATTERY_MAX, BATTERY_START, ITEM_DEFS, packList, pickupTarget } from '../game/items';
 import { meleeHint } from '../game/melee';
 import { PACK_CLOSE, PACK_USE } from '../game/sim';
-import { drawReading, drawSearchBar } from './reading';
+import { benchOrigin, drawBench } from './benchView';
+import { drawReading } from './reading';
 import { drawControlsCard, drawControlsHint, drawPause } from './controlsCard';
 import { DISPLAY_H, drawDisplay } from './display';
 import { drawText, drawTextCentered, textWidth, wrapText } from './font';
@@ -201,6 +202,8 @@ export class Renderer {
       this.briefing.render(this.bctx, this.w, this.h, state, ui.touch, state.reducedMotion);
     } else if (state.mode === 'descent') {
       this.descent.render(this.bctx, this.w, this.h, state, state.reducedMotion);
+    } else if (state.bench && state.mode === 'playing') {
+      drawBench(this.bctx, this.w, this.h, state, now, ui.touch);
     } else {
       this.drawWorld(state, now, dt);
       this.drawHud(state, ui);
@@ -1138,7 +1141,6 @@ export class Renderer {
       if (mh) this.promptPlate(g, w / 2, h - 58, ui.touch ? 'HIT' : 'V', mh);
       const fp = furniturePrompt(state);
       if (fp && !this.itemPrompt) this.promptPlate(g, w / 2, h - (mh ? 76 : 58), key, fp);
-      if (state.search) drawSearchBar(g, w, h, state);
       if (player.pickT > 0 && state.pickKind) {
         const def = ITEM_DEFS[state.pickKind];
         const label = `TOOK ${def.name}`;
@@ -1288,6 +1290,15 @@ export class Renderer {
     const foot = state.message && state.messageT > 0 ? state.message : ui.touch ? 'TAP AN ITEM, THEN USE' : 'ARROWS MOVE   E USE   TAB CLOSE';
     const fl = wrapText(foot, Math.floor((pw - 12) / 6))[0] ?? '';
     drawText(g, fl, px + 7, fy, state.message && state.messageT > 0 ? PAL.amber : PAL.textDim, 1, sh);
+  }
+
+  /** A screen point in the top-down view's own pixels (the view sits centred in the buffer). */
+  benchPoint(clientX: number, clientY: number, state: SimState): { x: number; y: number } | null {
+    const b = state.bench;
+    if (!b) return null;
+    const r = this.canvas.getBoundingClientRect();
+    const o = benchOrigin(this.w, this.h, b);
+    return { x: ((clientX - r.left) / r.width) * this.w - o.x, y: ((clientY - r.top) / r.height) * this.h - o.y };
   }
 
   /** Which pack slot (or the USE and close buttons) is under a screen point, or -1. */

@@ -27,7 +27,8 @@ import { clearanceAt, floorAt, isExit, isSolid, maxStanceAt } from './map';
 import { briefTimeline } from './cutscene';
 import { BATTERY_START, packList, pickupNearest, updateBattery, useItem, count as itemCount, type ItemHooks } from './items';
 import { startMelee, strikeKind, updateMelee, type MeleeHooks } from './melee';
-import { startFurniture, stepSearch, type FurnitureHooks } from './furniture';
+import { startFurniture } from './furniture';
+import { closeBench, stepBench, type BenchHooks } from './bench';
 import type { Door, Enemy, InputFrame, MissionId, PlayerState, SimEvent, SimState, Trap, TrapKind, TunnelMap } from './types';
 
 function freshPlayer(map: TunnelMap): PlayerState {
@@ -94,7 +95,10 @@ export function createSim(reducedMotion = false): SimState {
     sceneT: 0,
     runSeed: 1,
     invOpen: false,
-    search: null,
+    bench: null,
+    chains: [],
+    notes: [],
+    view: { w: 320, h: 200 },
     reading: null,
     card: false,
     paused: false,
@@ -137,7 +141,9 @@ export function startMission(state: SimState, opts: StartOptions = {}): void {
   state.mission = null;
   state.sceneT = 0;
   state.invOpen = false;
-  state.search = null;
+  state.bench = null;
+  state.chains = [];
+  state.notes = [];
   state.reading = null;
   state.card = false;
   state.paused = false;
@@ -202,8 +208,14 @@ function itemHooks(state: SimState): ItemHooks {
   return { push: (e) => push(state, e), say: (t, d) => say(state, t, d) };
 }
 
-function furnitureHooks(state: SimState): FurnitureHooks {
+function benchHooks(state: SimState): BenchHooks {
+  const prop = state.bench ? state.levels[state.bench.level]!.props[state.bench.prop] : undefined;
   return {
+    at: { x: prop?.x ?? state.player.x, y: prop?.y ?? state.player.y },
+    heal: (a) => {
+      state.player.health = Math.min(1, state.player.health + a);
+    },
+    chainOpened: () => {},
     say: (t, d) => say(state, t, d),
     push: (e) => push(state, e),
     noise: (x, y, r) => makeNoise(state, x, y, r),
@@ -608,7 +620,7 @@ function updateTrapTimers(state: SimState, dt: number): void {
 function disarmNearest(state: SimState): boolean {
   const { player, map } = state;
   for (const trap of map.traps) {
-    if (!trap.armed || !trap.noticed) continue;
+    if (!trap.armed || !trap.noticed || trap.prop !== undefined) continue;
     const reach = trap.kind === 'viper' ? 1.6 : 1.15;
     if (dist(player.x, player.y, trap.x, trap.y) < reach) {
       trap.armed = false;
@@ -700,7 +712,10 @@ function interact(state: SimState): void {
     player.pickT = 2.2;
     return;
   }
-  if (startFurniture(state, furnitureHooks(state))) return;
+  if (startFurniture(state)) {
+    push(state, { type: 'bench_open' });
+    return;
+  }
   let best: Door | null = null;
   let bestD = 1.25;
   for (const door of map.doors) {
@@ -879,6 +894,8 @@ export function stepSim(state: SimState, input: InputFrame, dt = DT): void {
   state.fade = Math.max(0, state.fade - dt * 1.5);
   for (const n of state.noises) n.t += dt;
 
+  if (state.bench && state.mode !== 'playing') state.bench = null;
+
   if (state.mode === 'title') {
     if (state.card) {
       if (input.controlsPressed || input.clickPressed) state.card = false;
@@ -938,7 +955,7 @@ export function stepSim(state: SimState, input: InputFrame, dt = DT): void {
     state.paused = !state.paused;
     state.card = false;
   }
-  if (input.pauseSet && !state.card) state.paused = true;
+  if (input.pauseSet && !state.card && !state.bench) state.paused = true;
   if (state.card || state.paused) {
     if (state.card && input.clickPressed) state.card = false;
     else if (state.paused && !state.card && input.clickPressed) state.paused = false;
@@ -948,7 +965,10 @@ export function stepSim(state: SimState, input: InputFrame, dt = DT): void {
     state.reading = null;
     input = { ...input, interactPressed: false, inventoryPressed: false };
   }
-  if (state.reading || state.search) {
+  const benchWas = !!state.bench;
+  const hp0 = p.health;
+  if (state.bench) stepBench(state, input, dt, benchHooks(state));
+  if (state.reading || benchWas) {
     input = {
       ...input,
       forward: 0,
@@ -958,6 +978,7 @@ export function stepSim(state: SimState, input: InputFrame, dt = DT): void {
       pitchDelta: 0,
       firePressed: false,
       interactPressed: false,
+      inventoryPressed: false,
       meleePressed: false,
       shovePressed: false,
       jumpPressed: false,
@@ -1082,7 +1103,7 @@ export function stepSim(state: SimState, input: InputFrame, dt = DT): void {
 
   updateTraps(state, ox, oy);
   updateTrapTimers(state, dt);
-  stepSearch(state, dt, furnitureHooks(state));
+  if (state.bench && p.health < hp0 - 1e-6) closeBench(state);
   updateDoors(state, dt);
   updateListen(state);
   if (state.mode === 'playing') updateEnemies(state, dt, hooks(state));

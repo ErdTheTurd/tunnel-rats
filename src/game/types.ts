@@ -64,6 +64,9 @@ export type SimEvent =
   | { type: 'rummage'; kind: PropKind }
   | { type: 'radio_tune'; clip: number }
   | { type: 'eat' }
+  | { type: 'bench_open' }
+  | { type: 'bench_close' }
+  | { type: 'bench'; kind: 'slide' | 'lift' | 'click' | 'thunk' | 'rattle' | 'wheel' | 'crank' | 'paper' | 'drop' | 'unlock' | 'splash' | 'snip'; v?: number }
   | { type: 'crawl'; intensity: number }
   | { type: 'distant_scrape' }
   | { type: 'trap_click' }
@@ -216,7 +219,10 @@ export type PropKind =
   | 'shelf'
   | 'desk'
   | 'maptable'
-  | 'ktable';
+  | 'ktable'
+  | 'strongbox'
+  | 'footlocker'
+  | 'panel';
 
 export type ItemKind =
   | 'ammo'
@@ -233,7 +239,9 @@ export type ItemKind =
   | 'codebook'
   | 'camera'
   | 'mapcase'
-  | 'ledger';
+  | 'ledger'
+  | 'brasskey'
+  | 'note';
 
 /** A thing lying on the floor that E picks up. */
 export interface PickupItem {
@@ -299,22 +307,144 @@ export interface Prop {
   use?: PropUse;
 }
 
-export type UseKind = 'search' | 'read' | 'eat' | 'radio' | 'ash';
+export type UseKind = 'search' | 'read' | 'eat' | 'radio' | 'ash' | 'well' | 'lock' | 'panel';
 
 /** What a piece of furniture does when you work it, and what it has already done. */
 export interface PropUse {
   kind: UseKind;
   /** The prompt, e.g. SEARCH DESK. */
   verb: string;
+  /** Something has been opened, lifted or taken: the world sprite shows it. */
   used: boolean;
-  /** What a search turns up. */
+  /** What the drawers and lids hold. */
   loot: { kind: ItemKind; n: number } | null;
   /** Health recovered by eating or drinking. */
   heal: number;
-  /** A close-up to read after the drawers are open (or straight away for a map). */
+  /** A paper that lies in the open. */
   doc: { title: string; lines: string[]; map?: boolean } | null;
   /** Radio: which clip plays next. */
   clip?: number;
+  /** The key-and-lock chain this prop belongs to, and which end of it. */
+  chain?: string;
+  role?: 'source' | 'target';
+  /** The top-down view of this prop, kept so a searched drawer stays open. */
+  bench?: Bench;
+}
+
+export type ChainType = 'well_key' | 'combo' | 'map_panel' | 'radio_combo';
+
+/** A multi-step puzzle: something found in one place opens something somewhere else. */
+export interface Chain {
+  id: string;
+  type: ChainType;
+  /** [level, prop index] of the prop that holds the clue or key. */
+  source: [number, number];
+  /** [level, prop index] of the lock. */
+  target: [number, number];
+  /** Three digits for the strongbox wheels. */
+  code: number[];
+  /** What the target gives. */
+  reward: ItemKind[];
+  opened: boolean;
+}
+
+export type BObjType =
+  | 'drawer' | 'lid' | 'cloth' | 'papers' | 'jar' | 'bowl' | 'weight' | 'plate'
+  | 'item' | 'doc' | 'wire' | 'lock' | 'wheel' | 'dial' | 'crank' | 'bucket' | 'cavity' | 'deco';
+
+export interface BenchDoc {
+  title: string;
+  front: string[];
+  back: string[];
+  /** Dragging it to the pack gives this. */
+  gives?: ItemKind;
+  /** A sketch of the level with the chain's marks. */
+  map?: boolean;
+  mark?: { level: number; x: number; y: number };
+  /** Code scrawled on the back, remembered in the notes. */
+  note?: { title: string; lines: string[] };
+}
+
+/** One thing on the bench: a slab that slides, a thing you can pick up, a dial to twist. */
+export interface BObj {
+  id: number;
+  type: BObjType;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Home position and the travel of a slider. */
+  hx: number;
+  hy: number;
+  tx: number;
+  ty: number;
+  mode: 'slide' | 'free' | 'fixed';
+  /** Open fraction of a slider, 0 shut and 1 fully out. */
+  t: number;
+  z: number;
+  item?: ItemKind;
+  doc?: BenchDoc;
+  /** Food: drag it to the pack strip to eat. */
+  food?: number;
+  /** Rides with this slider (a drawer's contents). */
+  inside?: number;
+  rx?: number;
+  ry?: number;
+  /** Pieces that hide it until they are slid or shoved aside. */
+  under?: number[];
+  /** A key lock: what opens it, and whether it has. */
+  lockKey?: ItemKind;
+  locked?: boolean;
+  /** A slider held shut by this lock object. */
+  heldBy?: number;
+  /** Wheel digit, or dial angle. */
+  v?: number;
+  taken?: boolean;
+  trapWire?: boolean;
+  clipped?: boolean;
+  /** Short shake after a refusal. */
+  rattle?: number;
+  /** For art: which variant to draw. */
+  style?: number;
+  /** Where a released slider settles. */
+  tt?: number;
+  opened?: boolean;
+  hidden?: boolean;
+  label?: string;
+}
+
+export type BenchKind =
+  | 'desk' | 'crate' | 'shelf' | 'maptable' | 'kitchen' | 'pot' | 'bunk' | 'radio' | 'stove'
+  | 'well' | 'strongbox' | 'footlocker' | 'panel';
+
+export interface Bench {
+  kind: BenchKind;
+  prop: number;
+  level: number;
+  w: number;
+  h: number;
+  objs: BObj[];
+  /** An open paper close-up: object id and which face is up. */
+  read: { id: number; back: boolean } | null;
+  /** Pointer: drag in progress. */
+  drag: { id: number; ox: number; oy: number; sx: number; sy: number; moved: number; fromStrip?: boolean } | null;
+  cut: { x: number; y: number } | null;
+  cursor: { x: number; y: number };
+  t: number;
+  /** Strongbox or well: current code, depth, and so on. */
+  code?: number[];
+  depth?: number;
+  crank?: number;
+  heard?: string | null;
+  /** The well holds a key at the bottom. */
+  bucketKey?: boolean;
+  hasKey?: boolean;
+  danger?: number;
+  /** A short unobtrusive line (never a banner). */
+  trapIndex?: number;
+  /** Seconds since the last noise of each kind. */
+  quiet: Record<string, number>;
+  opened: boolean;
 }
 
 export interface ListenPoint {
@@ -430,8 +560,12 @@ export interface SimState {
   runSeed: number;
   invOpen: boolean;
   /** A close-up of a paper or map is open. */
-  /** The hands are busy with a drawer or a lid. */
-  search: { prop: number; t: number; total: number } | null;
+  /** The top-down view of a prop, with the world still running. */
+  bench: Bench | null;
+  chains: Chain[];
+  notes: { title: string; lines: string[] }[];
+  /** Size of the screen buffer, set by the host so the bench fits. */
+  view: { w: number; h: number };
   reading: { title: string; lines: string[]; map: boolean } | null;
   /** The controls card is up. */
   card: boolean;
@@ -480,6 +614,10 @@ export interface InputFrame {
   pauseSet?: boolean;
   /** A click or tap on the game view (resumes from pause, closes the card). */
   clickPressed?: boolean;
+  /** Esc, or a right click: back out. */
+  cancelPressed?: boolean;
+  /** The pointer in bench units while the top-down view is open. */
+  pointer?: { x: number; y: number; down: boolean; pressed: boolean; released: boolean };
 }
 
 export interface SaveData {
