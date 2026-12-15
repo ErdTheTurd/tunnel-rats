@@ -28,6 +28,7 @@ import { briefTimeline } from './cutscene';
 import { BATTERY_START, packList, pickupNearest, updateBattery, useItem, count as itemCount, type ItemHooks } from './items';
 import { startMelee, strikeKind, updateMelee, type MeleeHooks } from './melee';
 import { startFurniture } from './furniture';
+import { doorTarget } from './doors';
 import { closeBench, stepBench, type BenchHooks } from './bench';
 import type { Door, Enemy, InputFrame, MissionId, PlayerState, SimEvent, SimState, Trap, TrapKind, TunnelMap } from './types';
 
@@ -708,6 +709,11 @@ function interact(state: SimState): void {
   player.reachT = REACH_TIME;
   if (disarmNearest(state)) return;
   if (missionInteract(state, missionHooks(state))) return;
+  const facingDoor = doorTarget(state, true);
+  if (facingDoor) {
+    useDoor(state, facingDoor.door, facingDoor.d);
+    return;
+  }
   if (pickupNearest(state, itemHooks(state))) {
     player.pickT = 2.2;
     return;
@@ -716,18 +722,12 @@ function interact(state: SimState): void {
     push(state, { type: 'bench_open' });
     return;
   }
-  let best: Door | null = null;
-  let bestD = 1.25;
-  for (const door of map.doors) {
-    if (door.hidden && !door.revealed) continue;
-    const c = doorCentre(door);
-    const d = dist(player.x, player.y, c.x, c.y);
-    if (d < bestD) {
-      best = door;
-      bestD = d;
-    }
-  }
-  if (!best) return;
+  const target = doorTarget(state, false);
+  if (target) useDoor(state, target.door, target.d);
+}
+
+function useDoor(state: SimState, best: Door, bestD: number): void {
+  const { player, map } = state;
   if (best.locked) {
     if (!player.hasBar) {
       push(state, { type: 'door_locked' });
@@ -1135,21 +1135,21 @@ export function interactHint(state: SimState): string | null {
       return trap.kind === 'punji' ? 'CLEAR THE COVER' : 'CLIP THE WIRE';
     }
   }
-  let best: Door | null = null;
-  let bestD = 1.25;
-  for (const door of map.doors) {
-    if (door.hidden && !door.revealed) continue;
-    const d = dist(player.x, player.y, door.x + 0.5, door.y + 0.5);
-    if (d < bestD) {
-      best = door;
-      bestD = d;
-    }
-  }
-  if (!best) return null;
-  if (best.locked) return player.hasBar ? 'PRY IT OPEN' : 'LOCKED';
-  if (!best.wantOpen) return 'OPEN';
-  if (best.kind === 'hatch') return best.open >= 0.98 ? 'CLOSE' : null;
-  if (best.open >= 0.95 && bestD < 0.9) return best.kind === 'floor' ? 'CLIMB DOWN' : 'CLIMB UP';
+  return doorPrompt(state);
+}
+
+/** The line on the prompt plate for the door in front of you, or null. */
+export function doorPrompt(state: SimState): string | null {
+  if (state.mode !== 'playing') return null;
+  const { player } = state;
+  const t = doorTarget(state, true);
+  if (!t) return null;
+  const best = t.door;
+  if (best.locked) return player.hasBar ? 'PRY DOOR OPEN' : 'LOCKED. NEED PRYING BAR';
+  const noun = best.kind === 'hatch' ? 'DOOR' : best.kind === 'floor' ? 'TRAPDOOR' : 'HATCH';
+  if (!best.wantOpen) return `OPEN ${noun}`;
+  if (best.kind === 'hatch') return best.open >= 0.98 ? 'CLOSE DOOR' : null;
+  if (best.open >= 0.95 && t.d < 0.9) return best.kind === 'floor' ? 'CLIMB DOWN' : 'CLIMB UP';
   return null;
 }
 

@@ -23,6 +23,7 @@ const { loadSave, saveSave, normalizeSave, recordRunResult } = {
   recordRunResult: saveMod.recordRunResult,
 };
 
+const reachMod = await import(pathToFileURL('/tmp/tunnel-rats-test/game/reach.mjs').href);
 const { createSim, startMission, startRun, stepSim, drainEvents, castRay, makeNoise, triggerTrap, interactHint, clearanceAt, maxStanceAt } = simMod;
 const missionMod = await import(pathToFileURL('/tmp/tunnel-rats-test/game/missions.mjs').href);
 const cutMod = await import(pathToFileURL('/tmp/tunnel-rats-test/game/cutscene.mjs').href);
@@ -448,7 +449,7 @@ const run = (g, n, input = {}) => {
   g.player.angle = -Math.PI / 2;
   run(g, 40, { forward: 1 });
   check('cannot walk through a closed hatch', g.player.y > h.y + 1.0, g.player.y);
-  check('prompt offers OPEN', interactHint(g) === 'OPEN', interactHint(g));
+  check('prompt offers OPEN DOOR', interactHint(g) === 'OPEN DOOR', interactHint(g));
   run(g, 1, { interactPressed: true });
   const ev = drainEvents(g);
   check('E starts the hatch opening with a creak and noise', h.wantOpen && types(ev).includes('door_creak') && g.noises.some((n) => n.r >= 6), types(ev));
@@ -2370,6 +2371,107 @@ check('pistol frames report a muzzle for the flash', !!HANDS.pistol.kick.muzzle 
     check('furniture: trapped props are deterministic per seed', sig(21) === sig(21));
     const any = [1, 2, 3, 4, 5, 6, 7, 8].some((s) => sig(s) !== '');
     check('furniture: some seeds do trap a crate or desk', any);
+  }
+
+  // --- doors: reachability, prompts, priority, clear doorways ---
+  {
+    const MISSIONS = ['rescue_pow', 'intel_docs', 'destroy_cache', 'radio_codebook', 'map_network', 'dog_tags', 'ammo_store', 'officer_case', 'hospital_intel', 'recon_film'];
+    const SEEDS = 24;
+    const problems = [];
+    let runs = 0;
+    for (const id of MISSIONS) {
+      for (let seed = 1; seed <= SEEDS; seed++) {
+        const r = createSim(true);
+        startMission(r, { mission: id, seed });
+        const { report } = reachMod.analyseReach(r);
+        runs++;
+        if (report.rooms.length || !report.exit || report.objectives.length || report.doors.length) problems.push(`${id}#${seed} ${JSON.stringify(report)}`);
+      }
+    }
+    check(`reach: ${runs} runs (10 missions x ${SEEDS} seeds) reach every room, door, objective and the exit`, runs >= 200 && problems.length === 0, problems.slice(0, 3));
+
+    // the checker must actually notice a blocked route
+    const b = createSim(true);
+    startMission(b, { mission: 'intel_docs', seed: 1 });
+    const corridor = { kind: 'sacks', x: 6.5, y: 19.5, solidR: 0.4 };
+    b.levels[0].props.push(corridor);
+    const blocked = reachMod.analyseReach(b).report;
+    check('reach: a prop jammed in a one-wide tunnel is caught', blocked.rooms.length > 0, blocked);
+    const c = createSim(true);
+    startMission(c, { mission: 'intel_docs', seed: 1 });
+    for (const it of c.levels.flatMap((m) => m.items)) if (it.kind === 'bar' || it.kind === 'key') it.taken = true;
+    for (const m of c.levels) m.items = m.items.filter((it) => it.kind !== 'bar' && it.kind !== 'key');
+    const barless = reachMod.analyseReach(c).report;
+    check('reach: a barred hatch with no bar to be found is caught', barless.doors.length > 0, barless);
+
+    // every door: clear floor around it, and E opens it with a prompt, even with furniture beside it
+    const crowd = [];
+    for (const id of MISSIONS) {
+      for (let seed = 1; seed <= 8; seed++) {
+        const r = createSim(true);
+        startMission(r, { mission: id, seed });
+        for (const m of r.levels) {
+          for (const d of m.doors) {
+            for (const p of m.props) {
+              if (p.solidR <= 0 && !p.use) continue;
+              if (Math.max(Math.abs(Math.floor(p.x) - d.x), Math.abs(Math.floor(p.y) - d.y)) <= 1) crowd.push(`${id}#${seed} L${m.level} ${p.kind}@${p.x.toFixed(1)},${p.y.toFixed(1)} by ${d.kind}@${d.x},${d.y}`);
+            }
+          }
+        }
+      }
+    }
+    check('doors: no furniture in or next to a doorway', crowd.length === 0, crowd.slice(0, 4));
+
+    const fails = [];
+    const hintsSeen = new Set();
+    for (const id of MISSIONS.slice(0, 4)) {
+      const r = createSim(true);
+      startMission(r, { mission: id, seed: 5 });
+      r.player.hasBar = true;
+      for (const m of r.levels) {
+        for (const d of m.doors) {
+          r.map = m;
+          d.hidden = false;
+          d.revealed = true;
+          // stand on whichever neighbouring open cell faces the door
+          const spots = [[0, 1], [0, -1], [1, 0], [-1, 0]].map(([dx, dy]) => ({ x: d.x + 0.5 + dx * 0.9, y: d.y + 0.5 + dy * 0.9, a: Math.atan2(-dy, -dx) }));
+          const spot = spots.find((q) => reachMod.bodyFits(m, q.x, q.y) && !(d.kind === 'hatch' && false));
+          if (!spot) {
+            fails.push(`${id} no standing place at ${m.level}:${d.x},${d.y}`);
+            continue;
+          }
+          r.player.x = spot.x;
+          r.player.y = spot.y;
+          r.player.angle = spot.a;
+          // put a crate right beside the player to prove the door still wins
+          const decoy = { kind: 'crate', x: spot.x + Math.cos(spot.a + 0.5) * 0.5, y: spot.y + Math.sin(spot.a + 0.5) * 0.5, solidR: 0, use: { kind: 'search', verb: 'SEARCH CRATE', used: false, loot: null, heal: 0, doc: null } };
+          m.props.push(decoy);
+          const hint = interactHint(r);
+          hintsSeen.add(hint);
+          if (!hint) fails.push(`${id} no prompt at ${m.level}:${d.x},${d.y}`);
+          d.wantOpen = false;
+          d.open = 0;
+          run(r, 1, { interactPressed: true });
+          if (!d.wantOpen || r.bench) fails.push(`${id} E did not open ${m.level}:${d.x},${d.y} bench=${!!r.bench}`);
+          m.props.pop();
+          d.wantOpen = false;
+          d.open = 0;
+        }
+      }
+    }
+    check('doors: every door and hatch shows a prompt and opens with E, ahead of furniture', fails.length === 0, fails.slice(0, 4));
+    check('doors: prompts read OPEN DOOR / OPEN TRAPDOOR / OPEN HATCH', ['OPEN DOOR', 'OPEN TRAPDOOR', 'OPEN HATCH'].every((t) => hintsSeen.has(t)), [...hintsSeen]);
+
+    const lk = createSim(true);
+    startMission(lk, { mission: 'intel_docs', seed: 2 });
+    const barred = lk.levels[0].doors.find((d) => d.locked);
+    lk.player.x = barred.x + 0.5;
+    lk.player.y = barred.y - 0.4;
+    lk.player.angle = Math.PI / 2;
+    lk.player.hasBar = false;
+    check('doors: a barred hatch says LOCKED and what it needs', (interactHint(lk) ?? '').startsWith('LOCKED') && interactHint(lk).includes('PRYING BAR'), interactHint(lk));
+    lk.player.hasBar = true;
+    check('doors: with the bar it offers to pry it open', interactHint(lk) === 'PRY DOOR OPEN', interactHint(lk));
   }
 
   // the controls card cannot drift from the input code: no raw key codes outside the bindings table

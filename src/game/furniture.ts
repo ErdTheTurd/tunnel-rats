@@ -1,4 +1,5 @@
 import { benchExhausted, openBench } from './bench';
+import { doorTarget } from './doors';
 import { hashString, mulberry32 } from './rng';
 import type { ItemKind, Prop, PropKind, PropUse, RoomKind, SimState, TunnelMap } from './types';
 
@@ -233,6 +234,7 @@ export function furnitureTarget(state: SimState): FurnitureTarget | null {
 /** The line on the prompt plate, or null. */
 export function furniturePrompt(state: SimState): string | null {
   if (state.mode !== 'playing' || state.invOpen || state.bench || state.reading) return null;
+  if (doorTarget(state, true)) return null;
   const t = furnitureTarget(state);
   if (!t) return null;
   return t.prop.use!.verb;

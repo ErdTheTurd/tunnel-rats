@@ -11,7 +11,7 @@ import { FURNITURE_ART, FURNITURE_STATES } from './furnitureArt';
 import { ITEM_ART, ITEM_WORLD_W, PROP_ART } from './itemSprites';
 import { BATTERY_MAX, BATTERY_START, ITEM_DEFS, packList, pickupTarget } from '../game/items';
 import { meleeHint } from '../game/melee';
-import { PACK_CLOSE, PACK_USE } from '../game/sim';
+import { PACK_CLOSE, PACK_USE, doorPrompt } from '../game/sim';
 import { benchOrigin, drawBench } from './benchView';
 import { drawReading } from './reading';
 import { drawControlsCard, drawControlsHint, drawPause } from './controlsCard';
@@ -1139,8 +1139,10 @@ export class Renderer {
       }
       const mh = meleeHint(state);
       if (mh) this.promptPlate(g, w / 2, h - 58, ui.touch ? 'HIT' : 'V', mh);
+      const dp = doorPrompt(state);
+      if (dp) this.promptPlate(g, w / 2, h - (mh ? 76 : 58), key, dp);
       const fp = furniturePrompt(state);
-      if (fp && !this.itemPrompt) this.promptPlate(g, w / 2, h - (mh ? 76 : 58), key, fp);
+      if (fp && !dp && !this.itemPrompt) this.promptPlate(g, w / 2, h - (mh ? 76 : 58), key, fp);
       if (player.pickT > 0 && state.pickKind) {
         const def = ITEM_DEFS[state.pickKind];
         const label = `TOOK ${def.name}`;

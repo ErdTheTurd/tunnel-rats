@@ -269,7 +269,7 @@ function buildLower(): { plan: Plan; patrols: PatrolRoute[] } {
   p.mark('j', [32, 37]);
   p.mark('i', [31, 37]);
   p.mark('^', [48, 28]);
-  p.mark('N', [47, 28], [52, 30], [53, 28]);
+  p.mark('N', [46, 30], [52, 30], [53, 28]);
   p.mark('C', [53, 31]);
   p.mark('l', [46, 34]);
   p.mark('S', [47, 37], [52, 36]);

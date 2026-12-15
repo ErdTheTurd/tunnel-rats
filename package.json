@@ -8,7 +8,7 @@
     "build": "tsc && vite build",
     "build:preview": "tsc && vite build --base ./ --outDir preview",
     "preview": "vite preview",
-    "test": "esbuild src/game/save.ts src/game/sim.ts src/game/missions.ts src/game/cutscene.ts src/game/briefVoice.ts src/game/constants.ts src/game/items.ts src/game/furniture.ts src/game/bench.ts src/game/chains.ts src/game/melee.ts src/render/font.ts src/render/display.ts src/render/enemies.ts src/render/hands.ts --bundle --platform=node --format=esm --outdir=/tmp/tunnel-rats-test --outbase=src --out-extension:.js=.mjs && node scripts/run-tests.mjs",
+    "test": "esbuild src/game/save.ts src/game/sim.ts src/game/missions.ts src/game/cutscene.ts src/game/briefVoice.ts src/game/constants.ts src/game/items.ts src/game/furniture.ts src/game/bench.ts src/game/chains.ts src/game/reach.ts src/game/doors.ts src/game/melee.ts src/render/font.ts src/render/display.ts src/render/enemies.ts src/render/hands.ts --bundle --platform=node --format=esm --outdir=/tmp/tunnel-rats-test --outbase=src --out-extension:.js=.mjs && node scripts/run-tests.mjs",
     "verify:font": "npm test >/dev/null && node scripts/verify-font.mjs",
     "verify:browser": "npm run build:preview && node scripts/browser-verify.mjs",
     "verify:traps": "npm run build:preview && node scripts/browser-traps.mjs",
