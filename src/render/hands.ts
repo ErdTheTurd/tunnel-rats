@@ -361,7 +361,7 @@ function mirror(bm: Bitmap): Bitmap {
 export function buildShovelHand(p: StrikePose): Bitmap {
   const c = new Canvas(HAND_W, HAND_H);
   forearm(c, p.gx - 1, p.gy - 9 * p.sc, p.ex, HAND_H + 4, 22);
-  const top = 34;
+  const top = 30;
   layer(c, p.gx, p.gy, p.rot, sized((u, v) => {
     if (v > -14 && v < top && Math.abs(u) < 1.9) {
       let col = 'b';
@@ -370,10 +370,10 @@ export function buildShovelHand(p: StrikePose): Bitmap {
       if (Math.floor(v + 40) % 11 === 0) col = 'c';
       return col;
     }
-    if (v >= top - 1 && v < top + 18) {
-      const k = (v - top) / 17;
+    if (v >= top - 1 && v < top + 24) {
+      const k = (v - top) / 23;
       if (k < 0) return Math.abs(u) < 3.4 ? 'M' : null;
-      const hw = k < 0.3 ? 3 + (k / 0.3) * 4 : 7 * Math.max(0, 1 - ((k - 0.3) / 0.7) ** 2.3);
+      const hw = k < 0.3 ? 3 + (k / 0.3) * 5.6 : 8.6 * Math.max(0, 1 - ((k - 0.3) / 0.7) ** 2.3);
       if (Math.abs(u) <= hw) {
         if (Math.abs(u) < 0.6) return 'M';
         if (u < -hw * 0.45) return 'N';
@@ -502,12 +502,12 @@ export const MELEE_BEATS: Record<'punch' | 'stab' | 'shove' | 'takedown' | 'whac
 };
 
 /** Shovel in the carry, and the digging stroke: lift, high, plunge, pull. */
-export const SHOVEL_CARRY = shovel({ gx: 28, gy: 80, rot: 0.34, sc: 0.8, ex: 6 });
+export const SHOVEL_CARRY = shovel({ gx: 30, gy: 86, rot: 0.3, sc: 1.0, ex: 6 });
 export const DIG_FRAMES: { bm: Bitmap; lx: number; ly: number }[] = [
-  { bm: shovel({ gx: 28, gy: 76, rot: 0.3, sc: 0.85, ex: 6 }), lx: 6, ly: -4 },
-  { bm: shovel({ gx: 26, gy: 86, rot: -0.1, sc: 0.85, ex: 4 }), lx: 6, ly: -14 },
-  { bm: shovel({ gx: 34, gy: 60, rot: 0.55, sc: 1.1, ex: 18 }), lx: 20, ly: 6 },
-  { bm: shovel({ gx: 32, gy: 70, rot: 0.42, sc: 0.95, ex: 12 }), lx: 12, ly: 4 },
+  { bm: shovel({ gx: 30, gy: 84, rot: 0.3, sc: 1.0, ex: 6 }), lx: 6, ly: -4 },
+  { bm: shovel({ gx: 26, gy: 90, rot: -0.1, sc: 1.0, ex: 4 }), lx: 6, ly: -14 },
+  { bm: shovel({ gx: 34, gy: 64, rot: 0.6, sc: 1.15, ex: 18 }), lx: 20, ly: 6 },
+  { bm: shovel({ gx: 32, gy: 76, rot: 0.42, sc: 1.05, ex: 12 }), lx: 12, ly: 4 },
 ];
 /** Brush strokes back and forth across a sign. */
 export const BRUSH_FRAMES: { bm: Bitmap; lx: number; ly: number }[] = [

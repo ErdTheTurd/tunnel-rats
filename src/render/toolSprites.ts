@@ -271,7 +271,7 @@ export function drawPit(g: CanvasRenderingContext2D, w: number, h: number, t: nu
       const r = dx * dx + dy * dy;
       if (r < 1) {
         const k = 0.75 + hash(x, y, 2) * 0.2;
-        g.fillStyle = `rgb(${Math.floor(218 * k)},${Math.floor(204 * k)},${Math.floor(150 * k)})`;
+        g.fillStyle = `rgb(${Math.floor(170 * k)},${Math.floor(158 * k)},${Math.floor(112 * k)})`;
         g.fillRect(x, y, 1, 1);
       } else if (r < 1.5 && hash(x >> 1, y >> 1, 4) > 0.5) {
         g.fillStyle = hash(x, y, 7) > 0.5 ? '#3b4a1f' : '#58702a';
@@ -288,17 +288,17 @@ export function drawPit(g: CanvasRenderingContext2D, w: number, h: number, t: nu
     for (let i = 0; i < count; i++) {
       const x = Math.round(((i + 0.5 + (hash(i, r, 21) - 0.5) * 0.5) / count) * w);
       const hh = Math.round((h * 0.34 + hash(i, r, 33) * h * 0.1) * scale);
-      const half = Math.max(2, Math.round(3.4 * scale));
+      const half = Math.max(3, Math.round(6 * scale));
       for (let y = 0; y < hh; y++) {
-        const taper = Math.max(0, 1 - Math.max(0, y - hh * 0.45) / (hh * 0.55));
-        const hw = Math.max(0, Math.round(half * (y > hh * 0.45 ? taper : 1)));
+        const taper = Math.max(0, 1 - Math.max(0, y - hh * 0.5) / (hh * 0.5));
+        const hw = Math.max(0, Math.round(half * (y > hh * 0.5 ? taper : 1)));
         const yy = Math.round(baseY - y);
         for (let dx = -hw; dx <= hw; dx++) {
           const edge = Math.abs(dx) === hw;
           const lit = dx < -hw * 0.3;
-          let col = lit ? '#cdbb82' : edge ? '#4a3414' : '#8f7640';
-          if (y > hh * 0.88) col = '#e8dcae';
-          if (y % 9 === 0 && !edge) col = '#5a4220';
+          let col = lit ? '#a8955a' : edge ? '#2e200c' : '#6b5528';
+          if (y > hh * 0.86) col = lit ? '#d8c892' : '#9a8548';
+          if (y % 11 === 0 && !edge) col = '#3e2d12';
           g.fillStyle = col;
           g.fillRect(x + dx, yy, 1, 1);
         }

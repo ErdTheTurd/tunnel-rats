@@ -312,18 +312,20 @@ export class Renderer {
     for (let c = 0; c < 3; c++) {
       const hx = Math.sin(trap.x * 12.9898 + trap.y * 78.233 + c * 37.719) * 43758.5453;
       const hy = Math.sin(trap.x * 39.346 + trap.y * 11.135 + c * 83.155) * 24634.6345;
-      const cx = 16 + (hx - Math.floor(hx)) * 46;
-      const cy = 16 + (hy - Math.floor(hy)) * 46;
-      const r = 8 + c * 1.6;
+      const cx = 16 + (hx - Math.floor(hx)) * 44;
+      const cy = 16 + (hy - Math.floor(hy)) * 44;
+      const r = 9 + c * 1.5;
       const dx = iu - cx;
       const dy = iv - cy;
-      if (dx * dx + dy * dy > r * r) continue;
-      const k = (iu * 13 + iv * 29 + c * 7) % 7;
-      if (k > 2) continue;
-      const tint = (iu + iv * 2 + c) % 3;
-      if (tint === 0) return this.pix(98, 88, 42, 0.95);
-      if (tint === 1) return this.pix(120, 70, 34, 0.9);
-      return this.pix(78, 86, 40, 0.92);
+      const d = Math.sqrt(dx * dx + dy * dy);
+      if (d > r) continue;
+      const n = Math.sin((iu >> 1) * 127.1 + (iv >> 1) * 311.7 + c * 74.7 + trap.x * 3.3 + trap.y * 5.1) * 43758.5453;
+      const f = n - Math.floor(n);
+      if (f > 0.46 * (1 - d / r) ** 0.6) continue;
+      const g = Math.floor(f * 100) % 3;
+      if (g === 0) return this.pix(104, 88, 46, 0.92);
+      if (g === 1) return this.pix(116, 66, 40, 0.88);
+      return this.pix(88, 84, 46, 0.9);
     }
     return null;
   }
@@ -737,7 +739,7 @@ export class Renderer {
         while (rel < -Math.PI) rel += Math.PI * 2;
         oct = ((Math.round(rel / (Math.PI / 4)) % 8) + 8) % 8;
       }
-      boards.push({ x: sg.x, y: sg.y, bm: signBitmap(sg.kind, sg.dirt, oct), wWorld: SIGN_WIDTH, hang: false, dz: 0.16, trap: 2 });
+      boards.push({ x: sg.x, y: sg.y, bm: signBitmap(sg.kind, sg.dirt, oct), wWorld: SIGN_WIDTH, hang: false, dz: 0.16 });
     }
     for (const dg of map.digs) {
       if (dg.kind === 'buried' && !dg.done) boards.push({ x: dg.x + 0.5, y: dg.y + 0.5, bm: TOOL_ART.mound, wWorld: 0.42, hang: false, dz: 0 });
@@ -1280,7 +1282,7 @@ export class Renderer {
     const line2 = way ? `${sr.hint}. ${way}.` : `${sr.hint}.`;
     const pw = Math.max(textWidth(sr.mark, 1), textWidth(line2, 1)) + 14;
     const x = Math.round((w - pw) / 2);
-    const y = Math.round(this.h * 0.2);
+    const y = Math.round(this.h * 0.3);
     this.panel(g, x, y, pw, 26);
     drawText(g, sr.mark, x + 7, y + 4, PAL.lantern, 1, PAL.textShadow);
     drawText(g, line2, x + 7, y + 15, PAL.text, 1, PAL.textShadow);
@@ -1320,14 +1322,14 @@ export class Renderer {
     }
     if (player.brushBreakT > 0) {
       const t = 1.1 - player.brushBreakT;
-      const ox = w * 0.4;
-      const oy = h - 56;
+      const ox = w * 0.16;
+      const oy = h - 50;
       const a = Math.min(1, player.brushBreakT / 0.3);
       g.globalAlpha = a;
-      this.drawBitmapScaled(g, TOOL_ART.brushHandle, Math.round(ox - 22 * t * 3), Math.round(oy - 40 * t + 110 * t * t), 2);
-      this.drawBitmapScaled(g, TOOL_ART.brushHead, Math.round(ox + 26 * t * 3), Math.round(oy - 56 * t + 110 * t * t), 2);
+      this.drawBitmapScaled(g, TOOL_ART.brushHandle, Math.round(ox - 14 * t * 3), Math.round(oy - 50 * t + 120 * t * t), 2);
+      this.drawBitmapScaled(g, TOOL_ART.brushHead, Math.round(ox + 22 * t * 3), Math.round(oy - 70 * t + 120 * t * t), 2);
       g.globalAlpha = 1;
-      this.drawPips(g, Math.round(ox - 12), h - 76, 0);
+      this.drawPips(g, Math.round(ox + 4), h - 30, 0);
     }
     void ui;
   }

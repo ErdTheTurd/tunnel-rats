@@ -287,6 +287,41 @@ export class Sfx {
           this.tone(1250, 0.03, 'square', 0.04, 900);
           this.noise(0.03, 0.04, 3000);
           break;
+        case 'dig':
+          this.dig(e.done);
+          break;
+        case 'brush':
+          this.brushStroke(e.done);
+          break;
+        case 'brush_break':
+          this.brushSnap();
+          break;
+        case 'probe':
+          this.probe(e.found);
+          break;
+        case 'pit_fall':
+          this.pitFall(e.stage);
+          break;
+        case 'wake':
+          this.noise(0.3, 0.08, 500);
+          this.tone(110, 0.25, 'sawtooth', 0.04, 70);
+          break;
+        case 'lid_pop':
+          this.noise(0.12, 0.2, 1400);
+          this.tone(210, 0.12, 'square', 0.1, 90);
+          break;
+        case 'whack':
+          this.noise(0.1, 0.16, 900);
+          this.tone(e.hit ? 150 : 260, 0.1, 'triangle', 0.12, 80);
+          break;
+        case 'down':
+          this.tone(130, 0.5, 'sine', 0.14, 50);
+          this.noise(0.25, 0.1, 400);
+          break;
+        case 'revive':
+          this.tone(330, 0.12, 'triangle', 0.08, 440);
+          this.tone(495, 0.16, 'triangle', 0.08, 660);
+          break;
         case 'mission_blast':
           this.blast('collapse');
           this.noise(1.6, 0.28, 220);
@@ -559,6 +594,50 @@ export class Sfx {
     }
   }
 
+  /** Blade into clay: a dull chop and a slide of loose earth; the last stroke lets a heap fall. */
+  dig(done: boolean): void {
+    this.noise(0.13, 0.14, 600);
+    this.tone(85, 0.1, 'triangle', 0.1, 50);
+    setTimeout(() => this.noise(0.25, 0.07, 1500), 90);
+    if (done) {
+      this.noise(0.5, 0.14, 380);
+      this.tone(48, 0.4, 'sine', 0.14, 30);
+    }
+  }
+
+  /** Short dry scrubs of bristle on a sign. */
+  brushStroke(done: boolean): void {
+    this.noise(0.1, 0.07, 3600);
+    setTimeout(() => this.noise(0.08, 0.05, 4200), 70);
+    if (done) this.tone(880, 0.12, 'triangle', 0.05, 1100);
+  }
+
+  /** A dry wooden crack, then the two halves ticking on clay. */
+  brushSnap(): void {
+    this.noise(0.05, 0.3, 4500);
+    this.tone(1500, 0.04, 'square', 0.12, 700);
+    this.tone(320, 0.08, 'square', 0.1, 120);
+    setTimeout(() => this.tone(520, 0.04, 'square', 0.05, 300), 170);
+    setTimeout(() => this.tone(430, 0.04, 'square', 0.04, 260), 260);
+  }
+
+  probe(found: boolean): void {
+    this.tone(found ? 150 : 260, found ? 0.18 : 0.06, 'triangle', 0.1, found ? 90 : 200);
+    if (found) this.noise(0.2, 0.08, 800);
+  }
+
+  /** The floor going, then the stakes. */
+  pitFall(stage: string): void {
+    if (stage === 'drop') {
+      this.noise(0.25, 0.14, 700);
+      this.tone(300, 0.34, 'sine', 0.1, 70);
+    } else {
+      this.noise(0.18, 0.28, 1800);
+      this.tone(70, 0.4, 'sawtooth', 0.12, 30);
+      this.tone(1300, 0.05, 'square', 0.06, 600);
+    }
+  }
+
   knock(): void {
     this.tone(120, 0.06, 'square', 0.08, 70);
     this.noise(0.05, 0.08, 500);
@@ -569,6 +648,13 @@ export class Sfx {
     if (kind === 'step') {
       this.noise(0.09, 0.12 * v, 420, pan);
       this.tone(62, 0.08, 'triangle', 0.08 * v, 38, pan);
+    } else if (kind === 'snore') {
+      this.noise(0.5, 0.09 * v, 380, pan);
+      this.tone(78, 0.5, 'sawtooth', 0.03 * v, 52, pan);
+      setTimeout(() => this.noise(0.4, 0.06 * v, 300, pan), 650);
+    } else if (kind === 'breath') {
+      this.noise(0.35, 0.05 * v, 1500, pan);
+      setTimeout(() => this.noise(0.3, 0.045 * v, 1200, pan), 420);
     } else if (kind === 'scrape') {
       this.noise(0.6, 0.1 * v, 520, pan);
       this.tone(180, 0.5, 'sawtooth', 0.025 * v, 90, pan);

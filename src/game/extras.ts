@@ -130,7 +130,7 @@ export function seedDigs(state: SimState, rng: () => number, from: Int16Array[],
     m.digs = [];
     const w = m.width;
     // shortcuts: a wall cell between two open cells that are a long walk apart
-    const cuts: { x: number; y: number; save: number }[] = [];
+    const cuts: { x: number; y: number; save: number; thick: number; dx: number; dy: number }[] = [];
     const cache = new Map<number, Int16Array>();
     const distFrom = (cx: number, cy: number): Int16Array => {
       const k = cy * w + cx;
@@ -144,23 +144,32 @@ export function seedDigs(state: SimState, rng: () => number, from: Int16Array[],
     for (let y = 2; y < m.height - 2; y++) {
       for (let x = 2; x < w - 2; x++) {
         if (m.cells[y * w + x] !== 'wall') continue;
-        for (const [dx, dy] of [[1, 0], [0, 1]] as const) {
+        for (const [dx, dy] of DIRS) {
           const ax = x - dx;
           const ay = y - dy;
+          if (!isOpen(m, ax, ay) || m.cells[ay * w + ax] !== 'floor') continue;
+          const thick = isOpen(m, x + dx, y + dy) ? 1 : at(m, x + dx, y + dy) === 'wall' && isOpen(m, x + dx * 2, y + dy * 2) ? 2 : 0;
+          if (!thick) continue;
           const bx = x + dx;
           const by = y + dy;
-          if (!isOpen(m, ax, ay) || !isOpen(m, bx, by)) continue;
-          if (m.cells[ay * w + ax] !== 'floor' || m.cells[by * w + bx] !== 'floor') continue;
-          if (from[m.level]![ay * w + ax]! < 0 || from[m.level]![by * w + bx]! < 0) continue;
-          if (nearFixture(m, x, y, 1) || nearFixture(m, ax, ay, 1) || nearFixture(m, bx, by, 1)) continue;
-          if (inTrapRoom(m, x, y, 3)) continue;
+          const cx = x + dx * thick;
+          const cy = y + dy * thick;
+          if (m.cells[cy * w + cx] !== 'floor') continue;
+          if (from[m.level]![ay * w + ax]! < 0 || from[m.level]![cy * w + cx]! < 0) continue;
+          if (nearFixture(m, x, y, 1) || nearFixture(m, ax, ay, 1) || nearFixture(m, cx, cy, 1)) continue;
+          if (inTrapRoom(m, x, y, 3) || inTrapRoom(m, cx, cy, 2)) continue;
           if (m.wallTex[y * w + x]! >= 5) continue;
           if (!farFrom(avoid, m.level, x + 0.5, y + 0.5, 3)) continue;
-          // the other two sides must be clay so it reads as a wall, not a pillar between rooms
-          if (isOpen(m, x + dy, y + dx) || isOpen(m, x - dy, y - dx)) continue;
-          const walk = distFrom(ax, ay)[by * w + bx]!;
-          const save = walk < 0 ? 40 : walk - 2;
-          if (save >= 12) cuts.push({ x, y, save });
+          // the sides of the cut must be clay so it reads as a wall, not a pillar between rooms
+          let sides = true;
+          for (let k = 0; k < thick && sides; k++) {
+            if (isOpen(m, x + dx * k + dy, y + dy * k + dx) || isOpen(m, x + dx * k - dy, y + dy * k - dx)) sides = false;
+          }
+          if (!sides) continue;
+          if (thick === 2 && (m.rooms.some((r) => bx >= r.x0 - 1 && bx < r.x1 + 1 && by >= r.y0 - 1 && by < r.y1 + 1))) continue;
+          const walk = distFrom(ax, ay)[cy * w + cx]!;
+          const save = walk < 0 ? 40 : walk - 2 - thick;
+          if (save >= 7) cuts.push({ x, y, save, thick, dx, dy });
         }
       }
     }
@@ -171,6 +180,14 @@ export function seedDigs(state: SimState, rng: () => number, from: Int16Array[],
       chosen.push(c);
       addDig(m, 'wall', c.x, c.y);
       m.wallTex[c.y * w + c.x] = WALL_LOOSE;
+      if (c.thick === 2) {
+        const bi = (c.y + c.dy) * w + c.x + c.dx;
+        const f = m.floorZ[(c.y - c.dy) * w + c.x - c.dx]!;
+        m.cells[bi] = 'floor';
+        m.floorZ[bi] = f;
+        m.ceilZ[bi] = f + 0.56;
+        m.wallTex[bi] = 0;
+      }
     }
 
     // cave-ins with a pocket behind: a one-cell stash sealed in solid clay
