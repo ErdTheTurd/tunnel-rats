@@ -1,7 +1,12 @@
 /**
- * Short two-client co-op smoke test against the shared realtime project: broadcast and presence only.
- * Opens a room, joins it from a second browser, walks both into the tunnel, counts the frames the host
- * sends, then closes everything. Screenshots go to /opt/cursor/artifacts (not committed).
+ * Two-client co-op check through the whole real flow, against a production build (or the live site):
+ * host a room, join by code, start the mission, wait out every timer, crawl with the keys, then
+ * assert each player can SEE the other's sprite on screen and that positions follow both ways.
+ *
+ *   npm run verify:coop                       builds dist/ and serves it under /tunnel-rats/
+ *   COOP_URL=https://erdtheturd.github.io/tunnel-rats/ node scripts/browser-coop.mjs   the deployed site
+ *
+ * Broadcast and presence only, on tunnelrats: channels. Screenshots go to /opt/cursor/artifacts.
  */
 import { chromium } from 'playwright';
 import { mkdirSync, readFileSync, existsSync, statSync } from 'node:fs';
@@ -9,24 +14,27 @@ import { createServer } from 'node:http';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const root = join(fileURLToPath(new URL('.', import.meta.url)), '..', 'preview');
 const outDir = '/opt/cursor/artifacts';
 mkdirSync(outDir, { recursive: true });
+const dist = join(fileURLToPath(new URL('.', import.meta.url)), '..', 'dist');
 const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.map': 'application/json' };
-const server = createServer((req, res) => {
-  let path = decodeURIComponent((req.url || '/').split('?')[0]);
-  if (path === '/') path = '/index.html';
-  const file = normalize(join(root, path));
-  if (!file.startsWith(root) || !existsSync(file) || statSync(file).isDirectory()) {
-    res.writeHead(404);
-    res.end('missing');
-    return;
-  }
-  res.writeHead(200, { 'Content-Type': mime[extname(file)] || 'application/octet-stream' });
-  res.end(readFileSync(file));
-});
-await new Promise((r) => server.listen(0, '127.0.0.1', r));
-const url = `http://127.0.0.1:${server.address().port}/`;
+let server = null;
+let url = process.env.COOP_URL;
+if (!url) {
+  server = createServer((req, res) => {
+    const path = decodeURIComponent((req.url || '/').split('?')[0]).replace(/^\/tunnel-rats/, '') || '/';
+    const file = normalize(join(dist, path === '/' ? '/index.html' : path));
+    if (!file.startsWith(dist) || !existsSync(file) || statSync(file).isDirectory()) {
+      res.writeHead(404);
+      res.end('missing');
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': mime[extname(file)] || 'application/octet-stream' });
+    res.end(readFileSync(file));
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  url = `http://127.0.0.1:${server.address().port}/tunnel-rats/`;
+}
 
 const check = (name, ok, info) => {
   console.log(ok ? 'PASS' : 'FAIL', name, ok ? '' : JSON.stringify(info));
@@ -46,99 +54,103 @@ const open = async (label) => {
   return page;
 };
 const hardStop = setTimeout(() => {
-  console.log('FAIL smoke test timed out');
+  console.log('FAIL co-op check timed out');
   process.exit(2);
-}, 90000);
+}, 120000);
+
+const state = (p) =>
+  p.evaluate(() => {
+    const s = window.__tunnelRats.sim();
+    return {
+      mode: s.mode,
+      role: s.coop?.role ?? null,
+      me: { x: s.player.x, y: s.player.y },
+      peers: s.peers.map((q) => ({ id: q.id, name: q.name, x: q.x, y: q.y })),
+      seed: s.mission?.seed,
+      mission: s.mission?.id,
+      level: s.map.level,
+    };
+  });
+const near = (a, b, d = 0.35) => Math.hypot(a.x - b.x, a.y - b.y) < d;
 
 try {
   const host = await open('host');
   const guest = await open('guest');
-  await host.waitForSelector('#coop-ui .coop-btn');
-  await host.screenshot({ path: join(outDir, 'coop-0-title.png') });
-
   await host.fill('.coop-name', 'MAD DOG');
   await host.click('text=HOST CO-OP');
   await host.waitForSelector('.coop-codebig', { timeout: 15000 });
   const code = (await host.textContent('.coop-codebig')).trim();
   check('host: room code shown', /^[A-Z2-9]{4}$/.test(code), code);
-
   await guest.fill('.coop-name', 'LUCKY');
   await guest.click('text=JOIN CO-OP');
   await guest.fill('.coop-code', code);
   await guest.click('.coop-go');
-  await guest.waitForSelector('.coop-roster', { timeout: 15000 });
-  await host.waitForFunction(() => document.querySelectorAll('.coop-player').length === 2, null, { timeout: 15000 });
-  await guest.waitForFunction(() => document.querySelectorAll('.coop-player').length === 2, null, { timeout: 15000 });
+  for (const p of [host, guest]) await p.waitForFunction(() => document.querySelectorAll('.coop-player').length === 2, null, { timeout: 15000 });
   check('lobby: both see two players', true);
-  await host.screenshot({ path: join(outDir, 'coop-1-lobby.png') });
 
   await host.click('text=START');
-  const mode = (p) => p.evaluate(() => window.__tunnelRats.getMode());
-  await host.waitForFunction(() => window.__tunnelRats.getMode() !== 'title', null, { timeout: 10000 });
-  await guest.waitForFunction(() => window.__tunnelRats.getMode() !== 'title', null, { timeout: 10000 });
-  const info = (p) => p.evaluate(() => ({ m: window.__tunnelRats.sim().mission.id, s: window.__tunnelRats.sim().mission.seed, role: window.__tunnelRats.sim().coop?.role }));
-  const hi = await info(host);
-  const gi = await info(guest);
-  check('start: same mission and seed, roles set', hi.m === gi.m && hi.s === gi.s && hi.role === 'host' && gi.role === 'guest', [hi, gi]);
+  // Skip the briefing and descent with real key presses, like a player would.
+  for (let i = 0; i < 60; i++) {
+    await host.keyboard.press('Enter');
+    await guest.keyboard.press('Enter');
+    await host.waitForTimeout(350);
+    const [a, b] = [await state(host), await state(guest)];
+    if (a.mode === 'playing' && b.mode === 'playing') break;
+  }
+  const [h0, g0] = [await state(host), await state(guest)];
+  check('start: both are in the tunnel with the same mission and seed', h0.mode === 'playing' && g0.mode === 'playing' && h0.seed === g0.seed && h0.mission === g0.mission && h0.role === 'host' && g0.role === 'guest', [h0, g0]);
 
-  for (const p of [host, guest]) {
-    await p.evaluate(() => {
+  // Past the join timer and any lock update: the room must still be alive on both sides.
+  await host.waitForTimeout(9000);
+  const [h1, g1] = [await state(host), await state(guest)];
+  check('stay: nobody was dropped from the room after the start', h1.role === 'host' && g1.role === 'guest' && h1.peers.length === 1 && g1.peers.length === 1, [h1.role, g1.role, h1.peers.length, g1.peers.length]);
+
+  // Crawl with the keys: the guest forward, the host sideways. Both must follow each other.
+  await guest.keyboard.down('w');
+  await host.keyboard.down('d');
+  await host.waitForTimeout(2500);
+  await guest.keyboard.up('w');
+  await host.keyboard.up('d');
+  await host.waitForTimeout(1200);
+  const [h2, g2] = [await state(host), await state(guest)];
+  check('move: the guest actually moved', !near(g0.me, g2.me, 0.3), [g0.me, g2.me]);
+  check('move: the host actually moved', !near(h0.me, h2.me, 0.3), [h0.me, h2.me]);
+  check('follow: the host sees the guest where the guest is', h2.peers.length === 1 && near(h2.peers[0], g2.me), [h2.peers, g2.me]);
+  check('follow: the guest sees the host where the host is', g2.peers.length === 1 && near(g2.peers[0], h2.me), [g2.peers, h2.me]);
+  check('follow: names arrive sanitized', h2.peers[0]?.name === 'LUCKY' && g2.peers[0]?.name === 'MAD DOG', [h2.peers[0]?.name, g2.peers[0]?.name]);
+
+  // Look at each other and check the sprite really reaches the screen.
+  const face = (p) =>
+    p.evaluate(() => {
       const s = window.__tunnelRats.sim();
-      s.mode = 'playing';
-      s.fade = 0;
+      const q = s.peers[0];
+      s.player.angle = Math.atan2(q.y - s.player.y, q.x - s.player.x);
+      s.player.pitch = 0;
       s.player.flashlightOn = true;
     });
-  }
-  await host.waitForTimeout(400);
+  await face(host);
+  await face(guest);
+  await host.waitForTimeout(900);
+  const [hs, gs] = [await host.evaluate(() => window.__tunnelRats.peersOnScreen()), await guest.evaluate(() => window.__tunnelRats.peersOnScreen())];
+  const dist = Math.hypot(h2.me.x - g2.me.x, h2.me.y - g2.me.y);
+  check(`see: the host's screen shows the guest's sprite (apart ${dist.toFixed(1)})`, Object.values(hs).some((n) => n > 40), hs);
+  check(`see: the guest's screen shows the host's sprite`, Object.values(gs).some((n) => n > 40), gs);
+  await host.screenshot({ path: join(outDir, 'coop-live-host-sees-guest.png') });
+  await guest.screenshot({ path: join(outDir, 'coop-live-guest-sees-host.png') });
 
-  // Put them a few steps apart in the first open stretch, facing each other.
-  const spot = await host.evaluate(() => {
+  // Turn away: the teammate is off screen, and still marked.
+  await host.evaluate(() => {
     const s = window.__tunnelRats.sim();
-    const m = s.map;
-    const open = (x, y) => m.cells[Math.floor(y) * m.width + Math.floor(x)] !== 'wall';
-    const px = s.player.x;
-    const py = s.player.y;
-    for (let r = 2.2; r > 0.9; r -= 0.2) {
-      for (let a = 0; a < Math.PI * 2; a += Math.PI / 8) {
-        let ok = true;
-        for (let t = 0; t <= r; t += 0.1) if (!open(px + Math.cos(a) * t, py + Math.sin(a) * t)) ok = false;
-        if (ok) return { px, py, gx: px + Math.cos(a) * r, gy: py + Math.sin(a) * r, a };
-      }
-    }
-    return null;
+    s.player.angle += Math.PI;
   });
-  check('smoke: found open floor for two', !!spot, spot);
-  await host.evaluate((sp) => {
-    const s = window.__tunnelRats.sim();
-    s.player.x = sp.px;
-    s.player.y = sp.py;
-    s.player.angle = sp.a;
-  }, spot);
-  await guest.evaluate((sp) => {
-    const s = window.__tunnelRats.sim();
-    s.player.x = sp.gx;
-    s.player.y = sp.gy;
-    s.player.angle = sp.a + Math.PI * 0.5;
-  }, spot);
-  await host.waitForTimeout(1200);
+  await host.waitForTimeout(500);
+  const away = await host.evaluate(() => Object.values(window.__tunnelRats.peersOnScreen()).reduce((a, b) => a + b, 0));
+  check('mark: turned away, the sprite is off screen (the edge marker takes over)', away < 40, away);
+  await host.screenshot({ path: join(outDir, 'coop-live-host-marker-behind.png') });
+
   host.sent = 0;
   await host.waitForTimeout(3000);
-  const hostPerSec = host.sent / 3;
-  check('rate: host websocket frames stay at or under 15 per second', hostPerSec <= 16, hostPerSec);
-  const seen = await host.evaluate(() => {
-    const s = window.__tunnelRats.sim();
-    const q = s.peers[0];
-    return q ? { n: s.peers.length, name: q.name, x: q.x, y: q.y } : null;
-  });
-  const gpos = await guest.evaluate(() => {
-    const p = window.__tunnelRats.sim().player;
-    return { x: p.x, y: p.y };
-  });
-  check('smoke: host sees the guest where the guest is', !!seen && Math.hypot(seen.x - gpos.x, seen.y - gpos.y) < 0.3 && seen.name === 'LUCKY', [seen, gpos]);
-  const gseen = await guest.evaluate(() => window.__tunnelRats.sim().peers.map((q) => q.name));
-  check('smoke: guest sees the host', gseen.length === 1 && gseen[0] === 'MAD DOG', gseen);
-  await host.screenshot({ path: join(outDir, 'coop-2-teammate.png') });
-  await guest.screenshot({ path: join(outDir, 'coop-3-teammate-guest.png') });
+  check('rate: host websocket frames stay at or under 15 per second', host.sent / 3 <= 16, host.sent / 3);
   check('no page errors', host.errors.length === 0 && guest.errors.length === 0, [host.errors, guest.errors]);
 
   await guest.close();
@@ -150,5 +162,5 @@ try {
 } finally {
   clearTimeout(hardStop);
   await browser.close();
-  server.close();
+  server?.close();
 }

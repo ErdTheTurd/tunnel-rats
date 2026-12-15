@@ -216,3 +216,7 @@ The title screen offers SOLO, HOST CO-OP and JOIN CO-OP. The host gets a four ch
 - The host only runs hunters on its own level, so hunters on a level nobody on the host's side is standing in wait for them.
 
 `npm run verify:coop` opens a room with two headless browsers against the shared project, walks both in, counts websocket frames, and closes everything.
+
+### Co-op fix notes
+
+A guest used to be dropped from the room a few seconds after the run started: the join-wait timer ran even after the start and closed the connection. The host then saw no teammate. `npm run verify:coop` now drives the whole flow (host, join by code, start, wait, crawl with the keys) against a production build and checks that each player sees the other's sprite on screen. Run it against the live site with `COOP_URL=https://erdtheturd.github.io/tunnel-rats/ node scripts/browser-coop.mjs`.

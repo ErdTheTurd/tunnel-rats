@@ -88,6 +88,7 @@ interface Billboard {
   /** World units: lowers a hanging sprite, or raises a floor sprite. */
   dz?: number;
   enemy?: Enemy;
+  peerId?: string;
   /** 1 = booby-trap device (glints, lifted contrast); 2 = a subtle tell that must read at the beam edge. */
   trap?: 1 | 2;
   /** Something you can pick up: catches the beam with a glint. */
@@ -774,6 +775,8 @@ export class Renderer {
       const bm = enemyBitmap(e.variant, view, stepN, attack, dead, flip, asleep);
       boards.push({ x: e.x, y: e.y, bm, wWorld: dead ? 0.7 : 0.4, hang: false, enemy: e });
     }
+    this.peerPx.clear();
+    this.view = { focal, mid, eyeZ, px0, py0, fx, fy };
     const slotOf = peerSlots(state);
     for (const q of state.peers) {
       if (q.level !== map.level) continue;
@@ -785,7 +788,7 @@ export class Renderer {
       const view = ar < Math.PI * 0.3 ? 'front' : ar > Math.PI * 0.7 ? 'back' : 'side';
       const stepN = q.moving ? ((Math.floor(now / 260) & 1) + 1) as 1 | 2 : 0;
       const bm = peerBitmap(slotOf.get(q.id) ?? 0, view, stepN, q.downed, view === 'side' && rel > 0);
-      boards.push({ x: q.x, y: q.y, bm, wWorld: q.downed ? 0.8 : 0.42, hang: false, dz: q.stance === 0 ? 0 : -0.02 });
+      boards.push({ x: q.x, y: q.y, bm, wWorld: q.downed ? 0.8 : 0.42, hang: false, dz: q.stance === 0 ? 0 : -0.02, peerId: q.id });
     }
     const trapFrom = boards.length;
     this.trapBoards(state, boards);
@@ -880,6 +883,7 @@ export class Renderer {
           pix[oi] = Math.min(255, cr * q * 1.08 + (flash ? 90 : 0));
           pix[oi + 1] = Math.min(255, cg * q * 0.97 + (flash ? 70 : 0));
           pix[oi + 2] = Math.min(255, cb * q * 0.84 + (flash ? 50 : 0));
+          if (sp.p.peerId) this.peerPx.set(sp.p.peerId, (this.peerPx.get(sp.p.peerId) ?? 0) + 1);
         }
       }
     }
@@ -1216,6 +1220,85 @@ export class Renderer {
     drawText(g, text, x + kw + 10, y + 4, PAL.lantern, 1, PAL.textShadow);
   }
 
+  /** Pixels of each teammate's sprite that reached the screen last frame, by id. */
+  readonly peerPx = new Map<string, number>();
+  private view = { focal: 1, mid: 0, eyeZ: 0, px0: 0, py0: 0, fx: 1, fy: 0 };
+
+  /**
+   * Marks for teammates who are hard to see: a small diamond and name that show through clay,
+   * a faint lamp glow around them, and an edge arrow when they are behind or off to the side.
+   */
+  private drawPeerMarks(state: SimState): void {
+    const g = this.bctx;
+    const { w, h } = this;
+    const { focal, mid, eyeZ, px0, py0, fx, fy } = this.view;
+    const slots = peerSlots(state);
+    for (const q of state.peers) {
+      if (q.level !== state.map.level) continue;
+      const dx = q.x - px0;
+      const dy = q.y - py0;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 16) continue;
+      const depth = dx * fx + dy * fy;
+      const lat = -dx * fy + dy * fx;
+      const col = PEER_SCARF[(slots.get(q.id) ?? 0) % 4]![0];
+      const seen = (this.peerPx.get(q.id) ?? 0) > 12;
+      const a = seen ? 0.9 : Math.max(0.35, 0.8 - dist * 0.03);
+      if (depth > 0.3) {
+        const sc = focal / depth;
+        const sx = Math.round(w / 2 + lat * sc);
+        const sy = Math.round(mid + (eyeZ - floorAt(state.map, q.x, q.y) - 0.7) * sc);
+        if (sx > 6 && sx < w - 6) {
+          const y = Math.max(40, Math.min(h - 40, sy - 2));
+          if (!seen && q.flashlightOn && !q.downed) this.glow(g, sx, Math.max(12, Math.min(h - 40, sy + 8)), Math.max(5, Math.min(22, 40 / (1 + dist * 0.35))));
+          g.globalAlpha = a;
+          g.fillStyle = col;
+          if (seen) {
+            const feet = Math.round(mid + (eyeZ - floorAt(state.map, q.x, q.y)) * sc);
+            const tw0 = textWidth(q.name, 1);
+            drawText(g, q.name, Math.max(2, Math.min(w - tw0 - 2, sx - Math.floor(tw0 / 2))), Math.min(h - 24, feet + 3), col, 1, PAL.textShadow);
+            g.globalAlpha = 1;
+            continue;
+          }
+          g.fillRect(sx - 1, y - 4, 3, 1);
+          g.fillRect(sx - 2, y - 3, 5, 1);
+          g.fillRect(sx - 1, y - 2, 3, 1);
+          g.fillRect(sx, y - 1, 1, 1);
+          const tw = textWidth(q.name, 1);
+          drawText(g, q.name, Math.max(2, Math.min(w - tw - 2, sx - Math.floor(tw / 2))), y - 14, col, 1, PAL.textShadow);
+          g.globalAlpha = 1;
+          continue;
+        }
+      }
+      const rel = Math.atan2(lat, depth);
+      const left = rel < 0;
+      const ex = left ? 6 : w - 7;
+      const ey = Math.round(h * 0.45);
+      g.globalAlpha = 0.75;
+      g.fillStyle = col;
+      for (let i = 0; i < 4; i++) g.fillRect(left ? ex + i : ex - i, ey - 3 + i, 1, 7 - i * 2);
+      const tw = textWidth(q.name, 1);
+      drawText(g, q.name, left ? ex + 7 : ex - 7 - tw, ey - 3, col, 1, PAL.textShadow);
+      g.globalAlpha = 1;
+    }
+  }
+
+  /** A dithered warm glow: reads as lamp light bleeding round a corner. */
+  private glow(g: CanvasRenderingContext2D, cx: number, cy: number, r: number): void {
+    g.fillStyle = '#d8a850';
+    for (let y = -r; y <= r; y++) {
+      for (let x = -r; x <= r; x++) {
+        const k = 1 - Math.hypot(x, y) / r;
+        if (k <= 0) continue;
+        if (k * 0.62 > BAYER_T[(cy + y) & 3 & 3]![(cx + x) & 3]!) {
+          g.globalAlpha = 0.3 + k * 0.4;
+          g.fillRect(cx + x, cy + y, 1, 1);
+        }
+      }
+    }
+    g.globalAlpha = 1;
+  }
+
   /** A teammate's torch: a stippled cone from the lamp to where it lands, and a bright spot there. */
   private drawPeerBeams(
     state: SimState,
@@ -1315,6 +1398,7 @@ export class Renderer {
       drawTextCentered(g, 'DOWN', w / 2, Math.round(h * 0.22), '#d0402c', 2, PAL.textShadow);
       drawTextCentered(g, `${left}`, w / 2, Math.round(h * 0.22) + 20, PAL.textDim, 1, PAL.textShadow);
     }
+    if (state.peers.length) this.drawPeerMarks(state);
     if (state.peers.length) {
       const slots = peerSlots(state);
       state.peers.forEach((q, i) => {

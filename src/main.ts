@@ -249,6 +249,8 @@ declare global {
       poseNearTrap: () => void;
       /** Test helper: the live sim, for browser verification. */
       sim: () => SimState;
+      /** Test helper: teammates whose sprite pixels reached the screen last frame, by id. */
+      peersOnScreen: () => Record<string, number>;
       /** Test helper: the prompt line a door or jammed grate would show. */
       prompt: () => string | null;
       /** Test helper: rig a trap room at one of the authored sites. */
@@ -265,6 +267,7 @@ declare global {
 window.__tunnelRats = {
   getMode: () => sim.mode,
   sim: () => sim,
+  peersOnScreen: () => Object.fromEntries(renderer.peerPx),
   prompt: () => doorPrompt(sim),
   rig: (site, kind) => {
     rigSite(sim, TRAP_SITES[site]!, kind);

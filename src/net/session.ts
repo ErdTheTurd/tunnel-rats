@@ -45,6 +45,7 @@ export class CoopSession {
     id: string,
     name: string,
     private readonly nowMs: () => number = () => Date.now(),
+    private readonly joinWaitMs: number = JOIN_WAIT_MS,
   ) {
     this.id = id;
     this.name = sanitizeName(name) || 'RAT';
@@ -84,8 +85,10 @@ export class CoopSession {
     });
     if (!host) {
       this.joinTimer = setTimeout(() => {
-        if (this.phase !== 'lobby' || !this.roster.some((r) => r.host)) this.fail('NO ROOM WITH THAT CODE.');
-      }, JOIN_WAIT_MS);
+        this.joinTimer = null;
+        // Only a join that is still waiting can fail here. Once the run has started the room is in use.
+        if ((this.phase === 'connecting' || this.phase === 'lobby') && !this.roster.some((r) => r.host)) this.fail('NO ROOM WITH THAT CODE.');
+      }, this.joinWaitMs);
     }
     this.onChange?.();
   }
@@ -96,6 +99,13 @@ export class CoopSession {
 
   private fail(msg: string): void {
     this.dropLink();
+    if (this.state) {
+      this.state.coop = null;
+      this.state.peers = [];
+      this.state.message = msg;
+      this.state.messageT = 5;
+      this.state = null;
+    }
     this.phase = 'error';
     this.message = msg;
     this.roster = [];
@@ -125,7 +135,7 @@ export class CoopSession {
       this.fail('THEY ALREADY WENT DOWN.');
       return;
     }
-    if (this.phase === 'lobby' && !this.isHost && !host && list.length > 0 && this.nowMs() - this.joinedAt > JOIN_WAIT_MS) {
+    if (this.phase === 'lobby' && !this.isHost && !host && list.length > 0 && this.nowMs() - this.joinedAt > this.joinWaitMs) {
       this.fail('THE HOST LEFT.');
       return;
     }
@@ -138,9 +148,6 @@ export class CoopSession {
         this.isHost = true;
       }
       this.hostId = first?.id ?? '';
-      if (list.length <= 1 && this.state.coop) {
-        this.state.coop = null;
-      }
     }
     this.onChange?.();
   }

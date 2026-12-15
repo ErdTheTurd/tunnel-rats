@@ -12,7 +12,7 @@
     "verify:font": "npm test >/dev/null && node scripts/verify-font.mjs",
     "verify:browser": "npm run build:preview && node scripts/browser-verify.mjs",
     "verify:tools": "npm run build:preview && node scripts/browser-tools.mjs",
-    "verify:coop": "npm run build:preview && node scripts/browser-coop.mjs",
+    "verify:coop": "npm run build && node scripts/browser-coop.mjs",
     "verify:traps": "npm run build:preview && node scripts/browser-traps.mjs",
     "verify:gameplay": "npm run build:preview && node scripts/browser-gameplay.mjs",
     "verify:hands": "npm run build:preview && node scripts/browser-hands.mjs",
