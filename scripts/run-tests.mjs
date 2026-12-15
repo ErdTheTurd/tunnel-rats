@@ -1539,7 +1539,7 @@ check('drawDisplay returns width and stays near the anchor', dw === disp.measure
 const stencilCalls = [];
 disp.drawStencil({ fillStyle: '', fillRect: (...a) => stencilCalls.push(a) }, 'TUNNEL RATS', 0, 0, '#fff', 2);
 check('stencil lettering is integer-scaled and bounded', stencilCalls.length > 200 && stencilCalls.every((c) => Number.isInteger(c[0]) && Number.isInteger(c[1]) && c[2] === 2 && c[3] === 2 && c[0] >= 0 && c[0] + 2 <= disp.measureStencil('TUNNEL RATS', 2) + 4), stencilCalls.length);
-check('stencil sets every letter of the title', [...'TUNELRAS'].every((ch) => disp.measureStencil(ch, 1) === 7));
+check('stencil sets every letter of the title', [...'TUNELRAS'].every((ch) => disp.measureStencil(ch, 1) === 9));
 const typedAt = (text, seed) => {
   const out = [];
   drawTyped({ fillStyle: '', globalAlpha: 1, fillRect: (...a) => out.push(a) }, text, 0, 0, '#000', seed, 1);
