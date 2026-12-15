@@ -35,6 +35,8 @@ export const ITEM_DEFS: Record<ItemKind, ItemDef> = {
   bar: { name: 'PRYING BAR', desc: 'OPENS BARRED HATCH', max: 1, noun: 'PRYING BAR' },
   key: { name: 'IRON KEY', desc: 'OPENS BARRED HATCH', max: 1, noun: 'KEY' },
   brasskey: { name: 'BRASS KEY', desc: 'FITS A SMALL LOCK', max: 1, noun: 'BRASS KEY' },
+  shovel: { name: 'SHOVEL', desc: 'HOLD E TO DIG. V SWINGS. SLOW, LOUD', use: 'equip', verb: 'TAKE OUT', max: 1, noun: 'SHOVEL' },
+  brush: { name: 'BRUSH', desc: 'HOLD E ON A SIGN. CLEANS 3', max: 1, noun: 'BRUSH' },
   note: { name: 'PAPER SCRAP', desc: 'HANDWRITTEN NUMBERS', use: 'read', verb: 'READ', max: 4, noun: 'SCRAP' },
   intel: { name: 'DOCUMENTS', desc: 'TAKE TO EXIT', max: 1, noun: 'PAPERS', mission: true },
   tags: { name: 'DOG TAGS', desc: 'CPL REYES. TAKE TO EXIT', max: 1, noun: 'DOG TAGS', mission: true },
@@ -46,7 +48,7 @@ export const ITEM_DEFS: Record<ItemKind, ItemDef> = {
 
 /** Pack order: tools first, then supplies, then the mission's own papers. */
 export const ITEM_ORDER: ItemKind[] = [
-  'knife', 'cutters', 'bar', 'key', 'brasskey', 'note', 'charge', 'bandage', 'ammo', 'battery', 'matches',
+  'knife', 'shovel', 'brush', 'cutters', 'bar', 'key', 'brasskey', 'note', 'charge', 'bandage', 'ammo', 'battery', 'matches',
   'intel', 'tags', 'codebook', 'camera', 'mapcase', 'ledger',
 ];
 
@@ -65,7 +67,11 @@ export function give(p: PlayerState, kind: ItemKind, n = 1): boolean {
   if (have >= max) return false;
   p.inv[kind] = Math.min(max, have + n);
   if (kind === 'bar' || kind === 'key') p.hasBar = true;
-  if (kind === 'knife') p.knifeOut = true;
+  if (kind === 'knife') {
+    p.knifeOut = true;
+    p.shovelOut = false;
+  }
+  if (kind === 'brush') p.brushUses = 0;
   return true;
 }
 
@@ -95,6 +101,8 @@ const PICKUP_LINES: Record<ItemKind, string> = {
   brasskey: 'GOT BRASS KEY.',
   note: 'GOT PAPER SCRAP.',
   knife: 'GOT KNIFE.',
+  shovel: 'GOT SHOVEL.',
+  brush: 'GOT BRUSH.',
   cutters: 'GOT WIRE CUTTERS.',
   charge: 'GOT SATCHEL CHARGE.',
   bar: 'GOT PRYING BAR.',
@@ -206,8 +214,15 @@ export function useItem(state: SimState, kind: ItemKind, hooks: ItemHooks): bool
       return true;
     }
     case 'equip':
-      p.knifeOut = !p.knifeOut;
-      hooks.say(p.knifeOut ? 'KNIFE OUT.' : 'KNIFE AWAY.', 2);
+      if (kind === 'shovel') {
+        p.shovelOut = !p.shovelOut;
+        if (p.shovelOut) p.knifeOut = false;
+        hooks.say(p.shovelOut ? 'SHOVEL OUT.' : 'SHOVEL AWAY.', 2);
+      } else {
+        p.knifeOut = !p.knifeOut;
+        if (p.knifeOut) p.shovelOut = false;
+        hooks.say(p.knifeOut ? 'KNIFE OUT.' : 'KNIFE AWAY.', 2);
+      }
       break;
   }
   hooks.push({ type: 'use_item', item: kind });

@@ -5,7 +5,10 @@ import { missionDef, objectiveHud, objectPrompt, visibleObjects } from '../game/
 import { MISSION_ART, MISSION_WIDTH } from './missionSprites';
 import type { Enemy, SimState, Trap, TunnelMap } from '../game/types';
 import { EYE_COLOR, enemyBitmap } from './enemies';
-import { crawlFrame, HAND_W, type HandFrame, HANDS, meleeBeat } from './hands';
+import { PEER_SCARF, peerBitmap } from './peerSprites';
+import { BRUSH_FRAMES, crawlFrame, DIG_FRAMES, HAND_W, type HandFrame, HANDS, meleeBeat, SHOVEL_CARRY } from './hands';
+import { brushPips, signReadout, workProgress, workPrompt, workTarget, BRUSH_USES } from '../game/tools';
+import { brushBitmap, drawPit, signBitmap, SIGN_WIDTH, TOOL_ART } from './toolSprites';
 import { furniturePrompt } from '../game/furniture';
 import { gasLevel } from '../game/traproom';
 import { FURNITURE_ART, FURNITURE_STATES } from './furnitureArt';
@@ -90,6 +93,14 @@ interface Billboard {
   /** Something you can pick up: catches the beam with a glint. */
   item?: number;
   emit?: boolean;
+}
+
+/** Everyone in the room gets the same colour on every screen: slots follow sorted ids. */
+function peerSlots(state: SimState): Map<string, number> {
+  const ids = state.peers.map((q) => q.id);
+  if (state.coop) ids.push(state.coop.id);
+  ids.sort();
+  return new Map(ids.map((id, i) => [id, i]));
 }
 
 const MASKS = new WeakMap<Bitmap, Uint8Array>();
@@ -305,6 +316,29 @@ export class Renderer {
     return (iu * 5 + iv) % 11 < 4 ? this.pix(110, 74, 44, 0.85) : null;
   }
 
+  /** Three small litters of leaves that are a shade off from the clay around them: the only mark on a covered pit. */
+  private leafTell(trap: Trap, iu: number, iv: number) {
+    for (let c = 0; c < 3; c++) {
+      const hx = Math.sin(trap.x * 12.9898 + trap.y * 78.233 + c * 37.719) * 43758.5453;
+      const hy = Math.sin(trap.x * 39.346 + trap.y * 11.135 + c * 83.155) * 24634.6345;
+      const cx = 16 + (hx - Math.floor(hx)) * 44;
+      const cy = 16 + (hy - Math.floor(hy)) * 44;
+      const r = 9 + c * 1.5;
+      const dx = iu - cx;
+      const dy = iv - cy;
+      const d = Math.sqrt(dx * dx + dy * dy);
+      if (d > r) continue;
+      const n = Math.sin((iu >> 1) * 127.1 + (iv >> 1) * 311.7 + c * 74.7 + trap.x * 3.3 + trap.y * 5.1) * 43758.5453;
+      const f = n - Math.floor(n);
+      if (f > 0.46 * (1 - d / r) ** 0.6) continue;
+      const g = Math.floor(f * 100) % 3;
+      if (g === 0) return this.pix(104, 88, 46, 0.92);
+      if (g === 1) return this.pix(116, 66, 40, 0.88);
+      return this.pix(88, 84, 46, 0.9);
+    }
+    return null;
+  }
+
   private punjiPixel(trap: Trap, wx: number, wy: number) {
     const u = wx - trap.x;
     const v = wy - trap.y;
@@ -312,7 +346,7 @@ export class Renderer {
     const iu = Math.floor((u + 0.42) * 76);
     const iv = Math.floor((v + 0.42) * 76);
     if (trap.armed) {
-      if (!trap.noticed) return null;
+      if (!trap.noticed) return this.leafTell(trap, iu, iv);
       // brush and twigs laid over a hole
       const stick = (iu * 3 + iv * 5) % 17 < 2 || (iu * 7 - iv * 2 + 400) % 23 < 2;
       const leaf = (iu * 13 + iv * 29) % 7 === 0;
@@ -706,7 +740,25 @@ export class Renderer {
       if (it.taken) continue;
       boards.push({ x: it.x, y: it.y, bm: ITEM_ART[it.kind], wWorld: ITEM_WORLD_W[it.kind], hang: false, item: it.id + 1, dz: 0.012 });
     }
+    for (const sg of map.signs) {
+      let oct = 0;
+      if (sg.dir !== null) {
+        let rel = sg.dir - viewAngle;
+        while (rel > Math.PI) rel -= Math.PI * 2;
+        while (rel < -Math.PI) rel += Math.PI * 2;
+        oct = ((Math.round(rel / (Math.PI / 4)) % 8) + 8) % 8;
+      }
+      boards.push({ x: sg.x, y: sg.y, bm: signBitmap(sg.kind, sg.dirt, oct), wWorld: SIGN_WIDTH, hang: false, dz: 0.16 });
+    }
+    for (const dg of map.digs) {
+      if (dg.kind === 'buried' && !dg.done) boards.push({ x: dg.x + 0.5, y: dg.y + 0.5, bm: TOOL_ART.mound, wWorld: 0.42, hang: false, dz: 0 });
+    }
     for (const e of map.enemies) {
+      if (e.state === 'hidden') {
+        boards.push({ x: e.x + Math.cos(e.facing) * 0.28, y: e.y + Math.sin(e.facing) * 0.28, bm: TOOL_ART.lid, wWorld: 0.38, hang: false, dz: 0.02, trap: 2 });
+        continue;
+      }
+      if (e.state === 'lunge' && e.stateT < 0.5) boards.push({ x: e.x + Math.cos(e.facing) * 0.4, y: e.y + Math.sin(e.facing) * 0.4, bm: TOOL_ART.lidOff, wWorld: 0.38, hang: false, dz: 0 });
       const ang = Math.atan2(py0 - e.y, px0 - e.x);
       let rel = ang - e.facing;
       while (rel > Math.PI) rel -= Math.PI * 2;
@@ -714,12 +766,26 @@ export class Renderer {
       const ar = Math.abs(rel);
       const view = ar < Math.PI * 0.3 ? 'front' : ar > Math.PI * 0.7 ? 'back' : 'side';
       const stepN = e.moving ? ((Math.floor(e.walkPhase) & 1) + 1) as 1 | 2 : 0;
-      const dead = e.state === 'dead';
+      const asleep = e.state === 'sleep';
+      const dead = e.state === 'dead' || asleep;
       const attack = e.windup > 0;
       // The side sprite faces screen-right; flip when the enemy turns the other way.
       const flip = view === 'side' && rel > 0;
-      const bm = enemyBitmap(e.variant, view, stepN, attack, dead, flip);
+      const bm = enemyBitmap(e.variant, view, stepN, attack, dead, flip, asleep);
       boards.push({ x: e.x, y: e.y, bm, wWorld: dead ? 0.7 : 0.4, hang: false, enemy: e });
+    }
+    const slotOf = peerSlots(state);
+    for (const q of state.peers) {
+      if (q.level !== map.level) continue;
+      const ang = Math.atan2(py0 - q.y, px0 - q.x);
+      let rel = ang - q.angle;
+      while (rel > Math.PI) rel -= Math.PI * 2;
+      while (rel < -Math.PI) rel += Math.PI * 2;
+      const ar = Math.abs(rel);
+      const view = ar < Math.PI * 0.3 ? 'front' : ar > Math.PI * 0.7 ? 'back' : 'side';
+      const stepN = q.moving ? ((Math.floor(now / 260) & 1) + 1) as 1 | 2 : 0;
+      const bm = peerBitmap(slotOf.get(q.id) ?? 0, view, stepN, q.downed, view === 'side' && rel > 0);
+      boards.push({ x: q.x, y: q.y, bm, wWorld: q.downed ? 0.8 : 0.42, hang: false, dz: q.stance === 0 ? 0 : -0.02 });
     }
     const trapFrom = boards.length;
     this.trapBoards(state, boards);
@@ -817,6 +883,8 @@ export class Renderer {
         }
       }
     }
+
+    if (state.peers.length) this.drawPeerBeams(state, { pix, w, h, focal, mid, eyeZ, px0, py0, fx, fy, now });
 
     g.putImageData(this.frame, 0, 0);
 
@@ -1083,7 +1151,14 @@ export class Renderer {
     const cd = player.pistolCd;
     let pistol: HandFrame;
     let pdy = breathe * 0.8 + (stance > 0 ? bob : 0);
-    if (beat?.left) {
+    let tool: { bm: Bitmap; lx: number; ly: number } | null = null;
+    if (!beat) {
+      const wk = player.work;
+      if (wk && wk.kind === 'brush') tool = BRUSH_FRAMES[Math.floor(wk.t / 0.28) % BRUSH_FRAMES.length]!;
+      else if (wk && wk.kind === 'dig') tool = DIG_FRAMES[Math.floor(((wk.t % 0.9) / 0.9) * DIG_FRAMES.length) % DIG_FRAMES.length]!;
+      else if (player.shovelOut && player.reachT <= 0) tool = { bm: SHOVEL_CARRY, lx: 0, ly: 0 };
+    }
+    if (beat?.left || tool) {
       pistol = HANDS.pistol.lowered;
       pdy = 0;
     } else if (cd > 0.7) pistol = HANDS.pistol.kick;
@@ -1095,6 +1170,7 @@ export class Renderer {
     const lx = 1;
     const ly = h - 92 + Math.round(pdy);
     if (beat?.left) this.drawBitmap(g, beat.left, lx + beat.lx, ly + beat.ly + (stance === 0 ? 4 : 0), dim);
+    else if (tool) this.drawBitmap(g, tool.bm, lx + tool.lx, ly + tool.ly + Math.round(breathe) + (stance === 0 ? 4 : 0), dim);
     else this.drawBitmap(g, pistol.bm, lx, ly, dim);
     if (!beat && cd > 0.74 && pistol.muzzle) {
       const mx = lx + Math.round(pistol.muzzle.x);
@@ -1140,12 +1216,127 @@ export class Renderer {
     drawText(g, text, x + kw + 10, y + 4, PAL.lantern, 1, PAL.textShadow);
   }
 
+  /** A teammate's torch: a stippled cone from the lamp to where it lands, and a bright spot there. */
+  private drawPeerBeams(
+    state: SimState,
+    v: { pix: Uint8ClampedArray; w: number; h: number; focal: number; mid: number; eyeZ: number; px0: number; py0: number; fx: number; fy: number; now: number },
+  ): void {
+    const { map } = state;
+    const { pix, w, h, focal, mid, eyeZ, px0, py0, fx, fy } = v;
+    const project = (x: number, y: number, z: number): { sx: number; sy: number; d: number } | null => {
+      const dx = x - px0;
+      const dy = y - py0;
+      const d = dx * fx + dy * fy;
+      if (d < 0.2) return null;
+      const lat = -dx * fy + dy * fx;
+      return { sx: w / 2 + (lat * focal) / d, sy: mid + ((eyeZ - z) * focal) / d, d };
+    };
+    const blend = (cx: number, cy: number, a: number, d: number): void => {
+      if (cx < 0 || cy < 0 || cx >= w || cy >= h || d >= this.zbuf[cx]! - 0.05) return;
+      if (a * 6 <= BAYER_T[cy & 3]![cx & 3]!) return;
+      const oi = (cy * w + cx) * 4;
+      pix[oi] = Math.min(255, pix[oi]! + 46);
+      pix[oi + 1] = Math.min(255, pix[oi + 1]! + 40);
+      pix[oi + 2] = Math.min(255, pix[oi + 2]! + 22);
+    };
+    for (const q of state.peers) {
+      if (q.level !== map.level || !q.flashlightOn || q.downed) continue;
+      const fz = floorAt(map, q.x, q.y);
+      const lampZ = fz + (q.stance === 0 ? 0.2 : q.stance === 1 ? 0.4 : 0.6);
+      const ca = Math.cos(q.angle);
+      const sa = Math.sin(q.angle);
+      let dist = 7;
+      for (let t = 0.2; t < 7; t += 0.1) {
+        const cx = Math.floor(q.x + ca * t);
+        const cy = Math.floor(q.y + sa * t);
+        if (cx < 0 || cy < 0 || cx >= map.width || cy >= map.height || map.cells[cy * map.width + cx] === 'wall') {
+          dist = t;
+          break;
+        }
+      }
+      const ex = q.x + ca * dist;
+      const ey = q.y + sa * dist;
+      const ez = floorAt(map, ex, ey) + 0.12;
+      const spread = Math.min(dist, 5) * 0.3 + 0.1;
+      const L = project(q.x + ca * 0.12, q.y + sa * 0.12, lampZ);
+      const E = project(ex, ey, ez);
+      const A = project(ex - sa * spread, ey + ca * spread, ez);
+      const B = project(ex + sa * spread, ey - ca * spread, ez);
+      if (L) {
+        for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) {
+          const cx = Math.round(L.sx) + dx - 1;
+          const cy = Math.round(L.sy) + dy - 1;
+          if (cx >= 0 && cy >= 0 && cx < w && cy < h && L.d < this.zbuf[cx]!) {
+            const oi = (cy * w + cx) * 4;
+            pix[oi] = 255;
+            pix[oi + 1] = 242;
+            pix[oi + 2] = 176;
+          }
+        }
+      }
+      if (!L || !A || !B) continue;
+      const minX = Math.max(0, Math.floor(Math.min(L.sx, A.sx, B.sx)));
+      const maxX = Math.min(w - 1, Math.ceil(Math.max(L.sx, A.sx, B.sx)));
+      const minY = Math.max(0, Math.floor(Math.min(L.sy, A.sy, B.sy)));
+      const maxY = Math.min(h - 1, Math.ceil(Math.max(L.sy, A.sy, B.sy)));
+      const den = (A.sy - B.sy) * (L.sx - B.sx) + (B.sx - A.sx) * (L.sy - B.sy);
+      if (Math.abs(den) < 1e-3) continue;
+      for (let cy = minY; cy <= maxY; cy++) {
+        for (let cx = minX; cx <= maxX; cx++) {
+          const l1 = ((A.sy - B.sy) * (cx - B.sx) + (B.sx - A.sx) * (cy - B.sy)) / den;
+          const l2 = ((B.sy - L.sy) * (cx - B.sx) + (L.sx - B.sx) * (cy - B.sy)) / den;
+          const l3 = 1 - l1 - l2;
+          if (l1 < 0 || l2 < 0 || l3 < 0) continue;
+          const d = l1 * L.d + l2 * A.d + l3 * B.d;
+          blend(cx, cy, 0.16 * l1 + 0.05 * (1 - l1), d);
+        }
+      }
+      if (E) {
+        const r = Math.max(2, Math.min(14, 0.26 * (focal / E.d)));
+        for (let cy = Math.floor(E.sy - r * 0.6); cy <= Math.ceil(E.sy + r * 0.6); cy++) {
+          for (let cx = Math.floor(E.sx - r); cx <= Math.ceil(E.sx + r); cx++) {
+            const k = ((cx - E.sx) / r) ** 2 + ((cy - E.sy) / (r * 0.6)) ** 2;
+            if (k <= 1) blend(cx, cy, 0.34 * (1 - k * 0.7), E.d - 0.04);
+          }
+        }
+      }
+    }
+  }
+
   private drawPlayingExtras(state: SimState, ui: RenderUi): void {
     const g = this.bctx;
     const { w, h } = this;
     const { player } = state;
     const key = ui.touch ? 'USE' : 'E';
-    if (!state.invOpen) {
+    if (player.downed) {
+      g.fillStyle = 'rgba(40,6,4,0.45)';
+      g.fillRect(0, 0, w, h);
+      const left = Math.max(0, Math.ceil(45 - player.downedT));
+      drawTextCentered(g, 'DOWN', w / 2, Math.round(h * 0.22), '#d0402c', 2, PAL.textShadow);
+      drawTextCentered(g, `${left}`, w / 2, Math.round(h * 0.22) + 20, PAL.textDim, 1, PAL.textShadow);
+    }
+    if (state.peers.length) {
+      const slots = peerSlots(state);
+      state.peers.forEach((q, i) => {
+        const y = 58 + i * 11;
+        const col = PEER_SCARF[(slots.get(q.id) ?? 0) % 4]![0];
+        g.fillStyle = col;
+        const nx = w - 6 - textWidth(q.name, 1);
+        g.fillRect(nx - 6, y + 1, 4, 6);
+        drawText(g, q.name, nx, y, q.downed ? '#d0402c' : PAL.text, 1, PAL.textShadow);
+      });
+    }
+    if (player.fallT > 0) {
+      const t = player.fallT;
+      if (t < 0.34) {
+        g.fillStyle = `rgba(6,3,2,${(t / 0.34).toFixed(2)})`;
+        g.fillRect(0, 0, w, h);
+      } else {
+        drawPit(g, w, h, Math.min(1, (t - 0.34) / 1.56), state.reducedMotion);
+      }
+    }
+    if (!state.invOpen && player.fallT <= 0) {
+      this.drawWorkFx(state, ui);
       if (this.itemPrompt) {
         const p = this.itemPrompt;
         this.promptPlate(g, p.x, Math.max(20, Math.min(h - 60, p.y - 14)), key, p.text);
@@ -1156,6 +1347,11 @@ export class Renderer {
       if (dp) this.promptPlate(g, w / 2, h - (mh ? 76 : 58), key, dp);
       const fp = furniturePrompt(state);
       if (fp && !dp && !this.itemPrompt) this.promptPlate(g, w / 2, h - (mh ? 76 : 58), key, fp);
+      const wp = workPrompt(state);
+      if (wp && !player.work && !dp && !fp && !this.itemPrompt) this.promptPlate(g, w / 2, h - (mh ? 76 : 58), ui.touch ? 'USE' : wp.key, wp.text);
+      if (wp && !player.work && workTarget(state)?.kind === 'brush' && brushPips(state) > 0) this.drawPips(g, Math.round(w / 2 - 11), h - (mh ? 76 : 58) + 17, brushPips(state));
+      const sr = signReadout(state);
+      if (sr && !wp && !dp && !fp) this.signPlate(g, sr);
       if (player.pickT > 0 && state.pickKind) {
         const def = ITEM_DEFS[state.pickKind];
         const label = `TOOK ${def.name}`;
@@ -1189,6 +1385,82 @@ export class Renderer {
       drawControlsHint(g, w, ui.muted ? 56 : 38, ui.touch, 0.8 * a);
     }
     void DISPLAY_H;
+  }
+
+  private drawPips(g: CanvasRenderingContext2D, x: number, y: number, left: number): void {
+    for (let i = 0; i < BRUSH_USES; i++) {
+      const on = i < left;
+      g.fillStyle = '#1a0f08';
+      g.fillRect(x + i * 8, y, 7, 9);
+      g.fillStyle = on ? '#d8c490' : '#3a2a1c';
+      g.fillRect(x + i * 8 + 1, y + 1, 5, 7);
+      if (on) {
+        g.fillStyle = '#f0e2b0';
+        g.fillRect(x + i * 8 + 1, y + 1, 2, 7);
+      }
+    }
+  }
+
+  private signPlate(g: CanvasRenderingContext2D, sr: NonNullable<ReturnType<typeof signReadout>>): void {
+    const { w } = this;
+    let way = '';
+    if (sr.rel !== null) {
+      const a = Math.abs(sr.rel);
+      way = a < 0.6 ? 'AHEAD' : a > 2.5 ? 'BEHIND' : sr.rel > 0 ? 'RIGHT' : 'LEFT';
+    }
+    const line2 = way ? `${sr.hint}. ${way}.` : `${sr.hint}.`;
+    const pw = Math.max(textWidth(sr.mark, 1), textWidth(line2, 1)) + 14;
+    const x = Math.round((w - pw) / 2);
+    const y = Math.round(this.h * 0.3);
+    this.panel(g, x, y, pw, 26);
+    drawText(g, sr.mark, x + 7, y + 4, PAL.lantern, 1, PAL.textShadow);
+    drawText(g, line2, x + 7, y + 15, PAL.text, 1, PAL.textShadow);
+  }
+
+  /** Dust off the brush and clay off the blade while a job runs, the progress bar, and a snapped brush in two halves. */
+  private drawWorkFx(state: SimState, ui: RenderUi): void {
+    const g = this.bctx;
+    const { w, h } = this;
+    const { player } = state;
+    const reduced = state.reducedMotion;
+    const wk = player.work;
+    if (wk) {
+      const stroke = wk.kind === 'brush' ? 0.28 : 0.9;
+      const ph = (wk.t % stroke) / stroke;
+      const n = wk.kind === 'brush' ? 14 : 18;
+      const ox = w * (wk.kind === 'brush' ? 0.58 : 0.5);
+      const oy = h * (wk.kind === 'brush' ? 0.5 : 0.62);
+      for (let i = 0; i < n; i++) {
+        const r1 = ((Math.sin(i * 12.9898) * 43758.5453) % 1 + 1) % 1;
+        const r2 = ((Math.sin(i * 78.233) * 24634.6345) % 1 + 1) % 1;
+        const age = reduced ? 0.5 : (ph * 0.6 + r1 + wk.t * 0.9) % 1;
+        const x = ox + (r2 - 0.5) * 44 + (r1 - 0.5) * age * 26;
+        const y = oy - age * 18 + age * age * 26 * (wk.kind === 'dig' ? 1 : 0.4);
+        g.fillStyle = `rgba(${wk.kind === 'brush' ? '170,140,100' : '120,78,44'},${(0.75 * (1 - age)).toFixed(2)})`;
+        const sz = wk.kind === 'dig' && r1 > 0.6 ? 2 : 1;
+        g.fillRect(Math.round(x), Math.round(y), sz, sz);
+      }
+      const bw = 56;
+      const bx = Math.round((w - bw) / 2);
+      const by = h - 50;
+      g.fillStyle = '#1a0f08';
+      g.fillRect(bx - 1, by - 1, bw + 2, 7);
+      g.fillStyle = '#d8a850';
+      g.fillRect(bx, by, Math.round(bw * workProgress(state)), 5);
+      if (wk.kind === 'brush') this.drawPips(g, bx + bw + 6, by - 2, BRUSH_USES - player.brushUses);
+    }
+    if (player.brushBreakT > 0) {
+      const t = 1.1 - player.brushBreakT;
+      const ox = w * 0.16;
+      const oy = h - 50;
+      const a = Math.min(1, player.brushBreakT / 0.3);
+      g.globalAlpha = a;
+      this.drawBitmapScaled(g, TOOL_ART.brushHandle, Math.round(ox - 14 * t * 3), Math.round(oy - 50 * t + 120 * t * t), 2);
+      this.drawBitmapScaled(g, TOOL_ART.brushHead, Math.round(ox + 22 * t * 3), Math.round(oy - 70 * t + 120 * t * t), 2);
+      g.globalAlpha = 1;
+      this.drawPips(g, Math.round(ox + 4), h - 30, 0);
+    }
+    void ui;
   }
 
   private packRects: { idx: number; x: number; y: number; w: number; h: number }[] = [];
@@ -1243,7 +1515,7 @@ export class Renderer {
       g.fillRect(sx + S - 2, sy + 1, 1, S - 2);
       const it = list[i];
       if (it) {
-        this.drawBitmapScaled(g, ITEM_ART[it.kind], sx + 1, sy + 1, 2, 1);
+        this.drawBitmapScaled(g, it.kind === 'brush' ? brushBitmap(player.brushUses) : ITEM_ART[it.kind], sx + 1, sy + 1, 2, 1);
         if (it.count > 1) {
           const t = String(it.count);
           g.fillStyle = 'rgba(10,6,4,0.8)';
@@ -1271,6 +1543,11 @@ export class Renderer {
       for (const l of wrapText(def.desc, Math.floor(detailW / CHAR_W))) {
         drawText(g, l, dx, dy, PAL.text, 1, sh);
         dy += 10;
+      }
+      if (sel.kind === 'brush') {
+        dy += 3;
+        this.drawPips(g, dx, dy, BRUSH_USES - player.brushUses);
+        dy += 11;
       }
       if (sel.kind === 'battery' || sel.kind === 'matches') {
         dy += 3;

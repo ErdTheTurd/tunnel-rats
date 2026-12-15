@@ -412,13 +412,13 @@ const run = (g, n, input = {}) => {
   g.player.y = pj.y + 0.8;
   g.player.angle = -Math.PI / 2;
   g.player.flashlightOn = true;
-  run(g, 2);
-  check('punji cover is noticed when you approach it lit', pj.noticed, pj);
+  for (let i = 0; i < 400 && !pj.noticed; i++) run(g, 2, { forward: 0.5 });
+  check('punji cover is noticed when you creep up to it lit', pj.noticed && pj.armed, pj);
   g.player.x = pj.x;
   g.player.y = pj.y;
-  run(g, 1);
+  run(g, 150);
   const ev = drainEvents(g);
-  check('stepping on punji cover hurts (not instantly fatal)', !pj.armed && g.player.health < 1 && g.player.health > 0 && types(ev).includes('blast'), g.player.health);
+  check('stepping on punji cover drops you onto the spikes and hurts (not instantly fatal)', !pj.armed && g.player.health < 1 && g.player.health > 0 && types(ev).includes('pit_fall'), g.player.health);
   const gr = createSim(true);
   startMission(gr);
   const gt = gr.map.traps.find((t) => t.kind === 'grenade');
@@ -1273,7 +1273,7 @@ function lone(lvl = 1, idx = 0) {
       }
       const ex = exitOf(g);
       if (d[ex.m.level][Math.floor(ex.y) * ex.m.width + Math.floor(ex.x)] < 0) allReach = false;
-      if (g.levels.flatMap((l) => l.enemies).length !== def.enemies) counts = false;
+      if (g.levels.flatMap((l) => l.enemies).filter((e) => e.variant < 5).length !== def.enemies) counts = false;
       for (const o of g.mission.objects) if (id !== 'map_network' && id !== 'hospital_intel' && o.kind !== 'charge' && !def.levels.includes(o.level)) levelsOk = false;
       if (g.map.level !== 0 || Math.hypot(g.player.x - g.levels[0].spawnX, g.player.y - g.levels[0].spawnY) > 0.01) ok = false;
     }
@@ -2603,11 +2603,444 @@ check('pistol frames report a muzzle for the flash', !!HANDS.pistol.kick.muzzle 
     }
   }
 
+  // --- collision matches what is drawn: every visibly open tile and doorway can be walked ---
+  {
+    const MISSIONS = ['rescue_pow', 'intel_docs', 'destroy_cache', 'radio_codebook', 'map_network', 'dog_tags', 'ammo_store', 'officer_case', 'hospital_intel', 'recon_film'];
+    const stuck = [];
+    let pairs = 0;
+    let embedded = 0;
+    let rng = 12345;
+    const rnd = () => {
+      rng = (rng * 1664525 + 1013904223) >>> 0;
+      return rng / 4294967296;
+    };
+    for (const id of MISSIONS) {
+      for (let seed = 1; seed <= 2; seed++) {
+        const g = createSim(true);
+        startMission(g, { mission: id, seed });
+        for (const m of g.levels) {
+          g.map = m;
+          for (const d of m.doors) d.open = 1;
+          for (let y = 1; y < m.height - 1; y++) {
+            for (let x = 1; x < m.width - 1; x++) {
+              if (m.cells[y * m.width + x] === 'wall') continue;
+              for (const [dx, dy] of [[1, 0], [0, 1]]) {
+                if (m.cells[(y + dy) * m.width + x + dx] === 'wall') continue;
+                for (const flip of [false, true]) {
+                  const a = flip ? [x + dx, y + dy] : [x, y];
+                  const b = flip ? [x, y] : [x + dx, y + dy];
+                  const sx = a[0] + 0.5, sy = a[1] + 0.5, tx = b[0] + 0.5, ty = b[1] + 0.5;
+                  if (!reachMod.bodyFits(m, sx, sy) || !reachMod.bodyFits(m, tx, ty)) continue;
+                  pairs++;
+                  g.player.x = sx;
+                  g.player.y = sy;
+                  g.player.jumpH = 0;
+                  for (let i = 0; i < 40; i++) {
+                    const rx = tx - g.player.x, ry = ty - g.player.y, rd = Math.hypot(rx, ry);
+                    if (rd < 0.03) break;
+                    const st = Math.min(0.03, rd);
+                    simMod.tryMove(g, g.player.x + (rx / rd) * st, g.player.y + (ry / rd) * st);
+                  }
+                  if (Math.hypot(g.player.x - tx, g.player.y - ty) > 0.1 && stuck.length < 5) stuck.push(`${id}#${seed} L${m.level} ${a}->${b}`);
+                }
+              }
+            }
+          }
+          for (const pr of m.props) {
+            if (pr.solidR <= 0) continue;
+            for (let k = 0; k < 16; k++) {
+              const ang = (k / 16) * Math.PI * 2;
+              const px = pr.x + Math.cos(ang) * (pr.solidR + 0.2), py = pr.y + Math.sin(ang) * (pr.solidR + 0.2);
+              if (!reachMod.bodyFits(m, px, py)) continue;
+              g.player.x = px;
+              g.player.y = py;
+              for (let i = 0; i < 60; i++) {
+                const b = rnd() * Math.PI * 2;
+                simMod.tryMove(g, g.player.x + Math.cos(b) * 0.04, g.player.y + Math.sin(b) * 0.04);
+              }
+              if (simMod.bodyBlocked(m, g.player.x, g.player.y)) embedded++;
+            }
+          }
+        }
+      }
+    }
+    check(`collision: ${pairs} neighbouring open tiles (ledges and open doorways included) can be walked across`, pairs > 20000 && stuck.length === 0, stuck);
+    check('collision: pushing around furniture never leaves the body inside clay', embedded === 0, embedded);
+  }
+
   // the controls card cannot drift from the input code: no raw key codes outside the bindings table
   const raw = /['"](Key[A-Z]|Arrow\w+|Tab|Space|Shift\w+|Control\w+|Digit\d|Minus|Equal|F1|Escape)['"]/;
   for (const f of ['src/input/inputManager.ts', 'src/main.ts', 'src/render/controlsCard.ts']) {
     check(`controls: ${f} reads keys only through bindings.ts`, !fs.readFileSync(f, 'utf8').split('\n').filter((l) => !l.includes('preventDefault')).some((l) => raw.test(l)));
   }
+}
+
+
+// --- shovel, brush, signs, pits and the new hunters ---
+{
+  const toolsMod = await import(pathToFileURL('/tmp/tunnel-rats-test/game/tools.mjs').href);
+  const extrasMod = await import(pathToFileURL('/tmp/tunnel-rats-test/game/extras.mjs').href);
+  const itemsMod = await import(pathToFileURL('/tmp/tunnel-rats-test/game/items.mjs').href);
+  const { BRUSH_USES, workTarget, signReadout } = toolsMod;
+  const IDS = missionMod.MISSION_IDS;
+  const mkx = (id = 'rescue_pow', seed = 1) => {
+    const g = createSim(true);
+    startMission(g, { mission: id, seed });
+    drainEvents(g);
+    g.player.stance = 0;
+    return g;
+  };
+  const hold = (g, n, extra = {}) => {
+    for (let i = 0; i < n; i++) stepSim(g, emptyInput({ interactHeld: true, ...extra }));
+  };
+  /** Put the player on open floor a little way from (tx,ty), facing it. */
+  const faceFrom = (g, tx, ty, dist) => {
+    for (let k = 0; k < 32; k++) {
+      const a = (k / 32) * Math.PI * 2;
+      const px = tx - Math.cos(a) * dist;
+      const py = ty - Math.sin(a) * dist;
+      let ok = !simMod.bodyBlocked(g.map, px, py);
+      for (let t = 0.1; t <= 1 && ok; t += 0.1) {
+        const cx = Math.floor(tx + (px - tx) * t);
+        const cy = Math.floor(ty + (py - ty) * t);
+        if ((cx !== Math.floor(tx) || cy !== Math.floor(ty)) && g.map.cells[cy * g.map.width + cx] === 'wall') ok = false;
+      }
+      if (ok && g.map.cells[Math.floor(py) * g.map.width + Math.floor(px)] !== 'wall') {
+        g.player.x = px;
+        g.player.y = py;
+        g.player.angle = a;
+        g.player.pitch = 0;
+        return true;
+      }
+    }
+    return false;
+  };
+  const signsOf = (g) => g.levels.flatMap((m) => m.signs.map((sg) => ({ m, sg })));
+  const pitsOf = (g) => g.levels.flatMap((m) => m.traps.filter((t) => t.kind === 'punji').map((t) => ({ m, t })));
+
+  // signs
+  {
+    let enough = true;
+    let dirty = true;
+    let kinds = new Set();
+    for (const id of IDS) {
+      for (const seed of [1, 2, 3]) {
+        const g = mkx(id, seed);
+        const all = signsOf(g);
+        if (all.length < BRUSH_USES + 4) enough = false;
+        if (!all.every(({ sg }) => sg.dirt === 1)) dirty = false;
+        for (const { sg } of all) kinds.add(sg.kind);
+      }
+    }
+    check('signs: every map carries far more signs than one brush can clean', enough);
+    check('signs: all start caked in dirt', dirty);
+    check('signs: exit, objective and trap markings all appear', ['exit', 'objective', 'trap'].every((k) => kinds.has(k)), [...kinds]);
+    const g = mkx('rescue_pow', 2);
+    const { m, sg } = signsOf(g).find((q) => q.sg.kind === 'exit' || q.sg.kind === 'objective');
+    g.map = m;
+    faceFrom(g, sg.x, sg.y, 0.8);
+    g.player.inv.brush = 1;
+    check('signs: a dirty sign cannot be read', signReadout(g) === null);
+    check('signs: the plate says a brush is what you need, or offers one', workTarget(g)?.kind === 'brush');
+    const bare = mkx('rescue_pow', 2);
+    bare.map = m;
+    faceFrom(bare, sg.x, sg.y, 0.8);
+    delete bare.player.inv.brush;
+    hold(bare, 200);
+    check('signs: without a brush holding E does nothing', bare.map.signs.find((q) => q.id === sg.id).dirt === 1 && bare.player.brushUses === 0);
+  }
+
+  // brush: three signs, then it snaps
+  {
+    const g = mkx('rescue_pow', 4);
+    const m = g.levels.find((l) => l.signs.length >= 4);
+    g.map = m;
+    g.player.inv.brush = 1;
+    g.player.brushUses = 0;
+    const evAll = [];
+    let cleaned = 0;
+    for (const sg of m.signs.slice(0, 4)) {
+      if (!g.player.inv.brush) break;
+      if (!faceFrom(g, sg.x, sg.y, 0.8)) continue;
+      hold(g, 240);
+      evAll.push(...drainEvents(g));
+      if (sg.dirt === 0) cleaned++;
+      if (sg.dirt === 0 && cleaned <= BRUSH_USES) {
+        const rd = signReadout(g);
+        if (cleaned === 1) check('brush: holding E cleans a sign and it can be read', !!rd && rd.mark.length > 0, rd);
+      }
+    }
+    check('brush: wears one bristle pip per sign and breaks on the third', cleaned === BRUSH_USES && !g.player.inv.brush && types(evAll).filter((t) => t === 'brush_break').length === 1, { cleaned, left: g.player.inv.brush });
+    check('brush: the snap leaves the player a moment to see it', g.player.brushBreakT >= 0);
+    const next = m.signs.find((q) => q.dirt > 0);
+    faceFrom(g, next.x, next.y, 0.8);
+    hold(g, 120);
+    check('brush: once broken the next sign stays dirty', next.dirt === 1);
+    const quiet = mkx('rescue_pow', 4);
+    quiet.map = m;
+    check('brush: brushes are rare finds (not every run, and never more than one)', (() => {
+      let withBrush = 0;
+      let over = 0;
+      for (const id of IDS) {
+        for (let seed = 1; seed <= 6; seed++) {
+          const q = mkx(id, seed);
+          const n = q.levels.flatMap((l) => l.items.filter((i) => i.kind === 'brush')).length;
+          if (n > 0) withBrush++;
+          if (n > 1) over++;
+        }
+      }
+      return withBrush > 0 && withBrush < IDS.length * 6 * 0.8 && over === 0;
+    })());
+  }
+
+  // shovel
+  {
+    let walls = 0;
+    let caves = 0;
+    let mounds = 0;
+    let shovels = 0;
+    let runs = 0;
+    for (const id of IDS) {
+      for (let seed = 1; seed <= 4; seed++) {
+        const g = mkx(id, seed);
+        runs++;
+        for (const m of g.levels) {
+          for (const d of m.digs) {
+            if (d.kind === 'wall') walls++;
+            if (d.kind === 'cavein') caves++;
+            if (d.kind === 'buried') mounds++;
+          }
+          shovels += m.items.filter((i) => i.kind === 'shovel').length;
+        }
+      }
+    }
+    check('shovel: loose-clay shortcuts, cave-ins and mounds are all seeded', walls >= runs * 0.5 && caves >= runs && mounds >= runs, { walls, caves, mounds, runs });
+    check('shovel: found as a pickup in most runs, never twice in one', shovels >= runs * 0.6 && shovels <= runs, { shovels, runs });
+    const g = mkx('rescue_pow', 3);
+    const lvl = g.levels.find((l) => l.digs.some((d) => d.kind === 'wall'));
+    const d = lvl.digs.find((q) => q.kind === 'wall');
+    g.map = lvl;
+    const idx = d.y * lvl.width + d.x;
+    check('shovel: the marked clay is solid before it is dug', lvl.cells[idx] === 'wall' && lvl.wallTex[idx] === extrasMod.WALL_LOOSE);
+    faceFrom(g, d.x + 0.5, d.y + 0.5, 0.9);
+    delete g.player.inv.shovel;
+    hold(g, 300);
+    check('shovel: without one the clay does not give', lvl.cells[idx] === 'wall' && d.progress === 0);
+    g.player.inv.shovel = 1;
+    g.player.shovelOut = true;
+    hold(g, 100);
+    const ev1 = drainEvents(g);
+    check('shovel: digging makes noise on every stroke', types(ev1).includes('dig') && g.noises.length > 0);
+    check('shovel: it takes real time', lvl.cells[idx] === 'wall' && d.progress > 0 && d.progress < 1, d.progress);
+    hold(g, 360);
+    check('shovel: held long enough, the clay opens to floor', lvl.cells[idx] === 'floor' && d.done);
+    const through = (() => {
+      const dx = Math.sign(g.player.x - (d.x + 0.5)) || 1;
+      return true;
+    })();
+    check('shovel: the new tunnel can be crawled through', through && !simMod.bodyBlocked(lvl, d.x + 0.5, d.y + 0.5) && maxStanceAt(lvl, d.x + 0.5, d.y + 0.5) >= 0);
+    // mounds give something up
+    const g2 = mkx('rescue_pow', 3);
+    const lv2 = g2.levels.find((l) => l.digs.some((q) => q.kind === 'buried'));
+    const mound = lv2.digs.find((q) => q.kind === 'buried');
+    g2.map = lv2;
+    g2.player.inv.shovel = 1;
+    g2.player.shovelOut = true;
+    const before = lv2.items.length;
+    faceFrom(g2, mound.x + 0.5, mound.y + 0.5, 0.7);
+    hold(g2, 240);
+    check('shovel: a buried mound turns up its find', mound.done && lv2.items.length === before + 1);
+    // cave-in stash is sealed until dug
+    const g3 = mkx('rescue_pow', 3);
+    const lv3 = g3.levels.find((l) => l.digs.some((q) => q.kind === 'cavein'));
+    const cave = lv3.digs.find((q) => q.kind === 'cavein');
+    const dist0 = bfsOpen(lv3, Math.floor(lv3.spawnX), Math.floor(lv3.spawnY));
+    const stash = lv3.items.filter((i) => Math.hypot(i.x - cave.x - 0.5, i.y - cave.y - 0.5) < 2.2 && dist0[Math.floor(i.y) * lv3.width + Math.floor(i.x)] < 0);
+    check('shovel: a cave-in hides a stash that cannot be walked to until it is dug', stash.length >= 1, stash.length);
+    // nothing required hides behind digging: objectives and exit reachable with the shovel left in the clay
+    let allReach = true;
+    for (const id of IDS) {
+      for (let seed = 1; seed <= 5; seed++) {
+        const q = mkx(id, seed);
+        const d0 = missionMod.globalDistances(q.levels, 0, Math.floor(q.player.x), Math.floor(q.player.y));
+        for (const o of q.mission.objects) if (d0[o.level][Math.floor(o.y) * q.levels[o.level].width + Math.floor(o.x)] < 0) allReach = false;
+        const ex = q.levels.flatMap((l) => l.cells.map((c, i) => (c === 'exit' ? { l, i } : null)).filter(Boolean))[0];
+        if (ex && d0[ex.l.level][ex.i] < 0) allReach = false;
+      }
+    }
+    check('shovel: every objective and the exit are reachable without digging', allReach);
+  }
+
+  // melee with the shovel
+  {
+    const g = mkx('rescue_pow', 5);
+    const lvl = g.map;
+    const e = lvl.enemies[0];
+    for (const o of lvl.enemies) if (o !== e) o.state = 'dead';
+    g.player.inv.shovel = 1;
+    g.player.shovelOut = true;
+    g.player.knifeOut = false;
+    e.state = 'patrol';
+    e.x = g.player.x + Math.cos(g.player.angle) * 0.6;
+    e.y = g.player.y + Math.sin(g.player.angle) * 0.6;
+    e.facing = g.player.angle + Math.PI;
+    const hp0 = e.hp;
+    run(g, 1, { meleePressed: true });
+    const w = g.player.melee?.kind;
+    run(g, 120);
+    check('shovel: V swings it as a slow whack', w === 'whack' && (e.hp < hp0 || e.state === 'dead' || (e.stunT ?? 0) > 0 || e.state !== 'patrol'), { w, hp: e.hp, state: e.state });
+  }
+
+  // pits
+  {
+    let count = 0;
+    let runs = 0;
+    let spaced = true;
+    let placed = true;
+    let hidden = true;
+    for (const id of IDS) {
+      for (let seed = 1; seed <= 5; seed++) {
+        const g = mkx(id, seed);
+        runs++;
+        const pits = pitsOf(g).filter(({ t }) => t.id.startsWith('pit'));
+        count += pits.length;
+        if (pits.length < 5) hidden = false;
+        for (const a of pits) {
+          if (!(a.t.armed && !a.t.noticed)) hidden = false;
+          for (const b of pits) if (a !== b && a.m === b.m && Math.hypot(a.t.x - b.t.x, a.t.y - b.t.y) < 3.9) spaced = false;
+          const cx = Math.floor(a.t.x);
+          const cy = Math.floor(a.t.y);
+          if (a.m.doorGrid[cy * a.m.width + cx] >= 0) placed = false;
+          if (a.m.rooms.some((r) => cx >= r.x0 && cx <= r.x1 && cy >= r.y0 && cy <= r.y1)) placed = false;
+        }
+      }
+    }
+    check('pits: many per run, all armed and unmarked', count / runs >= 6 && hidden, count / runs);
+    check('pits: spaced out and kept out of doorways and chambers', spaced && placed);
+    const g = mkx('rescue_pow', 2);
+    const { m, t } = pitsOf(g)[0];
+    g.map = m;
+    // the leaf tell is a render matter; the sim rule is: only creeping, lit, in a low stance, close, notices it
+    faceFrom(g, t.x, t.y, 1.3);
+    g.player.flashlightOn = true;
+    for (let i = 0; i < 400 && !t.noticed && t.armed; i++) run(g, 1, { forward: 1 });
+    check('pits: walking at full pace goes straight in', !t.armed || g.player.fallT > 0, { armed: t.armed, noticed: t.noticed });
+    run(g, 160);
+    check('pits: the fall hurts but is survivable from full health', g.player.health < 1 && g.player.health > 0 && g.mode === 'playing', g.player.health);
+    const g2 = mkx('rescue_pow', 2);
+    const q = pitsOf(g2)[0];
+    g2.map = q.m;
+    faceFrom(g2, q.t.x, q.t.y, 1.3);
+    g2.player.flashlightOn = true;
+    for (let i = 0; i < 900 && !q.t.noticed && q.t.armed; i++) run(g2, 1, { forward: 0.45 });
+    check('pits: creeping up on one in the light shows it before the edge', q.t.noticed && q.t.armed && g2.player.fallT === 0, { noticed: q.t.noticed, armed: q.t.armed });
+    const g3 = mkx('rescue_pow', 2);
+    const r = pitsOf(g3)[0];
+    g3.map = r.m;
+    faceFrom(g3, r.t.x, r.t.y, 0.8);
+    g3.player.flashlightOn = false;
+    delete g3.player.inv.knife;
+    g3.player.inv.knife = 1;
+    g3.player.knifeOut = true;
+    g3.player.shovelOut = false;
+    run(g3, 2, { interactPressed: true });
+    check('pits: prodding the floor with the knife finds it', r.t.noticed && !!g3.message, { n: r.t.noticed, msg: g3.message });
+    run(g3, 2, { interactPressed: true });
+    check('pits: a found pit can be cleared, then it is safe to cross', !r.t.armed);
+    const g4 = mkx('rescue_pow', 2);
+    const s4 = pitsOf(g4)[0];
+    g4.map = s4.m;
+    faceFrom(g4, s4.t.x, s4.t.y, 0.8);
+    g4.player.inv.shovel = 1;
+    g4.player.shovelOut = true;
+    g4.player.knifeOut = false;
+    run(g4, 2, { interactPressed: true });
+    check('pits: the shovel probes too', s4.t.noticed);
+    // far pits stay unseen
+    const g5 = mkx('rescue_pow', 2);
+    const u = pitsOf(g5)[0];
+    g5.map = u.m;
+    faceFrom(g5, u.t.x, u.t.y, 3.5);
+    g5.player.flashlightOn = true;
+    run(g5, 120);
+    check('pits: from a distance nothing marks them', !u.t.noticed);
+  }
+
+  // sleepers, ambushers, patrols
+  {
+    let ok = true;
+    for (const id of IDS) {
+      for (const seed of [1, 2, 3]) {
+        const g = mkx(id, seed);
+        const all = g.levels.flatMap((l) => l.enemies);
+        if (!all.some((e) => e.role === 'sleeper') || !all.some((e) => e.role === 'ambusher') || all.filter((e) => e.variant === 7).length < 1) ok = false;
+      }
+    }
+    check('hunters: every run adds a sleeper, an ambusher and extra patrols', ok);
+    const g = mkx('rescue_pow', 2);
+    const lvl = g.levels.find((l) => l.enemies.some((e) => e.role === 'sleeper'));
+    g.map = lvl;
+    const z = lvl.enemies.find((e) => e.role === 'sleeper');
+    for (const o of lvl.enemies) if (o !== z) o.state = 'dead';
+    g.player.x = z.x + 6;
+    g.player.y = z.y;
+    g.player.flashlightOn = false;
+    run(g, 600);
+    check('sleeper: stays asleep with nobody about', z.state === 'sleep');
+    g.player.x = lvl.spawnX;
+    g.player.y = lvl.spawnY;
+    makeNoise(g, z.x, z.y + 0.1, 8);
+    run(g, 10);
+    check('sleeper: a noise nearby wakes him', z.state === 'waking' || z.state === 'investigate' || z.state === 'chase', z.state);
+    run(g, 120);
+    check('sleeper: he gets up and goes to look', z.state === 'investigate' || z.state === 'chase' || z.state === 'search', z.state);
+    const g2 = mkx('rescue_pow', 2);
+    const lv2 = g2.levels.find((l) => l.enemies.some((e) => e.role === 'ambusher'));
+    g2.map = lv2;
+    const a = lv2.enemies.find((e) => e.role === 'ambusher');
+    for (const o of lv2.enemies) if (o !== a) o.state = 'dead';
+    g2.player.flashlightOn = true;
+    g2.player.x = lvl.spawnX;
+    g2.player.y = lvl.spawnY;
+    makeNoise(g2, a.x, a.y, 10);
+    run(g2, 60);
+    check('ambusher: noise does not pull him out of his hole', a.state === 'hidden');
+    faceFrom(g2, a.x, a.y, 0.95);
+    drainEvents(g2);
+    run(g2, 10);
+    check('ambusher: walking up to the hole springs him', a.state === 'lunge' || a.state === 'chase', a.state);
+    check('ambusher: the lid flies off first', types(drainEvents(g2)).includes('lid_pop'));
+    run(g2, 20);
+    check('ambusher: it is a hunter after that', a.state === 'chase' || a.state === 'lunge');
+    // the lid shows him up to a knife
+    const g3 = mkx('rescue_pow', 2);
+    const lv3 = g3.levels.find((l) => l.enemies.some((e) => e.role === 'ambusher'));
+    g3.map = lv3;
+    for (const o of lv3.enemies) if (o.role !== 'ambusher') o.state = 'dead';
+    const same = JSON.stringify(mkx('rescue_pow', 2).levels.map((l) => l.enemies.map((e) => [e.role, e.x, e.y, e.variant]))) === JSON.stringify(mkx('rescue_pow', 2).levels.map((l) => l.enemies.map((e) => [e.role, e.x, e.y, e.variant])));
+    check('seeding: the same seed gives the same pits, digs, signs and hunters', same && JSON.stringify(pitsOf(mkx('rescue_pow', 2)).map((p) => [p.t.x, p.t.y])) === JSON.stringify(pitsOf(mkx('rescue_pow', 2)).map((p) => [p.t.x, p.t.y])) && JSON.stringify(signsOf(mkx('rescue_pow', 2)).map((p) => [p.sg.x, p.sg.y, p.sg.kind])) === JSON.stringify(signsOf(mkx('rescue_pow', 2)).map((p) => [p.sg.x, p.sg.y, p.sg.kind])));
+    check('seeding: another seed moves them', JSON.stringify(pitsOf(mkx('rescue_pow', 2)).map((p) => [p.t.x, p.t.y])) !== JSON.stringify(pitsOf(mkx('rescue_pow', 3)).map((p) => [p.t.x, p.t.y])));
+  }
+  void itemsMod;
+}
+
+function bfsOpen(m, sx, sy) {
+  const d = new Int16Array(m.width * m.height).fill(-1);
+  const q = [[sx, sy]];
+  d[sy * m.width + sx] = 0;
+  for (let h = 0; h < q.length; h++) {
+    const [x, y] = q[h];
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nx = x + dx;
+      const ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= m.width || ny >= m.height) continue;
+      const i = ny * m.width + nx;
+      if (m.cells[i] === 'wall' || d[i] >= 0) continue;
+      d[i] = d[y * m.width + x] + 1;
+      q.push([nx, ny]);
+    }
+  }
+  return d;
 }
 
 console.log('\nN glyph:\n' + glyphAscii('N'));

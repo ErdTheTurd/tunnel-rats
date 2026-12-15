@@ -32,6 +32,7 @@ function deskRows(): Row[] {
     { caps: ALL('stand'), text: 'STAND UP' },
     { caps: ALL('jump'), text: 'JUMP' },
     { caps: ALL('interact'), text: 'USE' },
+    { caps: ALL('interact'), text: 'HOLD: DIG OR BRUSH' },
     { caps: ALL('light'), text: 'LIGHT' },
     { caps: ALL('fire'), text: 'FIRE' },
     { caps: ALL('melee'), text: 'STRIKE' },
@@ -50,6 +51,7 @@ function touchRows(): Row[] {
     { caps: ['DRAG'], text: 'LOOK' },
     { caps: ['LIGHT'], text: 'LIGHT' },
     { caps: ['USE'], text: 'USE' },
+    { caps: ['HOLD USE'], text: 'DIG OR BRUSH' },
     { caps: ['HIT'], text: 'STRIKE' },
     { caps: ['PACK'], text: 'ITEMS' },
     { caps: ['UP', 'DOWN'], text: 'STANCE' },
@@ -67,8 +69,16 @@ export function controlRows(touch: boolean): Row[] {
 function notes(touch: boolean): string[] {
   const e = L('interact');
   return touch
-    ? ['USE: HATCHES, WIRES, SEARCH.', 'SEARCHING AND FIRING MAKE NOISE.']
-    : [`${e}: USE (HATCHES, WIRES, SEARCH)`, 'SEARCHING AND FIRING MAKE NOISE.', 'IN PACK: WASD MOVE, E USE.'];
+    ? ['USE: HATCHES, WIRES, SEARCH.', 'HOLD USE AT A SIGN WITH A BRUSH, OR AT LOOSE CLAY WITH A SHOVEL.', 'TOOL OUT, USE: PROBE FOR A PIT UNDER LEAVES.', 'SEARCHING, DIGGING AND FIRING MAKE NOISE.']
+    : [
+        `${e}: USE (HATCHES, WIRES, SEARCH)`,
+        `HOLD ${e} AT A SIGN WITH A BRUSH. 3 SIGNS, THEN IT BREAKS.`,
+        `HOLD ${e} AT LOOSE CLAY, CAVE-INS AND MOUNDS WITH A SHOVEL.`,
+        `KNIFE OR SHOVEL OUT, ${e}: PROBE FOR A PIT UNDER LEAVES.`,
+        'HOLD E AT A DOWNED TEAMMATE TO REVIVE.',
+        'SEARCHING, DIGGING AND FIRING MAKE NOISE.',
+        'IN PACK: WASD MOVE, E USE.',
+      ];
 }
 
 function noteLines(w: number, touch: boolean): string[] {

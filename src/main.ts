@@ -12,12 +12,16 @@ import { MISSION_IDS } from './game/missions';
 import { isKey } from './input/bindings';
 import { rigSite, TRAP_SITES } from './game/traproom';
 import type { TrapRoomKind } from './game/types';
-import { applyLook, createSim, doorPrompt, drainEvents, startMission, stepSim } from './game/sim';
+import { applyLook, createSim, doorPrompt, drainEvents, startCoopRun, startMission, startRun, stepSim } from './game/sim';
 import type { InputFrame, SaveData, SimState } from './game/types';
 import { InputManager } from './input/inputManager';
 import { textToDataUrl } from './render/font';
 import { benchOrigin } from './render/benchView';
 import { Renderer } from './render/renderer';
+import { randomId } from './net/codes';
+import { SupabaseLink } from './net/link';
+import { LobbyUi } from './net/lobbyUi';
+import { CoopSession } from './net/session';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const uiRoot = document.getElementById('ui-root') as HTMLElement;
@@ -50,11 +54,35 @@ async function ensureAudio(): Promise<void> {
 
 function onFirstGesture(): void {
   void ensureAudio();
-  window.removeEventListener('pointerdown', onFirstGesture);
-  window.removeEventListener('keydown', onFirstGesture);
+  window.removeEventListener('pointerdown', onFirstGesture, true);
+  window.removeEventListener('keydown', onFirstGesture, true);
 }
-window.addEventListener('pointerdown', onFirstGesture);
-window.addEventListener('keydown', onFirstGesture);
+window.addEventListener('pointerdown', onFirstGesture, true);
+window.addEventListener('keydown', onFirstGesture, true);
+
+/** Co-op: one room at a time, opened from the title screen, closed whenever the tab hides. */
+let session = new CoopSession(() => new SupabaseLink(), randomId(), 'RAT');
+function makeSession(name: string): CoopSession {
+  session.leave();
+  session = new CoopSession(() => new SupabaseLink(), randomId(), name);
+  session.onChange = () => lobby.refresh();
+  session.onStart = (mission, seed) => {
+    startCoopRun(sim, mission, seed);
+    session.attach(sim);
+  };
+  return session;
+}
+const lobby = new LobbyUi(uiRoot, () => session, makeSession, () => {
+  void ensureAudio();
+  startRun(sim, sim.runSeed);
+});
+const leaveRoom = (): void => {
+  if (session.phase !== 'off') session.leave();
+};
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) leaveRoom();
+});
+window.addEventListener('pagehide', leaveRoom);
 
 function heldOnly(frame: InputFrame): InputFrame {
   return {
@@ -64,6 +92,7 @@ function heldOnly(frame: InputFrame): InputFrame {
     flashlightPressed: false,
     firePressed: false,
     interactPressed: false,
+    interactHeld: false,
     meleePressed: false,
     shovePressed: false,
     inventoryPressed: false,
@@ -123,6 +152,7 @@ function frame(now: number): void {
   if (accum >= DT) {
     // Sample only when a tick will consume it, so look deltas and presses are never dropped.
     const sampled = input.sample();
+    if (session.active && sim.mode === 'title') sampled.startPressed = false;
     if (sampled.mutePressed) {
       save = writeMutedPreference(sfx.toggleMute(), save);
     }
@@ -134,6 +164,9 @@ function frame(now: number): void {
     }
   }
 
+  if (session.phase === 'playing' && sim.mode === 'title') session.leave();
+  session.tick(sim, dt);
+  lobby.update(sim.mode, sim.card);
   const events = drainEvents(sim);
   sfx.handleEvents(events, now);
   const scene = sim.mode === 'briefing' ? 'briefing' : sim.mode === 'descent' ? 'descent' : 'none';

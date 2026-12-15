@@ -382,6 +382,8 @@ function buildLevel(level: number, rows: string[], rooms: Room[], low: [number, 
     enemies: [],
     doorGrid,
     level,
+    digs: [],
+    signs: [],
   };
   for (const trap of traps) {
     if (trap.kind !== 'flood') continue;

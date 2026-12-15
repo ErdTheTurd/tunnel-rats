@@ -14,6 +14,9 @@ const CLOTH: Record<number, [string, string, string]> = {
   2: ['#2c3024', '#454b36', '#67704f'],
   3: ['#262c33', '#3b4753', '#586a78'],
   4: ['#2a2e1c', '#434a2c', '#656f45'],
+  5: ['#2d2a24', '#4d4638', '#72674f'],
+  6: ['#1b2418', '#2c3a27', '#44573b'],
+  7: ['#30291c', '#52472b', '#7a6b43'],
 };
 
 const BASE: Record<string, string> = {
@@ -54,8 +57,8 @@ function toBitmap(c: Canvas, variant: number): Bitmap {
   return { w: c.w, h: c.h, px };
 }
 
-type HeadGear = 'wrap' | 'hat' | 'band' | 'hood' | 'cap';
-const GEAR: HeadGear[] = ['wrap', 'hat', 'band', 'hood', 'cap'];
+type HeadGear = 'wrap' | 'hat' | 'band' | 'hood' | 'cap' | 'helmet';
+const GEAR: HeadGear[] = ['wrap', 'hat', 'band', 'hood', 'cap', 'wrap', 'hood', 'helmet'];
 
 function head(c: Canvas, cx: number, cy: number, gear: HeadGear, view: 'front' | 'side' | 'back'): void {
   const sideShift = view === 'side' ? 2 : 0;
@@ -111,6 +114,12 @@ function head(c: Canvas, cx: number, cy: number, gear: HeadGear, view: 'front' |
       c.rect(cx + 4, cy - 3, cx + 9, cy - 3, 'B');
       c.set(cx + 3, cy - 6, 'd');
     }
+    c.rect(cx - 3 + sideShift, cy + 3, cx + 3 + sideShift, cy + 4, 'V');
+  } else if (gear === 'helmet') {
+    c.ellipse(cx + sideShift, cy - 4, 7, 4, 's');
+    c.rect(cx - 7 + sideShift, cy - 3, cx + 7 + sideShift, cy - 2, 'S');
+    c.rect(cx - 6 + sideShift, cy - 7, cx - 4 + sideShift, cy - 5, 't');
+    if (view === 'front') c.rect(cx - 1, cy - 6, cx + 1, cy - 4, 'z');
     c.rect(cx - 3 + sideShift, cy + 3, cx + 3 + sideShift, cy + 4, 'V');
   } else if (gear === 'band') {
     c.rect(cx - 5 + sideShift, cy - 5, cx + 5 + sideShift, cy - 4, 'z');
@@ -256,6 +265,21 @@ function body(variant: number): Bitmap {
   return toBitmap(c, variant);
 }
 
+function sleeper(variant: number): Bitmap {
+  const c = new Canvas(52, 16);
+  c.rect(1, 12, 50, 14, 'w');
+  c.rect(1, 12, 50, 12, 'W');
+  c.poly([[4, 8], [30, 5], [32, 12], [6, 14]], 'q');
+  c.ellipse(6, 8, 4, 4, 'k');
+  c.rect(2, 4, 8, 5, GEAR[variant] === 'hood' ? 'p' : 'V');
+  c.poly([[13, 5], [46, 4], [48, 11], [13, 13]], 'v');
+  c.rect(13, 5, 46, 5, 'W');
+  for (let x = 18; x < 46; x += 7) c.rect(x, 6, x + 1, 11, 'V');
+  c.rect(44, 6, 48, 10, 'B');
+  c.ink();
+  return toBitmap(c, variant);
+}
+
 export type EnemyView = 'front' | 'side' | 'back';
 
 const cache = new Map<string, Bitmap>();
@@ -274,11 +298,13 @@ export function enemyBitmap(
   attack: boolean,
   dead: boolean,
   flip: boolean,
+  asleep = false,
 ): Bitmap {
-  const key = `${variant}|${dead ? 'dead' : attack ? 'atk' : view}|${step}|${flip ? 1 : 0}`;
+  const key = `${variant}|${asleep ? 'sleep' : dead ? 'dead' : attack ? 'atk' : view}|${step}|${flip ? 1 : 0}`;
   let b = cache.get(key);
   if (!b) {
-    if (dead) b = body(variant);
+    if (asleep) b = sleeper(variant);
+    else if (dead) b = body(variant);
     else if (attack) b = front(variant, 0, true);
     else if (view === 'front') b = front(variant, step, false);
     else if (view === 'side') b = side(variant, step);
@@ -292,12 +318,13 @@ export function enemyBitmap(
 /** Every distinct frame, for tests and the sprite-sheet dump. */
 export function allEnemyFrames(): Bitmap[] {
   const out: Bitmap[] = [];
-  for (let v = 0; v < 5; v++) {
+  for (let v = 0; v < 8; v++) {
     for (const view of ['front', 'side', 'back'] as const) {
       for (const step of [0, 1, 2] as const) out.push(enemyBitmap(v, view, step, false, false, false));
     }
     out.push(enemyBitmap(v, 'front', 0, true, false, false));
     out.push(enemyBitmap(v, 'front', 0, false, true, false));
+    out.push(enemyBitmap(v, 'front', 0, false, true, false, true));
   }
   return out;
 }

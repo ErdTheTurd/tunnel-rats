@@ -480,6 +480,10 @@ function makeWallVariant(variant: number): Uint8ClampedArray {
     stoneWall(t, seed);
   } else if (variant === 11) {
     grate(t);
+  } else if (variant === 12) {
+    looseClay(t, seed);
+  } else if (variant === 13) {
+    caveIn(t, seed);
   }
   return t.data;
 }
@@ -560,6 +564,86 @@ function stoneWall(t: Tex, seed: number): void {
   for (let y = N - 14; y < N; y++) for (let x = 0; x < N; x++) if ((x * 7 + y * 3) % 5 < 3) tint(t, x, y, 0.5, [40, 70, 40]);
 }
 
+/** A patch of clay that was backfilled: paler and crumbly, ringed by hairline cracks, with crumbs heaped at its foot. */
+function looseClay(t: Tex, seed: number): void {
+  clayBase(t, seed, 0.08);
+  const r = rng(seed + 11);
+  const pale: RGB = [176, 130, 86];
+  const crack: RGB = [30, 20, 14];
+  const n = noiseField(seed + 5, 5);
+  for (let y = 6; y < N - 6; y++) {
+    for (let x = 8; x < N - 8; x++) {
+      const edge = Math.min(x - 8, N - 8 - x, y - 6, N - 6 - y);
+      const v = n[y * N + x]!;
+      if (edge > 1 && v > 0.3) tint(t, x, y, 0.45, pale);
+      if (edge > 1 && (x * 5 + y * 3) % 11 === 0 && v > 0.6) tint(t, x, y, 0.5);
+    }
+  }
+  for (let x = 8; x < N - 8; x++) {
+    const j = Math.round(Math.sin(x * 0.7) * 1.2);
+    tint(t, x, 6 + j, 0.4, crack);
+    tint(t, x, N - 7 + j, 0.4, crack);
+  }
+  for (let y = 6; y < N - 6; y++) {
+    const j = Math.round(Math.sin(y * 0.6) * 1.2);
+    tint(t, 8 + j, y, 0.4, crack);
+    tint(t, N - 9 + j, y, 0.4, crack);
+  }
+  for (let i = 0; i < 5; i++) {
+    let x = 12 + ((r() * 40) | 0);
+    let y = 10 + ((r() * 16) | 0);
+    for (let k = 0; k < 10 + ((r() * 14) | 0); k++) {
+      tint(t, x, y, 0.5, crack);
+      y += 1;
+      x += r() < 0.5 ? 0 : r() < 0.5 ? -1 : 1;
+    }
+  }
+  for (let i = 0; i < 46; i++) {
+    const x = 6 + ((r() * 52) | 0);
+    const y = N - 9 - ((r() * 9) | 0);
+    t.set(x, y, r() > 0.5 ? pale : [128, 90, 58]);
+    t.set(x + 1, y, [88, 60, 38]);
+  }
+  pebbles(t, seed + 2, 4);
+}
+
+/** A fallen section: slabs of clay and stone in a heap, a snapped timber end, roots hanging out of the break. */
+function caveIn(t: Tex, seed: number): void {
+  clayBase(t, seed, -0.1);
+  const r = rng(seed + 19);
+  for (let i = 0; i < 26; i++) {
+    const cx = (r() * N) | 0;
+    const cy = 10 + ((r() * (N - 10)) | 0);
+    const rw = 3 + ((r() * 6) | 0);
+    const rh = 2 + ((r() * 4) | 0);
+    const stone = r() > 0.55;
+    const base: RGB = stone ? [92 + ((r() * 24) | 0), 86 + ((r() * 20) | 0), 80 + ((r() * 18) | 0)] : [112 + ((r() * 30) | 0), 74 + ((r() * 20) | 0), 44 + ((r() * 12) | 0)];
+    for (let y = -rh; y <= rh; y++) {
+      for (let x = -rw; x <= rw; x++) {
+        if ((x * x) / (rw * rw) + (y * y) / (rh * rh) > 1) continue;
+        const lit = y < 0 && x < 0 ? 1.18 : y > 0 && x > 0 ? 0.7 : 1;
+        const edge = (x * x) / (rw * rw) + (y * y) / (rh * rh) > 0.72 ? 0.62 : 1;
+        t.set((cx + x + N) % N, Math.min(N - 1, Math.max(0, cy + y)), [Math.min(255, base[0] * lit * edge), Math.min(255, base[1] * lit * edge), Math.min(255, base[2] * lit * edge)] as RGB);
+      }
+    }
+  }
+  for (let y = 0; y < 12; y++) {
+    for (let x = 0; x < N; x++) {
+      const k = (12 - y) / 12;
+      if (r() < k * 0.55) tint(t, x, y, 0.35, [10, 6, 4]);
+    }
+  }
+  for (let y = 4; y < 34; y++) {
+    for (let x = 41; x < 48; x++) {
+      const g = x === 41 ? 0.8 : x === 47 ? 0.55 : 1;
+      t.set(x, y, [Math.round(120 * g), Math.round(88 * g), Math.round(52 * g)]);
+      if ((y * 3 + x) % 7 === 0) t.set(x, y, [70, 50, 30]);
+    }
+  }
+  for (let x = 41; x < 48; x++) t.set(x, 4 + (x % 3), [60, 42, 26]);
+  for (let a = 0; a < 3; a++) rootLine(t, 12 + a * 7, 0, 10 + a * 3, a + 1, false);
+}
+
 function makeFloor(): Uint8ClampedArray {
   const t = new Tex();
   clayBase(t, 4000, -0.14);
@@ -599,7 +683,7 @@ export interface TextureSet {
 
 export function makeTextureSet(): TextureSet {
   return {
-    walls: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(makeWallVariant),
+    walls: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13].map(makeWallVariant),
     floor: makeFloor(),
     ceiling: makeCeiling(),
     lid: makeLid(),

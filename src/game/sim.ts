@@ -15,13 +15,13 @@ import {
   STANCE_NOISE_LOUD,
   STANCE_NOISE_SOFT,
   STANCE_SPEED,
-  STEP_HEIGHT,
+  MAX_SLOPE,
   STRAFE_SPEED,
   TURN_SPEED,
 } from './constants';
 import { exitAllowed, missionInteract, drawMission, setupMission, updateMission, type MissionHooks } from './missions';
 import { mulberry32 } from './rng';
-import { alertEnemies, enemyStereo, updateEnemies, type AiHooks } from './ai';
+import { alertEnemies, enemyStereo, updateEnemies, updateEnemiesGuest, type AiHooks } from './ai';
 import { bfsDistances, createLevels } from './levels';
 import { clearanceAt, floorAt, isExit, isSolid, maxStanceAt } from './map';
 import { briefTimeline } from './cutscene';
@@ -29,6 +29,7 @@ import { BATTERY_START, packList, pickupNearest, updateBattery, useItem, count a
 import { startMelee, strikeKind, updateMelee, type MeleeHooks } from './melee';
 import { startFurniture } from './furniture';
 import { doorTarget } from './doors';
+import { probe, updateWork, workPress, type ToolHooks } from './tools';
 import { trapRoomInteract, trapRoomPrompt, updateTrapRooms, type TrapRoomHooks } from './traproom';
 import { closeBench, stepBench, type BenchHooks } from './bench';
 import type { Door, Enemy, InputFrame, MissionId, PlayerState, SimEvent, SimState, Trap, TrapKind, TunnelMap } from './types';
@@ -64,6 +65,15 @@ function freshPlayer(map: TunnelMap): PlayerState {
     slowT: 0,
     swarmT: 0,
     floodT: 0,
+    shovelOut: false,
+    brushUses: 0,
+    work: null,
+    brushBreakT: 0,
+    fallT: 0,
+    downed: false,
+    reviveT: 0,
+    downedT: 0,
+    creeping: false,
   };
 }
 
@@ -92,6 +102,8 @@ export function createSim(reducedMotion = false): SimState {
     deathCause: '',
     enemiesKilled: 0,
     noises: [],
+    peers: [],
+    coop: null,
     mission: null,
     lastMission: null,
     sceneT: 0,
@@ -155,6 +167,31 @@ export function startMission(state: SimState, opts: StartOptions = {}): void {
   state.invSel = 0;
   if (opts.mission) setupMission(state, opts.mission, opts.seed ?? 1);
   push(state, { type: 'flashlight_toggle', on: true });
+}
+
+/** A shared run: every client is handed the same mission and seed, so the tunnels come out identical. */
+export function startCoopRun(state: SimState, mission: MissionId, seed: number): void {
+  startMission(state, { mission, seed });
+  state.lastMission = mission;
+  state.runSeed = seed;
+  state.mode = 'briefing';
+  state.sceneT = 0;
+  state.events.push({ type: 'scene', scene: 'briefing' });
+}
+
+/** A teammate's hands got to us: progress 0..1 on the revive. */
+export function applyRevive(state: SimState, progress: number): void {
+  const p = state.player;
+  if (!p.downed) return;
+  p.reviveT = progress;
+  if (progress >= 1) {
+    p.downed = false;
+    p.downedT = 0;
+    p.reviveT = 0;
+    p.health = 0.35;
+    push(state, { type: 'revive' });
+    say(state, 'BACK UP.', 3);
+  }
 }
 
 /** Title to briefing: draws the mission, builds its layout from the seed and starts the cutscene. */
@@ -248,26 +285,46 @@ export function makeNoise(state: SimState, x: number, y: number, radius: number)
   const { map } = state;
   state.noises.push({ x, y, r: radius, t: 0 });
   if (state.noises.length > 8) state.noises.shift();
+  if (state.coop?.role === 'guest') push(state, { type: 'noise_out', level: map.level, x, y, r: radius });
   if (!map.enemies.length) return;
   const dist = bfsDistances(map, Math.floor(x), Math.floor(y), Math.ceil(radius));
   alertEnemies(state, x, y, radius, dist);
 }
 
-function hurtPlayer(state: SimState, amount: number, cause: string): void {
+export function hurtPlayer(state: SimState, amount: number, cause: string): void {
   const p = state.player;
   if (state.mode !== 'playing' || amount <= 0) return;
   p.health = Math.max(0, p.health - amount);
   state.flash = Math.max(state.flash, Math.min(0.7, amount));
   state.shake = Math.max(state.shake, Math.min(1, amount + 0.2));
   push(state, { type: 'hurt' });
-  if (p.health <= 0) {
-    state.mode = 'dead';
-    state.died = true;
-    state.deadT = 0;
-    state.deathCause = cause;
-    push(state, { type: 'die' });
+  if (p.health <= 0 && state.coop && !p.downed && state.peers.some((q) => !q.downed)) {
+    p.downed = true;
+    p.downedT = 0;
+    p.reviveT = 0;
+    p.work = null;
+    p.health = 0.001;
+    push(state, { type: 'down' });
+    say(state, 'DOWN. WAIT FOR HELP.', 6);
+    return;
   }
+  if (p.health <= 0) killPlayer(state, cause);
 }
+
+function killPlayer(state: SimState, cause: string): void {
+  state.player.downed = false;
+  state.mode = 'dead';
+  state.died = true;
+  state.deadT = 0;
+  state.deathCause = cause;
+  push(state, { type: 'die' });
+}
+
+const toolHooks = (state: SimState): ToolHooks => ({
+  push: (e) => push(state, e),
+  say: (t, secs) => say(state, t, secs),
+  noise: (x, y, r) => makeNoise(state, x, y, r),
+});
 
 const trapHooks = (state: SimState): TrapRoomHooks => ({
   push: (e) => push(state, e),
@@ -281,41 +338,35 @@ const trapHooks = (state: SimState): TrapRoomHooks => ({
 
 const hooks = (state: SimState): AiHooks => ({
   push: (e) => push(state, e),
-  hurt: (a, c) => hurtPlayer(state, a, c),
+  hurt: (a, c, peer) => (peer ? push(state, { type: 'peer_hurt', id: peer, amount: a }) : hurtPlayer(state, a, c)),
   noise: (x, y, r) => makeNoise(state, x, y, r),
 });
 
 export { clearanceAt, maxStanceAt };
 
-function cellFloor(map: TunnelMap, x: number, y: number): number {
-  const cx = Math.floor(x);
-  const cy = Math.floor(y);
-  return map.floorZ[cy * map.width + cx] ?? 0;
+/** True when the body circle overlaps clay or a shut hatch. */
+export function bodyBlocked(map: TunnelMap, x: number, y: number): boolean {
+  const r = PLAYER_RADIUS;
+  return isSolid(map, x, y) || isSolid(map, x - r, y) || isSolid(map, x + r, y) || isSolid(map, x, y - r) || isSolid(map, x, y + r);
 }
 
-function tryMove(state: SimState, nx: number, ny: number): void {
+/**
+ * Moves the player. The floor is the same smooth surface the renderer draws, so a ledge is a slope
+ * and never a wall; props push the body out, and a push that would end inside clay is refused.
+ */
+export function tryMove(state: SimState, nx: number, ny: number): void {
   const r = PLAYER_RADIUS;
   const { player, map } = state;
   const climb = (tx: number, ty: number): boolean => {
-    if (Math.floor(tx) === Math.floor(player.x) && Math.floor(ty) === Math.floor(player.y)) return true;
-    return cellFloor(map, tx, ty) - cellFloor(map, player.x, player.y) <= STEP_HEIGHT + player.jumpH;
+    const run = Math.hypot(tx - player.x, ty - player.y);
+    return floorAt(map, tx, ty) - floorAt(map, player.x, player.y) <= MAX_SLOPE * run + 0.03 + player.jumpH;
   };
-  if (
-    !isSolid(map, nx, player.y) &&
-    !isSolid(map, nx - r, player.y) &&
-    !isSolid(map, nx + r, player.y) &&
-    climb(nx + Math.sign(nx - player.x) * r, player.y)
-  ) {
-    player.x = nx;
-  }
-  if (
-    !isSolid(map, player.x, ny) &&
-    !isSolid(map, player.x, ny - r) &&
-    !isSolid(map, player.x, ny + r) &&
-    climb(player.x, ny + Math.sign(ny - player.y) * r)
-  ) {
-    player.y = ny;
-  }
+  const ox = player.x;
+  const oy = player.y;
+  if (!bodyBlocked(map, nx, player.y) && climb(nx + Math.sign(nx - player.x) * r, player.y)) player.x = nx;
+  if (!bodyBlocked(map, player.x, ny) && climb(player.x, ny + Math.sign(ny - player.y) * r)) player.y = ny;
+  const mx = player.x;
+  const my = player.y;
   for (const prop of map.props) {
     if (prop.solidR <= 0) continue;
     const dx = player.x - prop.x;
@@ -325,6 +376,15 @@ function tryMove(state: SimState, nx: number, ny: number): void {
     if (d < min && d > 1e-6) {
       player.x = prop.x + (dx / d) * min;
       player.y = prop.y + (dy / d) * min;
+    }
+  }
+  if ((player.x !== mx || player.y !== my) && bodyBlocked(map, player.x, player.y)) {
+    if (!bodyBlocked(map, mx, my)) {
+      player.x = mx;
+      player.y = my;
+    } else {
+      player.x = ox;
+      player.y = oy;
     }
   }
 }
@@ -474,10 +534,13 @@ export function triggerTrap(state: SimState, trap: Trap): void {
       hurtPlayer(state, blastDamage(trap.kind, d) * (trap.prop !== undefined ? 0.5 : 1), cause);
       break;
     case 'punji':
-      state.shake = Math.max(state.shake, 0.5);
+      p.fallT = 0.0001;
+      p.work = null;
+      p.x = trap.x;
+      p.y = trap.y;
       makeNoise(state, trap.x, trap.y, 8);
-      push(state, { type: 'blast', kind: 'punji' });
-      hurtPlayer(state, 0.6, cause);
+      push(state, { type: 'pit_fall', stage: 'drop' });
+      say(state, 'PIT.', 2);
       break;
     case 'mace':
     case 'whip':
@@ -557,6 +620,8 @@ function updateTraps(state: SimState, ox: number, oy: number): void {
         if (d < 1.6 && lit && facingTrap(player.angle, trap)) trap.noticed = true;
       } else if (trap.kind === 'viper') {
         if (d < 2.6 && lit && Math.abs(angleTo(state, trap.x, trap.y)) < 0.7) trap.noticed = true;
+      } else if (trap.kind === 'punji') {
+        if (d < 0.75 && lit && player.creeping && player.stance === 0) trap.noticed = true;
       } else if (d < 0.95 || (d < 1.6 && lit && Math.abs(angleTo(state, trap.x, trap.y)) < 0.8)) {
         trap.noticed = true;
       }
@@ -586,6 +651,24 @@ function updateTraps(state: SimState, ox: number, oy: number): void {
     }
     if (fire) triggerTrap(state, trap);
   }
+}
+
+/** The drop into a punji pit: a short fall, the spikes at the bottom, then a climb out. */
+export const PIT_LAND = 0.34;
+export const PIT_TIME = 1.9;
+const PIT_DAMAGE = 0.55;
+
+function updatePit(state: SimState, dt: number): void {
+  const p = state.player;
+  if (p.fallT <= 0) return;
+  const before = p.fallT;
+  p.fallT += dt;
+  if (before < PIT_LAND && p.fallT >= PIT_LAND) {
+    state.shake = Math.max(state.shake, 0.8);
+    push(state, { type: 'pit_fall', stage: 'land' });
+    hurtPlayer(state, PIT_DAMAGE, TRAP_CAUSE.punji);
+  }
+  if (p.fallT >= PIT_TIME) p.fallT = 0;
 }
 
 function updateTrapTimers(state: SimState, dt: number): void {
@@ -730,12 +813,17 @@ function interact(state: SimState): void {
     player.pickT = 2.2;
     return;
   }
+  if (workPress(state, toolHooks(state))) return;
   if (startFurniture(state)) {
     push(state, { type: 'bench_open' });
     return;
   }
   const target = doorTarget(state, false);
-  if (target) useDoor(state, target.door, target.d);
+  if (target) {
+    useDoor(state, target.door, target.d);
+    return;
+  }
+  probe(state, toolHooks(state));
 }
 
 function useDoor(state: SimState, best: Door, bestD: number): void {
@@ -977,6 +1065,13 @@ export function stepSim(state: SimState, input: InputFrame, dt = DT): void {
     state.reading = null;
     input = { ...input, interactPressed: false, inventoryPressed: false };
   }
+  if (p.downed) {
+    p.downedT += dt;
+    if (!state.peers.some((q) => !q.downed)) killPlayer(state, 'NO ONE LEFT.');
+    else if (p.downedT > 45) killPlayer(state, 'BLED OUT.');
+    input = { ...input, firePressed: false, meleePressed: false, shovePressed: false, interactPressed: false, jumpPressed: false, inventoryPressed: false };
+  }
+  if (state.mode !== 'playing') return;
   const benchWas = !!state.bench;
   const hp0 = p.health;
   if (state.bench) stepBench(state, input, dt, benchHooks(state));
@@ -1056,15 +1151,19 @@ export function stepSim(state: SimState, input: InputFrame, dt = DT): void {
     push(state, { type: 'jump' });
   }
 
+  const working = updateWork(state, !!input.interactHeld, dt, toolHooks(state));
+  updatePit(state, dt);
+  const frozen = working || p.fallT > 0 || p.downed;
   const slow = p.slowT > 0 ? 0.6 : 1;
   const speed = STANCE_SPEED[p.stance] * (p.flashlightOn ? 1 : 0.88) * slow * (p.jumpH > 0 ? 1.4 : 1);
   const fx = Math.cos(p.angle);
   const fy = Math.sin(p.angle);
   const rx = Math.cos(p.angle + Math.PI / 2);
   const ry = Math.sin(p.angle + Math.PI / 2);
-  const mx = fx * input.forward * speed + rx * input.strafe * STRAFE_SPEED;
-  const my = fy * input.forward * speed + ry * input.strafe * STRAFE_SPEED;
-  const moving = Math.abs(input.forward) > 0.05 || Math.abs(input.strafe) > 0.05;
+  const mx = frozen ? 0 : fx * input.forward * speed + rx * input.strafe * STRAFE_SPEED;
+  const my = frozen ? 0 : fy * input.forward * speed + ry * input.strafe * STRAFE_SPEED;
+  const moving = !frozen && (Math.abs(input.forward) > 0.05 || Math.abs(input.strafe) > 0.05);
+  p.creeping = moving && Math.hypot(input.forward, input.strafe) <= 0.55;
   p.crawling = moving;
   const ox = p.x;
   const oy = p.y;
@@ -1119,7 +1218,10 @@ export function stepSim(state: SimState, input: InputFrame, dt = DT): void {
   updateDoors(state, dt);
   if (state.mode === 'playing') updateTrapRooms(state, dt, trapHooks(state));
   updateListen(state);
-  if (state.mode === 'playing') updateEnemies(state, dt, hooks(state));
+  if (state.mode === 'playing') {
+    if (state.coop?.role === 'guest') updateEnemiesGuest(state, dt);
+    else updateEnemies(state, dt, hooks(state));
+  }
   void FLASHLIGHT_RANGE;
 
   if (state.mode === 'playing') updateMission(state, dt, missionHooks(state));

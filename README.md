@@ -192,3 +192,27 @@ Every briefing line (40 clips across the ten missions) is voiced offline. Genera
 - Caveat: the voice was produced and checked headlessly (durations, levels, envelopes), not listened to.
   Sample clips are attached to the pull request; please listen before you ship.
 - Volume: `-` / `=` or the Sound widget; M or the widget mutes. The setting persists.
+
+## Tools, signs, pits and hunters
+
+- **Shovel.** Hold E on loose clay, a cave-in or a mound to dig. It is slow and it is loud. V swings it as a slow melee.
+- **Brush.** Signs start caked in dirt. Hold E to brush one clean. The brush snaps after three signs; there are always more signs than brushes.
+- **Signs.** Arrows toward the objective and the exit, and Vietnamese tunnel marks with a short translation.
+- **Punji pits.** The only tell is a few off-colour leaf flecks on the floor. Crawl slowly, or probe with the shovel or knife, to find and disarm them. A pit never blocks the only way.
+- **Hunters.** More patrols, a sleeper in side chambers who wakes on noise, and an ambusher under a lid in a spider hole.
+- **Invisible-wall fix.** Collision now follows the drawn floor. A test walks every open tile and doorway.
+
+## Co-op (2 to 4 players)
+
+The title screen offers SOLO, HOST CO-OP and JOIN CO-OP. The host gets a four character room code; joiners type it in. The host picks the mission and seed, and every client builds the same tunnel from it.
+
+- The host runs the hunters and sends their positions. Guests send hits and noise. Doors, traps, dug walls, taken items, cleaned signs and mission progress are sent as small changes.
+- Transport is Supabase Realtime **broadcast and presence only**. No tables, auth, functions or storage are used. Settings are in `src/net/config.ts`; channels are `tunnelrats:room:coop:<code>`.
+- Each client sends at most 12 batches a second, positions quantized. Nothing is sent per frame.
+- Nicknames are capitals, digits and spaces, 10 long at most. Ids are random per session. There is no chat and nothing is stored.
+- A downed crawler can be revived by a teammate holding E for about three seconds. If everyone is down, the run ends.
+- The room is left when the tab hides or closes. If the host leaves, the next player takes over the hunters.
+- Solo never loads the network code and works offline.
+- The host only runs hunters on its own level, so hunters on a level nobody on the host's side is standing in wait for them.
+
+`npm run verify:coop` opens a room with two headless browsers against the shared project, walks both in, counts websocket frames, and closes everything.
