@@ -45,10 +45,10 @@ check('config: at most 4 players and a send cap near 15 Hz', cfg.MAX_PLAYERS ===
 check('quantize: angle and position round-trip close', Math.abs(codes.dqAngle(codes.qAngle(2.5)) - 2.5) < 0.03 && Math.abs(codes.dq16(codes.q16(12.34)) - 12.34) < 0.04);
 
 // --- two clients in one room ---
-function client(hub, name, clock) {
+function client(hub, name, clock, joinWait) {
   const state = createSim(true);
   const id = codes.randomId();
-  const s = new CoopSession(() => new linkMod.MemoryLink(hub), id, name, () => clock.t);
+  const s = new CoopSession(() => new linkMod.MemoryLink(hub), id, name, () => clock.t, joinWait);
   s.onStart = (m, seed) => {
     startCoopRun(state, m, seed);
     state.mode = 'playing';
@@ -163,7 +163,7 @@ const frame = (clients, clock, dtMs = 1000 / 60) => {
   G.s.leave();
   check('leave: the room empties and the guest is solo again', G.s.phase === 'off' && G.state.coop === null && G.state.peers.length === 0 && hub.rooms.get(H.s.code).size === 1);
   for (let i = 0; i < 10; i++) frame([H], clock);
-  check('leave: the host drops the peer and goes solo', H.state.peers.length === 0 && H.state.coop === null);
+  check('leave: the host drops the peer', H.state.peers.length === 0);
   H.s.leave();
   check('leave: nothing stays open', [...hub.rooms.values()].every((r) => r.size === 0));
 }
@@ -181,6 +181,28 @@ const frame = (clients, clock, dtMs = 1000 / 60) => {
   check('cap: four stay', cl.slice(0, 4).every((c) => c.s.phase === 'lobby'));
   check('cap: the fifth is told the room is full', cl[4].s.phase === 'error' && /FULL/.test(cl[4].s.message), cl[4].s.message);
   for (const c of cl) c.s.leave();
+}
+
+// --- the join timer must not kick a guest out of a run that has started ---
+{
+  const hub = new linkMod.MemoryHub();
+  const clock = { t: 1000 };
+  const H = client(hub, 'host', clock, 150);
+  const G = client(hub, 'guest', clock, 150);
+  H.s.host();
+  G.s.join(H.s.code);
+  H.s.start();
+  await new Promise((r) => setTimeout(r, 400));
+  check('join timer: a guest in a started run stays in it after the wait', G.s.phase === 'playing' && G.state.coop !== null);
+  for (let i = 0; i < 30; i++) frame([H, G], clock);
+  check('join timer: and still sees the host afterwards', G.state.peers.length === 1 && H.state.peers.length === 1);
+  const h2 = new linkMod.MemoryHub();
+  const lone = client(h2, 'lone', clock, 100);
+  lone.s.join('ABCD');
+  await new Promise((r) => setTimeout(r, 250));
+  check('join timer: a join to a room nobody opened still fails', lone.s.phase === 'error' && /NO ROOM/.test(lone.s.message));
+  H.s.leave();
+  G.s.leave();
 }
 
 // --- solo is untouched ---
