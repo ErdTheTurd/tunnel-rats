@@ -29,6 +29,7 @@ import { BATTERY_START, packList, pickupNearest, updateBattery, useItem, count a
 import { startMelee, strikeKind, updateMelee, type MeleeHooks } from './melee';
 import { startFurniture } from './furniture';
 import { doorTarget } from './doors';
+import { trapRoomInteract, trapRoomPrompt, updateTrapRooms, type TrapRoomHooks } from './traproom';
 import { closeBench, stepBench, type BenchHooks } from './bench';
 import type { Door, Enemy, InputFrame, MissionId, PlayerState, SimEvent, SimState, Trap, TrapKind, TunnelMap } from './types';
 
@@ -267,6 +268,16 @@ function hurtPlayer(state: SimState, amount: number, cause: string): void {
     push(state, { type: 'die' });
   }
 }
+
+const trapHooks = (state: SimState): TrapRoomHooks => ({
+  push: (e) => push(state, e),
+  say: (t, secs) => say(state, t, secs),
+  noise: (x, y, r) => makeNoise(state, x, y, r),
+  drain: (a, c) => drain(state, a, c),
+  shake: (v) => {
+    state.shake = Math.max(state.shake, v);
+  },
+});
 
 const hooks = (state: SimState): AiHooks => ({
   push: (e) => push(state, e),
@@ -679,7 +690,7 @@ function updateDoors(state: SimState, dt: number): void {
     }
     const target = door.wantOpen ? 1 : 0;
     if (door.open !== target) {
-      const sp = (door.kind === 'hatch' ? 1.1 : 0.9) * dt;
+      const sp = (door.slam && !door.wantOpen ? 7 : door.kind === 'hatch' ? 1.1 : 0.9) * dt;
       door.open = target > door.open ? Math.min(1, door.open + sp) : Math.max(0, door.open - sp);
     }
   }
@@ -705,10 +716,11 @@ function travel(state: SimState, door: Door): void {
 }
 
 function interact(state: SimState): void {
-  const { player, map } = state;
+  const { player } = state;
   player.reachT = REACH_TIME;
   if (disarmNearest(state)) return;
   if (missionInteract(state, missionHooks(state))) return;
+  if (trapRoomInteract(state, trapHooks(state))) return;
   const facingDoor = doorTarget(state, true);
   if (facingDoor) {
     useDoor(state, facingDoor.door, facingDoor.d);
@@ -1105,6 +1117,7 @@ export function stepSim(state: SimState, input: InputFrame, dt = DT): void {
   updateTrapTimers(state, dt);
   if (state.bench && p.health < hp0 - 1e-6) closeBench(state);
   updateDoors(state, dt);
+  if (state.mode === 'playing') updateTrapRooms(state, dt, trapHooks(state));
   updateListen(state);
   if (state.mode === 'playing') updateEnemies(state, dt, hooks(state));
   void FLASHLIGHT_RANGE;
@@ -1141,6 +1154,8 @@ export function interactHint(state: SimState): string | null {
 /** The line on the prompt plate for the door in front of you, or null. */
 export function doorPrompt(state: SimState): string | null {
   if (state.mode !== 'playing') return null;
+  const jammed = trapRoomPrompt(state);
+  if (jammed) return jammed;
   const { player } = state;
   const t = doorTarget(state, true);
   if (!t) return null;

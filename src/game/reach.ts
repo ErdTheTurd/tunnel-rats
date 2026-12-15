@@ -35,11 +35,18 @@ export function bodyFits(map: TunnelMap, x: number, y: number): boolean {
   return true;
 }
 
-const wallFit = new Map<unknown, Grid>();
+const wallFit = new Map<string, Grid>();
+
+function layoutKey(map: TunnelMap): string {
+  let h = 2166136261;
+  for (let i = 0; i < map.cells.length; i++) h = Math.imul(h ^ (map.cells[i] === 'wall' ? 1 : 2), 16777619);
+  return `${map.level}:${h >>> 0}`;
+}
 
 /** Positions clear of clay with every hatch treated as open. The clay never changes, so this is built once per layout. */
 function staticFit(map: TunnelMap): Grid {
-  const hit = wallFit.get(map.cells.length + ':' + map.level + ':' + map.rooms.length);
+  const key = layoutKey(map);
+  const hit = wallFit.get(key);
   if (hit) return hit;
   const w = map.width * RES;
   const h = map.height * RES;
@@ -57,7 +64,7 @@ function staticFit(map: TunnelMap): Grid {
       if (!wall(x, y) && !wall(x - r, y) && !wall(x + r, y) && !wall(x, y - r) && !wall(x, y + r)) g[iy * w + ix] = 1;
     }
   }
-  wallFit.set(map.cells.length + ':' + map.level + ':' + map.rooms.length, g);
+  wallFit.set(key, g);
   return g;
 }
 
@@ -157,22 +164,24 @@ function anyNear(map: TunnelMap, seen: Grid, cx: number, cy: number, r: number):
  * can be walked to, pry barred hatches once a bar is in hand, climb trapdoors, and repeat until nothing new opens.
  * It works on copies of the door state, so the sim is left alone. The trap rooms are modelled by `escapes`.
  */
-export function analyseReach(state: SimState, extra?: (levels: TunnelMap[], seen: Grid[], k: Knowledge) => void): { seen: Grid[]; report: ReachReport } {
+export function analyseReach(state: SimState, from?: { level: number; x: number; y: number }): { seen: Grid[]; report: ReachReport } {
   const levels = state.levels;
   const savedOpen = levels.map((m) => m.doors.map((d) => d.open));
-  for (const m of levels) for (const d of m.doors) if (d.kind === 'hatch') d.open = 0;
+  const jammed = (m: TunnelMap, d: Door): boolean => m.trapRooms.some((t) => t.door === d.id && t.state === 'sprung');
+  for (const m of levels) for (const d of m.doors) if (d.kind === 'hatch') d.open = d.slam && !jammed(m, d) ? 1 : 0;
   const k: Knowledge = { opened: new Set(), bar: false };
   const key = (m: TunnelMap, d: Door): string => `${m.level}:${d.id}`;
   const w = (m: TunnelMap): number => m.width * RES;
   const taken = new Set<string>();
   const start = state.levels[0]!;
+  const origin = from ?? { level: 0, x: start.spawnX, y: start.spawnY };
   let seen: Grid[] = [];
   const fits = levels.map((m) => {
     const f = staticFit(m).slice();
     stampProps(m, f);
     return f;
   });
-  const spawn: [number, number, number] = [0, start.spawnX, start.spawnY];
+  const spawn: [number, number, number] = [origin.level, origin.x, origin.y];
   const extraSeeds: [number, number, number][] = [];
 
   for (let pass = 0; pass < 40; pass++) {
@@ -193,7 +202,7 @@ export function analyseReach(state: SimState, extra?: (levels: TunnelMap[], seen
       for (const d of m.doors) {
         const c = { x: d.x + 0.5, y: d.y + 0.5 };
         if (d.kind === 'hatch') {
-          if (k.opened.has(key(m, d))) continue;
+          if (d.slam || k.opened.has(key(m, d))) continue;
           if (!anyNear(m, g, c.x, c.y, DOOR_REACH)) continue;
           if (d.locked && !k.bar) continue;
           k.opened.add(key(m, d));
@@ -217,7 +226,6 @@ export function analyseReach(state: SimState, extra?: (levels: TunnelMap[], seen
         changed = true;
       }
     }
-    if (extra) extra(levels, seen, k);
     if (!changed) break;
   }
 
@@ -236,7 +244,7 @@ export function analyseReach(state: SimState, extra?: (levels: TunnelMap[], seen
       if (anyNear(m, g, (i % m.width) + 0.5, ((i / m.width) | 0) + 0.5, 0.45)) report.exit = true;
     }
     for (const d of m.doors) {
-      if (d.kind !== 'hatch') continue;
+      if (d.kind !== 'hatch' || d.slam) continue;
       if (!k.opened.has(key(m, d))) report.doors.push(`${m.level}:${d.x},${d.y}`);
     }
   }

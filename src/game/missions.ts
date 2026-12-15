@@ -1,4 +1,5 @@
 import { seedChains } from './chains';
+import { seedTrapRooms } from './traproom';
 import { seedFurniture } from './furniture';
 import { PISTOL_AMMO_START } from './constants';
 import { bfsDistances, findPath, makeEnemy } from './levels';
@@ -461,6 +462,7 @@ export function setupMission(state: SimState, id: MissionId, seed: number): Miss
 
   seedFurniture(levels, mulberry32((seed ^ hashString(id) ^ 0xf00d) >>> 0), id, [{ level: 0, x: start.x, y: start.y }]);
   seedChains(state, mulberry32((seed ^ hashString(id) ^ 0xc4a1) >>> 0), id, [{ level: 0, x: start.x, y: start.y }]);
+  seedTrapRooms(state, mulberry32((seed ^ hashString(id) ^ 0x7a9b) >>> 0), [{ level: 0, x: start.x, y: start.y }]);
 
   // --- who is down there ---
   const keep = shuffle(rng, enemyCells.map((c) => c.e));

@@ -23,8 +23,9 @@ const { loadSave, saveSave, normalizeSave, recordRunResult } = {
   recordRunResult: saveMod.recordRunResult,
 };
 
+const trMod = await import(pathToFileURL('/tmp/tunnel-rats-test/game/traproom.mjs').href);
 const reachMod = await import(pathToFileURL('/tmp/tunnel-rats-test/game/reach.mjs').href);
-const { createSim, startMission, startRun, stepSim, drainEvents, castRay, makeNoise, triggerTrap, interactHint, clearanceAt, maxStanceAt } = simMod;
+const { createSim, startMission, applyLook, startRun, stepSim, drainEvents, castRay, makeNoise, triggerTrap, interactHint, clearanceAt, maxStanceAt } = simMod;
 const missionMod = await import(pathToFileURL('/tmp/tunnel-rats-test/game/missions.mjs').href);
 const cutMod = await import(pathToFileURL('/tmp/tunnel-rats-test/game/cutscene.mjs').href);
 const enemyMod = await import(pathToFileURL('/tmp/tunnel-rats-test/render/enemies.mjs').href);
@@ -2430,6 +2431,7 @@ check('pistol frames report a muzzle for the flash', !!HANDS.pistol.kick.muzzle 
       r.player.hasBar = true;
       for (const m of r.levels) {
         for (const d of m.doors) {
+          if (d.slam) continue;
           r.map = m;
           d.hidden = false;
           d.revealed = true;
@@ -2472,6 +2474,133 @@ check('pistol frames report a muzzle for the flash', !!HANDS.pistol.kick.muzzle 
     check('doors: a barred hatch says LOCKED and what it needs', (interactHint(lk) ?? '').startsWith('LOCKED') && interactHint(lk).includes('PRYING BAR'), interactHint(lk));
     lk.player.hasBar = true;
     check('doors: with the bar it offers to pry it open', interactHint(lk) === 'PRY DOOR OPEN', interactHint(lk));
+  }
+
+  // --- trap rooms: a real trap, never a softlock ---
+  {
+    const MISSIONS = ['rescue_pow', 'intel_docs', 'destroy_cache', 'radio_codebook', 'map_network', 'dog_tags', 'ammo_store', 'officer_case', 'hospital_intel', 'recon_film'];
+    const counts = new Map();
+    let sitesDistinct = true;
+    for (let seed = 1; seed <= 60; seed++) {
+      const r = createSim(true);
+      startMission(r, { mission: MISSIONS[seed % 10], seed });
+      const rooms = r.levels.flatMap((m) => m.trapRooms);
+      counts.set(rooms.length, (counts.get(rooms.length) ?? 0) + 1);
+      if (new Set(rooms.map((t) => t.id)).size !== rooms.length) sitesDistinct = false;
+    }
+    check('traprooms: each run rigs 0, 1 or 2 rooms, and all three counts turn up', [0, 1, 2].every((n) => counts.get(n) > 0) && [...counts.keys()].every((n) => n <= 2) && sitesDistinct, [...counts]);
+
+    const standIn = (g, tr, site) => {
+      const d = g.map.doors[tr.door];
+      const px = tr.plate.x + 0.5;
+      const py = tr.plate.y + 0.5;
+      const len = Math.hypot(px - (d.x + 0.5), py - (d.y + 0.5));
+      return { d, ux: (px - (d.x + 0.5)) / len, uy: (py - (d.y + 0.5)) / len, site };
+    };
+    for (const site of trMod.TRAP_SITES) {
+      for (const kind of ['slam_dig', 'grate_gap', 'gas_pry']) {
+        const tag = `traproom ${kind} @${site.room}`;
+        const mk = () => {
+          const g = createSim(true);
+          startMission(g, {});
+          g.map = g.levels[site.level];
+          for (const lv of g.levels) lv.enemies = [];
+          const tr = trMod.rigSite(g, site, kind);
+          g.player.flashlightOn = false;
+          g.player.x = tr.plate.x + 0.5;
+          g.player.y = tr.plate.y + 0.5;
+          g.player.health = 1;
+          return { g, tr };
+        };
+        // unsprung: the door stands open and the whole network is reachable
+        {
+          const { g, tr } = mk();
+          const o = standIn(g, tr, site);
+          g.player.x = site.door[0] + 0.5 - o.ux;
+          g.player.y = site.door[1] + 0.5 - o.uy;
+          const rep = reachMod.analyseReach(g, { level: site.level, x: g.player.x, y: g.player.y }).report;
+          check(`${tag}: before the plate the room is just a room`, rep.rooms.length === 0 && g.map.doors[tr.door].open === 1, rep);
+        }
+        const { g, tr } = mk();
+        const door = g.map.doors[tr.door];
+        run(g, 1);
+        const clicked = types(drainEvents(g));
+        check(`${tag}: the plate clicks audibly first`, clicked.includes('plate_click') && tr.state === 'clicked' && door.open === 1, clicked);
+        let wait = 0;
+        while (tr.state !== 'sprung' && wait++ < 120) run(g, 1);
+        const slamShake = g.shake;
+        const slammed = types(drainEvents(g));
+        run(g, 30);
+        check(`${tag}: then the door slams with a bang, a shake and noise`, slammed.includes('door_slam') && door.open === 0 && slamShake > 0.9 && g.noises.length > 0, [slammed, slamShake]);
+        const trapped = reachMod.analyseReach(g, { level: site.level, x: g.player.x, y: g.player.y }).report;
+        check(`${tag}: shut in, nothing outside the room can be reached`, trapped.rooms.length >= 8 && !trapped.rooms.some((r) => r.endsWith(site.room)), trapped.rooms);
+        const { ux, uy } = standIn(g, tr, site);
+        const faceDoor = () => {
+          g.player.x = door.x + 0.5 + ux * 1.0;
+          g.player.y = door.y + 0.5 + uy * 1.0;
+          g.player.angle = Math.atan2(-uy, -ux);
+        };
+        if (kind === 'slam_dig') {
+          faceDoor();
+          check(`${tag}: prompt says what to do`, (interactHint(g) ?? '').startsWith('DIG OUT'), interactHint(g));
+          let n = 0;
+          while (tr.state !== 'free' && n < 40) {
+            faceDoor();
+            run(g, 1, { interactPressed: true });
+            run(g, 30);
+            n++;
+          }
+          check(`${tag}: digging takes about ten swings and every swing is heard`, tr.state === 'free' && n >= 8 && n <= 14 && g.noises.length >= 8, n);
+        } else if (kind === 'gas_pry') {
+          faceDoor();
+          run(g, 60 * 6);
+          check(`${tag}: gas bites but you are alive after six seconds`, g.mode === 'playing' && g.player.health < 0.95 && g.player.health > 0.7, g.player.health);
+          check(`${tag}: prompt says what to do`, (interactHint(g) ?? '').startsWith('PRY THE GRATE'), interactHint(g));
+          for (let i = 0; i < 5; i++) {
+            faceDoor();
+            run(g, 1, { interactPressed: true });
+            run(g, 18);
+          }
+          const part = tr.progress;
+          run(g, 60 * 4);
+          check(`${tag}: stopping lets the grate settle back`, tr.progress < part, [part, tr.progress]);
+          let n = 0;
+          while (tr.state !== 'free' && n < 40) {
+            faceDoor();
+            run(g, 1, { interactPressed: true });
+            run(g, 14);
+            n++;
+          }
+          check(`${tag}: mashing E pries it open in time`, tr.state === 'free' && g.mode === 'playing' && g.player.health > 0.5, [n, g.player.health]);
+          const dead = mk();
+          run(dead.g, 100);
+          run(dead.g, 60 * 60);
+          check(`${tag}: doing nothing is fatal and says GAS`, dead.g.mode === 'dead' && dead.g.deathCause === 'GAS.', dead.g.deathCause);
+        } else {
+          faceDoor();
+          run(g, 1, { interactPressed: true });
+          check(`${tag}: the grate will not budge and says so`, tr.state === 'sprung' && /SOLID IRON/.test(g.message ?? ''), g.message);
+          const quiet = mk();
+          run(quiet.g, 70);
+          run(quiet.g, 60 * 11);
+          check(`${tag}: after a while a draft hints at the way out`, types(drainEvents(quiet.g)).includes('draft'));
+          g.player.flashlightOn = true;
+          const gc = { x: tr.gap[0].x + 0.5, y: tr.gap[0].y + 0.5 };
+          let guard = 0;
+          g.player.x = tr.plate.x + 0.5;
+          g.player.y = tr.plate.y + 0.5;
+          while (!tr.gapOpen && guard++ < 1200) {
+            const a = Math.atan2(gc.y - g.player.y, gc.x - g.player.x);
+            applyLook(g, a - g.player.angle, 0);
+            run(g, 1, { forward: 1 });
+          }
+          check(`${tag}: a light along the wall finds the crawl gap`, tr.gapOpen, guard);
+        }
+        run(g, 100);
+        const out = reachMod.analyseReach(g, { level: site.level, x: g.player.x, y: g.player.y }).report;
+        check(`${tag}: once the way out is used every room and the exit is reachable`, out.rooms.length === 0 && out.exit, out);
+      }
+    }
   }
 
   // the controls card cannot drift from the input code: no raw key codes outside the bindings table

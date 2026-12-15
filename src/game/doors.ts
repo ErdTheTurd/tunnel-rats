@@ -11,6 +11,7 @@ export function doorTarget(state: SimState, facing: boolean): { door: Door; d: n
   let bestD = DOOR_REACH;
   for (const door of map.doors) {
     if (door.hidden && !door.revealed) continue;
+    if (door.slam) continue;
     const cx = door.x + 0.5;
     const cy = door.y + 0.5;
     const d = Math.hypot(player.x - cx, player.y - cy);
