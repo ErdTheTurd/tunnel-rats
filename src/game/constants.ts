@@ -52,6 +52,8 @@ export const JUMP_VELOCITY = 1.7;
 export const JUMP_GRAVITY = 3.6;
 /** Highest step (world units) walked up without jumping. */
 export const STEP_HEIGHT = 0.16;
+/** Steepest floor rise per unit of ground walked. Floors are drawn smooth, so this is a gentle ramp, never a wall. */
+export const MAX_SLOPE = 0.9;
 
 export const BRIEF_CPS = 26;
 export const BRIEF_LEAD_IN = 1.4;

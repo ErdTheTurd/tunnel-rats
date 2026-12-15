@@ -15,7 +15,7 @@ import {
   STANCE_NOISE_LOUD,
   STANCE_NOISE_SOFT,
   STANCE_SPEED,
-  STEP_HEIGHT,
+  MAX_SLOPE,
   STRAFE_SPEED,
   TURN_SPEED,
 } from './constants';
@@ -287,35 +287,29 @@ const hooks = (state: SimState): AiHooks => ({
 
 export { clearanceAt, maxStanceAt };
 
-function cellFloor(map: TunnelMap, x: number, y: number): number {
-  const cx = Math.floor(x);
-  const cy = Math.floor(y);
-  return map.floorZ[cy * map.width + cx] ?? 0;
+/** True when the body circle overlaps clay or a shut hatch. */
+export function bodyBlocked(map: TunnelMap, x: number, y: number): boolean {
+  const r = PLAYER_RADIUS;
+  return isSolid(map, x, y) || isSolid(map, x - r, y) || isSolid(map, x + r, y) || isSolid(map, x, y - r) || isSolid(map, x, y + r);
 }
 
-function tryMove(state: SimState, nx: number, ny: number): void {
+/**
+ * Moves the player. The floor is the same smooth surface the renderer draws, so a ledge is a slope
+ * and never a wall; props push the body out, and a push that would end inside clay is refused.
+ */
+export function tryMove(state: SimState, nx: number, ny: number): void {
   const r = PLAYER_RADIUS;
   const { player, map } = state;
   const climb = (tx: number, ty: number): boolean => {
-    if (Math.floor(tx) === Math.floor(player.x) && Math.floor(ty) === Math.floor(player.y)) return true;
-    return cellFloor(map, tx, ty) - cellFloor(map, player.x, player.y) <= STEP_HEIGHT + player.jumpH;
+    const run = Math.hypot(tx - player.x, ty - player.y);
+    return floorAt(map, tx, ty) - floorAt(map, player.x, player.y) <= MAX_SLOPE * run + 0.03 + player.jumpH;
   };
-  if (
-    !isSolid(map, nx, player.y) &&
-    !isSolid(map, nx - r, player.y) &&
-    !isSolid(map, nx + r, player.y) &&
-    climb(nx + Math.sign(nx - player.x) * r, player.y)
-  ) {
-    player.x = nx;
-  }
-  if (
-    !isSolid(map, player.x, ny) &&
-    !isSolid(map, player.x, ny - r) &&
-    !isSolid(map, player.x, ny + r) &&
-    climb(player.x, ny + Math.sign(ny - player.y) * r)
-  ) {
-    player.y = ny;
-  }
+  const ox = player.x;
+  const oy = player.y;
+  if (!bodyBlocked(map, nx, player.y) && climb(nx + Math.sign(nx - player.x) * r, player.y)) player.x = nx;
+  if (!bodyBlocked(map, player.x, ny) && climb(player.x, ny + Math.sign(ny - player.y) * r)) player.y = ny;
+  const mx = player.x;
+  const my = player.y;
   for (const prop of map.props) {
     if (prop.solidR <= 0) continue;
     const dx = player.x - prop.x;
@@ -325,6 +319,15 @@ function tryMove(state: SimState, nx: number, ny: number): void {
     if (d < min && d > 1e-6) {
       player.x = prop.x + (dx / d) * min;
       player.y = prop.y + (dy / d) * min;
+    }
+  }
+  if ((player.x !== mx || player.y !== my) && bodyBlocked(map, player.x, player.y)) {
+    if (!bodyBlocked(map, mx, my)) {
+      player.x = mx;
+      player.y = my;
+    } else {
+      player.x = ox;
+      player.y = oy;
     }
   }
 }

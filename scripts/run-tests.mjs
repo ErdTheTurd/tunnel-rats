@@ -2603,6 +2603,71 @@ check('pistol frames report a muzzle for the flash', !!HANDS.pistol.kick.muzzle 
     }
   }
 
+  // --- collision matches what is drawn: every visibly open tile and doorway can be walked ---
+  {
+    const MISSIONS = ['rescue_pow', 'intel_docs', 'destroy_cache', 'radio_codebook', 'map_network', 'dog_tags', 'ammo_store', 'officer_case', 'hospital_intel', 'recon_film'];
+    const stuck = [];
+    let pairs = 0;
+    let embedded = 0;
+    let rng = 12345;
+    const rnd = () => {
+      rng = (rng * 1664525 + 1013904223) >>> 0;
+      return rng / 4294967296;
+    };
+    for (const id of MISSIONS) {
+      for (let seed = 1; seed <= 2; seed++) {
+        const g = createSim(true);
+        startMission(g, { mission: id, seed });
+        for (const m of g.levels) {
+          g.map = m;
+          for (const d of m.doors) d.open = 1;
+          for (let y = 1; y < m.height - 1; y++) {
+            for (let x = 1; x < m.width - 1; x++) {
+              if (m.cells[y * m.width + x] === 'wall') continue;
+              for (const [dx, dy] of [[1, 0], [0, 1]]) {
+                if (m.cells[(y + dy) * m.width + x + dx] === 'wall') continue;
+                for (const flip of [false, true]) {
+                  const a = flip ? [x + dx, y + dy] : [x, y];
+                  const b = flip ? [x, y] : [x + dx, y + dy];
+                  const sx = a[0] + 0.5, sy = a[1] + 0.5, tx = b[0] + 0.5, ty = b[1] + 0.5;
+                  if (!reachMod.bodyFits(m, sx, sy) || !reachMod.bodyFits(m, tx, ty)) continue;
+                  pairs++;
+                  g.player.x = sx;
+                  g.player.y = sy;
+                  g.player.jumpH = 0;
+                  for (let i = 0; i < 40; i++) {
+                    const rx = tx - g.player.x, ry = ty - g.player.y, rd = Math.hypot(rx, ry);
+                    if (rd < 0.03) break;
+                    const st = Math.min(0.03, rd);
+                    simMod.tryMove(g, g.player.x + (rx / rd) * st, g.player.y + (ry / rd) * st);
+                  }
+                  if (Math.hypot(g.player.x - tx, g.player.y - ty) > 0.1 && stuck.length < 5) stuck.push(`${id}#${seed} L${m.level} ${a}->${b}`);
+                }
+              }
+            }
+          }
+          for (const pr of m.props) {
+            if (pr.solidR <= 0) continue;
+            for (let k = 0; k < 16; k++) {
+              const ang = (k / 16) * Math.PI * 2;
+              const px = pr.x + Math.cos(ang) * (pr.solidR + 0.2), py = pr.y + Math.sin(ang) * (pr.solidR + 0.2);
+              if (!reachMod.bodyFits(m, px, py)) continue;
+              g.player.x = px;
+              g.player.y = py;
+              for (let i = 0; i < 60; i++) {
+                const b = rnd() * Math.PI * 2;
+                simMod.tryMove(g, g.player.x + Math.cos(b) * 0.04, g.player.y + Math.sin(b) * 0.04);
+              }
+              if (simMod.bodyBlocked(m, g.player.x, g.player.y)) embedded++;
+            }
+          }
+        }
+      }
+    }
+    check(`collision: ${pairs} neighbouring open tiles (ledges and open doorways included) can be walked across`, pairs > 20000 && stuck.length === 0, stuck);
+    check('collision: pushing around furniture never leaves the body inside clay', embedded === 0, embedded);
+  }
+
   // the controls card cannot drift from the input code: no raw key codes outside the bindings table
   const raw = /['"](Key[A-Z]|Arrow\w+|Tab|Space|Shift\w+|Control\w+|Digit\d|Minus|Equal|F1|Escape)['"]/;
   for (const f of ['src/input/inputManager.ts', 'src/main.ts', 'src/render/controlsCard.ts']) {
