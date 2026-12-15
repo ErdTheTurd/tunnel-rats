@@ -225,14 +225,14 @@ interface PinSpec {
 }
 
 const LABELS: Record<string, string> = {
-  pow: 'JIMMY',
-  docs: 'PAPERS',
+  pow: 'POW',
+  docs: 'DOCS',
   cache: 'CACHE',
   radio: 'RADIO',
-  tags: 'TAGS',
-  ammostore: 'STORE',
-  mapcase: 'OFFICER',
-  ledger: 'WARD',
+  tags: 'KIA',
+  ammostore: 'AMMO',
+  mapcase: 'VC OFFR',
+  ledger: 'HOSP',
   camera: 'FILM',
 };
 
@@ -242,11 +242,11 @@ function objectPins(state: SimState): PinSpec[] {
   if (ms.id === 'officer_case') {
     for (const l of state.levels) {
       const e = l.enemies.find((q) => q.id === ms.carrierId);
-      if (e) pins.push({ level: l.level, x: e.x, y: e.y, kind: 'obj', label: 'OFFICER' });
+      if (e) pins.push({ level: l.level, x: e.x, y: e.y, kind: 'obj', label: 'VC OFFR' });
     }
   } else if (ms.id === 'hospital_intel') {
     const o = ms.objects.find((q) => q.kind === 'ledger') ?? ms.objects[0]!;
-    pins.push({ level: o.level, x: o.x, y: o.y, kind: 'obj', label: 'WARD' });
+    pins.push({ level: o.level, x: o.x, y: o.y, kind: 'obj', label: 'HOSP' });
   } else {
     let n = 0;
     for (const o of ms.objects as MissionObject[]) {
@@ -399,7 +399,7 @@ function buildBoard(state: SimState, w: number, h: number, fine: boolean): Board
 
   // stamp, bottom corner
   if (fine) {
-    const label = 'SECTOR 7  EYES ONLY';
+    const label = 'SECT 4  CONFIDENTIAL';
     const lw = textWidth(label, 1) + 6;
     rect(p, 6, h - 15, lw, 11, C.paper1);
     rect(p, 6, h - 15, lw, 1, C.pencil);
@@ -1099,12 +1099,14 @@ export class Briefing {
     const sc = w >= 380 ? 2 : 1;
     const sh = PAL.textShadow;
     // slate: where we are, and who is speaking
-    const tag = `BRIEFING  ${missionName(state)}`;
-    drawText(g, tag, 6, portrait ? Math.max(6, dy - 14) : 5, PAL.textDim, 1, sh);
+    const def = missionDef(state.mission!.id);
+    const ty = portrait ? Math.max(2, dy - 22) : 1;
+    drawText(g, `${def.unit}  ${def.dtg}`, 6, ty, PAL.textDim, 1, sh);
+    drawText(g, `OBJ: ${def.name}  GRID ${def.grid}`, 6, ty + 9, PAL.text, 1, sh);
 
     drawSubtitle(g, frame, { w, portrait, dy, dh, bar, sc });
 
-    const skip = touch ? 'TAP TO SKIP' : 'ANY KEY TO SKIP';
+    const skip = touch ? 'TAP: SKIP' : 'ANY KEY: SKIP';
     if (state.sceneT > 0.8) drawText(g, skip, w - textWidth(skip, 1) - 6, h - 12, PAL.textDim, 1, sh);
 
     if (frame.fade < 1) {
@@ -1112,10 +1114,6 @@ export class Briefing {
       g.fillRect(0, 0, w, h);
     }
   }
-}
-
-function missionName(state: SimState): string {
-  return state.mission ? missionDef(state.mission.id).name : '';
 }
 
 function hangLamp(p: Pen, lamp: Lamp): void {

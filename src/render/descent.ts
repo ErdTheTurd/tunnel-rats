@@ -508,8 +508,11 @@ export class Descent {
       g.fillRect(0, L.dy + L.dh - L.bar, w, L.bar);
     }
     const sh = PAL.textShadow;
-    drawDescentCaptions(g, w, L, t, state.mission ? missionDef(state.mission.id).name : '', reduced);
-    const skip = 'ANY KEY TO SKIP';
+    if (state.mission) {
+      const def = missionDef(state.mission.id);
+      drawDescentCaptions(g, w, L, t, { stamp: def.dtg, unit: def.unit, grid: def.grid, obj: def.name }, reduced);
+    }
+    const skip = 'ANY KEY: SKIP';
     if (t > 0.8 && t < DESCENT_DURATION - 0.6) drawText(g, skip, w - textWidth(skip, 1) - 6, h - 12, PAL.textDim, 1, sh);
     const fadeIn = Math.min(1, t / 0.6);
     const fadeOut = Math.min(1, (DESCENT_DURATION - t) / 0.6);

@@ -36,30 +36,36 @@ const VERB: Partial<Record<PropKind, string>> = {
   pot: 'CHECK POT',
   ktable: 'CHECK BOWLS',
   desk: 'SEARCH DESK',
-  maptable: 'STUDY MAP',
+  maptable: 'READ MAP',
   shelf: 'SEARCH SHELF',
-  radio: 'TUNE RADIO',
-  well: 'WORK THE WELL',
-  strongbox: 'TRY THE BOX',
-  footlocker: 'TRY THE LID',
-  panel: 'CHECK THE BOARDS',
+  radio: 'USE RADIO',
+  well: 'USE WELL',
+  strongbox: 'OPEN BOX',
+  footlocker: 'OPEN LOCKER',
+  panel: 'CHECK PANEL',
 };
 
+/**
+ * Document text. Typed lines are laid on a 6px typewriter pitch, so keep them under 26 columns.
+ * A leading @ marks handwriting (@! is ballpoint); ~word~ is typed over and struck out.
+ */
 export const PAPERS: Record<string, { title: string; lines: string[] }[]> = {
   radio: [
-    { title: 'SIGNAL LOG', lines: ['0200 HOURS. THREE SHORT, ONE LONG.', 'NO REPLY FROM THE RIVER POST.', 'BATTERIES LOW. DO NOT ANSWER', 'ANYTHING BEFORE DAWN.', 'THEY LISTEN AS WELL AS WE DO.'] },
-    { title: 'CALL SIGNS', lines: ['HERON = THE RIVER POST', 'MANTIS = WEST VILLAGE', 'LANTERN = THIS HOLE', '', 'IF ASKED WHO YOU ARE, SAY NOTHING.'] },
+    { title: 'SIGNAL LOG  SECT 4', lines: ['0200  3 SHORT 1 LONG', '0215  NO REPLY RIVER POTS', '0240  ~SENT~ HELD. BATT LOW', '@!DONT ANSWER TIL LIGHT'] },
+    { title: 'CALL SIGNS', lines: ['HERON ... RIVER POST', 'MANTIS ... WEST VILLAGE', 'LANTERN ... THIS POST', '', '@KHONG NOI GI', '@(= SAY NOTHING)'] },
   ],
   officer: [
-    { title: 'ORDERS, SMUDGED', lines: ['MOVE THE RICE AT NIGHT, NEVER BY', 'THE LOW ROAD. THE AMERICANS COUNT', 'BOOT PRINTS. LEAVE THE WELL', 'ROOM EMPTY. LET THEM FIND NOTHING.'] },
-    { title: 'A LETTER, UNSENT', lines: ['MY DEAR SISTER. THE RAINS CAME', 'EARLY AND THE TUNNEL WEEPS. WE', 'EAT WELL FOR NOW. TELL MOTHER I', 'AM WARM. I AM NOT. I AM ALIVE.'] },
+    { title: 'HQ SECT 4  COPY 2', lines: ['TO ALL CELLS.', 'MOVE RICE BY NITE ONLY.', 'NOT THE LOW ROAD. ~AMERICAN~', 'AMERICANS CHECK BOOTPRINTS.', 'EMPTY THE WELL ROOM.'] },
+    { title: 'THU (LETTER)', lines: ['@CHI HAI OI,', '@MUA SOM. HAM UOT.', '@EM VAN KHOE. DUNG LO.', '', 'TR: DEAR SISTER, RAINS', 'EARLY. TUNNEL WET. I AM', 'WELL. DONT WORRY.'] },
   ],
   other: [
-    { title: 'TALLY SHEET', lines: ['RICE ........ 14 SACKS', 'SALT ........  3', 'CELLS ....... 11, ALL FLAT', 'MORPHINE ..... NONE'] },
+    { title: 'TALLY SHEET', lines: ['RICE ........ ~16~ 14 BAGS', 'SALT ........ 3', 'CELLS ....... 11 DEAD', 'MEDICINE .... NONE'] },
+    { title: 'SO TAY (NOTEBOOK)', lines: ['@GAO ....... 14 BAO', '@MUOI ....... 3', '@PIN ........ 11 HONG', '@THUOC ...... KHONG', '', 'TR: RICE 14 BAGS. SALT 3.', 'BATT 11 BAD. MEDICINE NONE.'] },
+    { title: 'AMMO COUNT', lines: ['AK RDS ...... 140', 'SKS RDS ...... 60', 'GRENADES ....... 4', 'MORTAR ......... 0', '@!RESUPPLY FRI?'] },
   ],
 };
 
-const MAP_NOTES = ['A SECTOR SKETCH IN PENCIL.', 'THE RED RING IS AN OLD CACHE.', 'THE CROSS IS A WELL THEY DO NOT USE.'];
+const MAP_NOTES = ['SECTOR 4 SKETCH. PENCIL.', 'RED RING = OLD CACHE.', 'X = WELL. NOT IN USE.'];
 
 type Rng = () => number;
 
@@ -182,11 +188,11 @@ export function seedFurniture(levels: TunnelMap[], rng: Rng, missionId: string, 
   pickOne.p.use!.loot = { kind: 'intel', n: 1 };
   m.traps = m.traps.filter((t) => t.prop !== pickOne.i);
   pickOne.p.use!.doc = {
-    title: missionId === 'intel_docs' ? 'SEALED ORDERS' : 'WARD SUPPLY LIST',
+    title: missionId === 'intel_docs' ? 'HQ SECT 4  COPY 1' : 'WARD SUPPLY LIST',
     lines:
       missionId === 'intel_docs'
-        ? ['STAMPED, SIGNED, FOLDED SMALL.', 'COLUMN ROUTES. DATES. A RIVER CROSSING.', 'THIS IS WHAT YOU CAME FOR.']
-        : ['MORPHINE, LINT, SULFA. COUNTS IN RED.', 'A SHIPMENT NUMBER AND A BOAT NAME.', 'WORTH CARRYING OUT.'],
+        ? ['ROUTES AND DATES.', 'RIVER CROSSING 2 JAN.', 'SIGNED. STAMPED.', '', '@!GIVE TO LIEN ONLY']
+        : ['MORPHINE ........ 2', 'LINT, SULFA .... LOW', 'SHIPMENT 31  BOAT HOA', '@COUNT IN RED PENCIL'],
   };
 }
 

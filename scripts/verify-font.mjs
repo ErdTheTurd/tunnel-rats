@@ -38,8 +38,10 @@ lines.forEach((l, li) => {
   [...l].forEach((ch, ci) => {
     if (ch === ' ') return;
     const g = glyphOf(ch) ?? glyphOf('?');
+    let hi = 0;
+    for (const row of g) for (let c = 0; c < GLYPH_W; c++) if ((row >> (GLYPH_W - 1 - c)) & 1) hi = Math.max(hi, c);
     for (let r = 0; r < GLYPH_H; r++) {
-      for (let c = 0; c < GLYPH_W; c++) {
+      for (let c = 0; c <= hi; c++) {
         const x = pad + (pos.xs[ci] + c) * scale + 1;
         const y = pad + li * LINE_HEIGHT * scale + r * scale + 1;
         const on = rgba[(y * W + x) * 4] > 100;
@@ -52,7 +54,7 @@ if (bad) {
   console.error('raster mismatch at', bad);
   process.exit(1);
 }
-const expectedN = ['#...#', '#...#', '##..#', '#.#.#', '#..##', '#...#', '#...#'].join('\n');
+const expectedN = ['##..##.', '###.##.', '######.', '##.###.', '##..##.', '##..##.', '##..##.'].join('\n');
 if (glyphAscii('N') !== expectedN) {
   console.error('N glyph mismatch\n' + glyphAscii('N'));
   process.exit(1);

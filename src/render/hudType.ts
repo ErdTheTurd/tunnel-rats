@@ -15,18 +15,8 @@ export function titleHeight(scale: number): number {
   return DISPLAY_H * scale + scale;
 }
 
-/**
- * Big centred heading in the display face: offset shadow, and a short rule either side of the ink
- * so the title reads as a stamped plate. Returns the y just under the title.
- */
-export function drawTitle(g: G, text: string, cx: number, y: number, color: string, scale: number, rule = '#8a4627'): number {
-  const w = measureDisplay(text, scale);
-  drawDisplay(g, text, cx, y, { scale, color, shadow: PAL.textShadow, align: 'center' });
-  const ry = y + DISPLAY_H * scale + scale + 3;
-  const half = Math.max(8, Math.floor(w / 2));
-  g.fillStyle = rule;
-  g.fillRect(Math.round(cx - half), ry, half * 2, 1);
-  g.fillStyle = PAL.textShadow;
-  g.fillRect(Math.round(cx - half) + 1, ry + 1, half * 2, 1);
-  return ry + 4;
+/** Big centred heading in the HUD face with one hard shadow. Returns the y just under the title. */
+export function drawTitle(g: G, text: string, cx: number, y: number, color: string, scale: number, shadow: string = PAL.textShadow): number {
+  drawDisplay(g, text, cx, y, { scale, color, shadow, align: 'center' });
+  return y + DISPLAY_H * scale + scale + 4;
 }

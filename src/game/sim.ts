@@ -223,7 +223,7 @@ function benchHooks(state: SimState): BenchHooks {
     intel: () => {
       const ms = state.mission;
       if (!ms || (ms.id !== 'intel_docs' && ms.id !== 'hospital_intel') || ms.complete) {
-        say(state, 'Papers, folded small. You keep them.', 3);
+        say(state, 'GOT DOCUMENTS.', 3);
         return;
       }
       ms.progress += 1;
@@ -232,7 +232,7 @@ function benchHooks(state: SimState): BenchHooks {
         ms.complete = true;
         push(state, { type: 'objective', step: 'done' });
       }
-      say(state, ms.id === 'intel_docs' ? 'Orders, in his own hand. You fold them into your shirt.' : 'The ward papers. You fold them away.', 4);
+      say(state, ms.id === 'intel_docs' ? 'GOT ORDERS.' : 'GOT WARD PAPERS.', 4);
     },
   };
 }
@@ -347,19 +347,19 @@ export const WIRE_KINDS: TrapKind[] = ['tripwire', 'grenade', 'canwire', 'arrow'
 const isWire = (k: TrapKind): boolean => WIRE_KINDS.includes(k);
 
 const TRAP_CAUSE: Record<TrapKind, string> = {
-  tripwire: 'THE WIRE TOOK YOU.',
-  grenade: 'A GRENADE IN THE DARK.',
-  canwire: 'THE TIN CAN WAS A GRENADE.',
+  tripwire: 'TRIPWIRE.',
+  grenade: 'GRENADE TRAP.',
+  canwire: 'BOOBY-TRAPPED CAN.',
   punji: 'PUNJI STAKES.',
-  mace: 'THE SPIKED MACE SWUNG HOME.',
-  whip: 'BAMBOO SPIKES TO THE FACE.',
-  arrow: 'A BOLT FROM THE WALL.',
-  deadfall: 'CRUSHED UNDER THE DEADFALL.',
-  viper: 'THE VIPER.',
-  hornets: 'STUNG TO DEATH.',
-  collapse: 'THE FLOOR GAVE WAY.',
-  nail: 'A ROUND UNDER THE HEEL.',
-  flood: 'DROWNED IN THE FALSE TUNNEL.',
+  mace: 'SPIKED MACE.',
+  whip: 'BAMBOO WHIP.',
+  arrow: 'ARROW TRAP.',
+  deadfall: 'DEADFALL.',
+  viper: 'SNAKE BITE.',
+  hornets: 'HORNETS.',
+  collapse: 'FLOOR COLLAPSE.',
+  nail: 'NAIL BOARD.',
+  flood: 'FLOODED TUNNEL.',
 };
 
 /** Seconds between a trigger and the harm landing, for traps with a visible swing or fall. */
@@ -421,13 +421,13 @@ function resolvePending(state: SimState, trap: Trap): void {
   const cause = TRAP_CAUSE[trap.kind];
   if (trap.kind === 'mace') {
     if (d < 1.15 && p.jumpH < 0.08) hurtPlayer(state, 0.75, cause);
-    else say(state, 'It sweeps past.', 2);
+    else say(state, 'MACE MISSED.', 2);
   } else if (trap.kind === 'whip') {
     if (d < 1.0 && p.jumpH < 0.08) hurtPlayer(state, 0.55, cause);
-    else say(state, 'The whip cracks overhead.', 2);
+    else say(state, 'WHIP MISSED.', 2);
   } else if (trap.kind === 'arrow') {
     if (d < 1.2 && p.stance >= 1) hurtPlayer(state, 0.5, cause);
-    else say(state, 'The bolt thuds into the clay behind you.', 2);
+    else say(state, 'ARROW MISSED.', 2);
   } else if (trap.kind === 'deadfall') {
     state.shake = Math.max(state.shake, 0.9);
     state.blastT = 0;
@@ -452,7 +452,7 @@ export function triggerTrap(state: SimState, trap: Trap): void {
     case 'tripwire':
     case 'grenade':
     case 'canwire':
-      say(state, 'Boom.', 2);
+      say(state, 'EXPLOSION.', 2);
       push(state, { type: 'blast', kind: trap.kind });
       push(state, { type: 'ring' });
       state.flash = 1;
@@ -535,7 +535,7 @@ function updateTraps(state: SimState, ox: number, oy: number): void {
       if (!trap.noticed && d < 1.7 && player.flashlightOn && Math.abs(angleTo(state, trap.x, trap.y)) < 0.7) {
         trap.noticed = true;
         const kind = map.props[trap.prop]?.kind;
-        say(state, kind === 'desk' ? 'A thread runs out of the drawer. Do not pull it.' : kind === 'shelf' ? 'A thread behind the tins, taut. Leave it alone.' : 'A thread under the lid. Do not lift it.', 3.6);
+        say(state, kind === 'desk' ? 'TRIPWIRE IN DRAWER.' : kind === 'shelf' ? 'TRIPWIRE ON SHELF.' : 'TRIPWIRE UNDER LID.', 3.6);
       }
       continue;
     }
@@ -627,9 +627,9 @@ function disarmNearest(state: SimState): boolean {
       trap.triggered = false;
       state.trapsDisarmed += 1;
       push(state, { type: 'trap_click' });
-      if (trap.kind === 'punji' || itemCount(player, 'cutters') > 0) say(state, 'Disarmed.', 2.8);
+      if (trap.kind === 'punji' || itemCount(player, 'cutters') > 0) say(state, 'DISARMED.', 2.8);
       else {
-        say(state, 'No cutters. You work the wire loose by hand, and it rings.', 3.4);
+        say(state, 'NO CUTTERS. WIRE RATTLES.', 3.4);
         makeNoise(state, player.x, player.y, 5);
       }
       return true;
@@ -645,7 +645,7 @@ function updateListen(state: SimState): void {
     if (dist(player.x, player.y, lp.x, lp.y) < LISTEN_TRIGGER_DIST) {
       lp.fired = true;
       state.listenHeard += 1;
-      say(state, 'Something scrapes ahead. Hold still.', 3.5);
+      say(state, 'NOISE AHEAD.', 3.5);
       push(state, { type: 'listen_cue' });
       push(state, { type: 'distant_scrape' });
     }
@@ -670,10 +670,10 @@ function updateDoors(state: SimState, dt: number): void {
       const looking = Math.abs(angleTo(state, c.x, c.y)) < 0.6;
       if (d < 1.0 || (d < 2.4 && player.flashlightOn && looking)) {
         door.revealed = true;
-        say(state, door.kind === 'floor' ? 'A trapdoor. Packed earth over planks.' : 'A hatch in the ceiling.', 3.5);
+        say(state, door.kind === 'floor' ? 'TRAPDOOR.' : 'CEILING HATCH.', 3.5);
       } else if (d < 2.2 && !door.hinted) {
         door.hinted = true;
-        say(state, door.kind === 'floor' ? 'The floor sounds hollow here.' : 'Cooler air falls from above.', 3);
+        say(state, door.kind === 'floor' ? 'HOLLOW FLOOR.' : 'DRAFT FROM ABOVE.', 3);
       }
     }
     const target = door.wantOpen ? 1 : 0;
@@ -699,7 +699,7 @@ function travel(state: SimState, door: Door): void {
   pair.open = 1;
   state.fade = 1;
   push(state, { type: 'level_change' });
-  say(state, door.kind === 'floor' ? 'You lower yourself into the dark below.' : 'You haul yourself up through the hatch.', 3.2);
+  say(state, door.kind === 'floor' ? 'GOING DOWN.' : 'GOING UP.', 3.2);
   makeNoise(state, c.x, c.y, 3);
 }
 
@@ -731,13 +731,13 @@ function interact(state: SimState): void {
   if (best.locked) {
     if (!player.hasBar) {
       push(state, { type: 'door_locked' });
-      say(state, 'Barred from the far side. You need something to pry it.', 3.2);
+      say(state, 'BARRED. NEED PRYING BAR.', 3.2);
       return;
     }
     best.locked = false;
     best.material = 'bamboo';
     map.wallTex[best.y * map.width + best.x] = 6;
-    say(state, 'The bar bites. The hasp tears out of the wood.', 3);
+    say(state, 'HATCH FORCED.', 3);
     makeNoise(state, best.x + 0.5, best.y + 0.5, 8);
   }
   if (!best.wantOpen) {
@@ -758,13 +758,13 @@ function interact(state: SimState): void {
       best.spikes = false;
       if (best.spikeSeen) {
         state.trapsDisarmed += 1;
-        say(state, 'You knock the spiked board aside.', 2.8);
+        say(state, 'SPIKE BOARD CLEARED.', 2.8);
         push(state, { type: 'trap_click' });
         return;
       }
       state.shake = Math.max(state.shake, 0.6);
       push(state, { type: 'blast', kind: 'punji' });
-      hurtPlayer(state, 0.6, 'A SPIKE BOARD UNDER THE HATCH.');
+      hurtPlayer(state, 0.6, 'SPIKE BOARD.');
       if (state.mode !== 'playing') return;
     }
     travel(state, best);
@@ -777,7 +777,7 @@ function firePistol(state: SimState): void {
   player.ammo -= 1;
   player.pistolCd = PISTOL_COOLDOWN;
   push(state, { type: 'pistol_fire' });
-  say(state, player.ammo === 0 ? 'Slide locks. Empty.' : 'Muzzle flash eats the dark.', 1.8);
+  say(state, player.ammo === 0 ? 'CLICK. EMPTY.' : 'SHOT FIRED.', 1.8);
   makeNoise(state, player.x, player.y, 15);
 
   const wall = castRay(state, player.angle, 10).dist;
@@ -802,7 +802,7 @@ function firePistol(state: SimState): void {
       target.moving = false;
       state.enemiesKilled += 1;
       push(state, { type: 'enemy_die', pan: st.pan, vol: 0.9 });
-      say(state, 'It drops. The tunnel rings with the shot.', 3);
+      say(state, 'ENEMY DOWN.', 3);
     } else {
       push(state, { type: 'enemy_hit', pan: st.pan });
       target.target = { x: player.x, y: player.y };
@@ -821,7 +821,7 @@ function firePistol(state: SimState): void {
       if (vd < best && Math.abs(angleTo(state, trap.x, trap.y)) < Math.atan2(0.2, vd) + 0.03) {
         trap.armed = false;
         state.trapsDisarmed += 1;
-        say(state, 'The viper drops, shot through.', 2.5);
+        say(state, 'SNAKE KILLED.', 2.5);
         return;
       }
       continue;
@@ -1014,7 +1014,7 @@ export function stepSim(state: SimState, input: InputFrame, dt = DT): void {
       push(state, { type: 'flashlight_toggle', on: p.flashlightOn });
     } else {
       push(state, { type: 'battery_dead' });
-      say(state, 'The torch is dead. Batteries or matches.', 3);
+      say(state, 'LIGHT OUT. NEED BATTERY OR MATCHES.', 3);
     }
   }
   if (input.firePressed) firePistol(state);
@@ -1115,7 +1115,7 @@ export function stepSim(state: SimState, input: InputFrame, dt = DT): void {
     if (!state.mission) {
       state.mode = 'escaped';
       state.escaped = true;
-      say(state, 'Daylight. You made it out.', 5);
+      say(state, 'YOU ESCAPED.', 5);
       push(state, { type: 'escape' });
     } else if (exitAllowed(state, missionHooks(state))) {
       state.mode = 'complete';

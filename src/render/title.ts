@@ -1,6 +1,5 @@
-import { DISPLAY_H, drawDisplay, measureDisplay } from './display';
-import { drawText, drawTextCentered } from './font';
-import { fitTitle } from './hudType';
+import { STENCIL_H, drawStencil, measureStencil } from './display';
+import { CHAR_W, drawText, drawTextCentered, textWidth } from './font';
 import { hexRgb, PAL } from './palette';
 
 const BAYER4 = [
@@ -13,6 +12,74 @@ const BAYER4 = [
 function px(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, c: string): void {
   g.fillStyle = c;
   g.fillRect(x, y, w, h);
+}
+
+function rnd(a: number, b: number): number {
+  let h = Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263) ^ 0x2c1b3c6d;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+/**
+ * The title as lettering on an ammunition crate: olive paint over planks, rope-hole rails, nail heads,
+ * and the name stencilled in two or one lines with the bridges left in. Everything is fixed pixels.
+ */
+function crateLogo(g: CanvasRenderingContext2D, w: number, h: number): void {
+  const full = measureStencil('TUNNEL RATS', 1);
+  let sc = 3;
+  while (sc > 1 && full * sc + 16 > w) sc--;
+  const stacked = full * sc + 16 > w;
+  if (stacked) sc = Math.min(3, Math.max(1, Math.floor((w - 16) / measureStencil('TUNNEL', 1))));
+  const lines = stacked ? ['TUNNEL', 'RATS'] : ['TUNNEL RATS'];
+  const lineH = (STENCIL_H + 4) * sc;
+  const padX = 4;
+  const x0 = padX;
+  const bw = w - padX * 2;
+  const y0 = Math.max(4, Math.round(h * 0.03));
+  const bh = lines.length * lineH + 14 + 10;
+
+  // planks
+  const plank = 11;
+  for (let y = 0; y < bh; y++) {
+    const row = Math.floor(y / plank);
+    const seam = y % plank === 0;
+    for (let x = 0; x < bw; x += 1) {
+      const n = rnd(x >> 2, y + row * 31);
+      let c = row % 2 ? '#3a3e22' : '#40452a';
+      if (n < 0.16) c = row % 2 ? '#32361d' : '#383c23';
+      else if (n > 0.93) c = '#4b5131';
+      if (seam) c = '#1d2010';
+      px(g, x0 + x, y0 + y, 1, 1, c);
+    }
+  }
+  // grain streaks
+  for (let i = 0; i < Math.floor(bw / 5); i++) {
+    const gy = Math.floor(rnd(i, 7) * bh);
+    const gx = Math.floor(rnd(i, 9) * bw);
+    const gl = 6 + Math.floor(rnd(i, 11) * 14);
+    px(g, x0 + gx, y0 + gy, Math.min(gl, bw - gx), 1, '#2a2d18');
+  }
+  // frame battens and nails
+  px(g, x0, y0, bw, 2, '#16190c');
+  px(g, x0, y0 + bh - 2, bw, 2, '#16190c');
+  px(g, x0, y0, 2, bh, '#16190c');
+  px(g, x0 + bw - 2, y0, 2, bh, '#16190c');
+  px(g, x0 + 2, y0 + 2, bw - 4, 1, '#50562f');
+  for (const [nx, ny] of [[5, 5], [bw - 7, 5], [5, bh - 7], [bw - 7, bh - 7]] as const) {
+    px(g, x0 + nx, y0 + ny, 2, 2, '#8d8a72');
+    px(g, x0 + nx, y0 + ny, 1, 1, '#c3bfa2');
+  }
+  // drop shadow under the crate: one hard strip
+  px(g, x0 + 2, y0 + bh, bw, 2, 'rgba(0,0,0,0.55)');
+
+  const paint = '#d9d2a8';
+  lines.forEach((ln, i) => {
+    const lw = measureStencil(ln, sc);
+    drawStencil(g, ln, x0 + Math.round((bw - lw) / 2), y0 + 7 + i * lineH, paint, sc, 3 + i);
+  });
+  const small = 'US ARMY   LOT 67-14';
+  const sw = textWidth(small, 1);
+  drawText(g, small, x0 + Math.round((bw - sw) / 2), y0 + bh - 14, '#a8a27e', 1);
 }
 
 /** Bamboo stalk: 2px wide, jointed, with a few leaf blades. */
@@ -46,15 +113,15 @@ export function drawTitleScene(
   const sh = PAL.textShadow;
   // Controls panel
   const rows = touch
-    ? [['STICK', 'CRAWL'], ['DRAG', 'LOOK AROUND'], ['LIGHT', 'FLASHLIGHT'], ['USE', 'TAKE / CLIP'], ['HIT', 'STRIKE / HOLD'], ['PACK', 'ITEMS'], ['UP DN', 'STANCE'], ['JUMP', 'HOP']]
+    ? [['STICK', 'CRAWL'], ['DRAG', 'LOOK'], ['LIGHT', 'LIGHT'], ['USE', 'USE / SEARCH'], ['HIT', 'KNIFE'], ['PACK', 'PACK'], ['UP DN', 'STANCE'], ['JUMP', 'JUMP']]
     : [
         ['WASD', 'CRAWL'],
         ['MOUSE', 'LOOK'],
         ['ARROWS', 'TURN'],
         ['ESC', 'FREE MOUSE'],
-        ['F', 'FLASHLIGHT'],
-        ['E', 'TAKE / CLIP'],
-        ['V', 'STRIKE'],
+        ['F', 'LIGHT'],
+        ['E', 'USE / SEARCH'],
+        ['V', 'KNIFE'],
         ['G', 'SHOVE'],
         ['TAB', 'PACK'],
         ['C X', 'STANCE'],
@@ -67,8 +134,8 @@ export function drawTitleScene(
       ];
   const twoCol = !touch;
   const nRows = twoCol ? Math.ceil(rows.length / 2) : rows.length;
-  const keyW = 7 * 6;
-  const colW = keyW + 12 * 6 + 4;
+  const keyW = 7 * CHAR_W;
+  const colW = keyW + 12 * CHAR_W + 4;
   const panelW = (twoCol ? colW * 2 : colW) + 14;
   const panelH = nRows * 10 + 10;
   const panelX = Math.round((w - panelW) / 2);
@@ -163,19 +230,8 @@ export function drawTitleScene(
   bamboo(g, Math.round(w * 0.9), 0, horizon + 14, true);
   bamboo(g, Math.round(w * 0.85), 30, horizon + 6, false);
 
-  // Title block
-  const big = fitTitle(w, 'TUNNEL RATS', w >= 300 ? 3 : 2);
-  const titleY = Math.max(10, Math.round(h * 0.06));
-  // dark band behind the wordmark so it holds against the sky
-  for (let i = 0; i < 4; i++) px(g, 0, titleY - 6 + i, w, 1, `rgba(8,4,3,${(0.12 * (i + 1)).toFixed(2)})`);
-  px(g, 0, titleY - 2, w, DISPLAY_H * big + 22, 'rgba(8,4,3,0.5)');
-  for (let i = 0; i < 4; i++) px(g, 0, titleY - 2 + DISPLAY_H * big + 22 + i, w, 1, `rgba(8,4,3,${(0.4 - 0.1 * i).toFixed(2)})`);
-  drawDisplay(g, 'TUNNEL RATS', w / 2, titleY, { scale: big, color: PAL.lantern, shadow: '#3a1208', shadowOffset: 1, align: 'center' });
-  const tw = measureDisplay('TUNNEL RATS', big);
-  const ruleY = titleY + DISPLAY_H * big + big + 4;
-  px(g, Math.round((w - tw) / 2), ruleY, tw, 1, '#8a4627');
-  px(g, Math.round((w - tw) / 2) + 1, ruleY + 1, tw, 1, '#120a07');
-  drawTextCentered(g, 'A CRAWL BENEATH THE JUNGLE', w / 2, ruleY + 5, PAL.textDim, 1, sh, 1);
+  // Title: stencilled crate lid
+  crateLogo(g, w, h);
 
   g.fillStyle = PAL.panel;
   g.fillRect(panelX, panelY, panelW, panelH);
@@ -194,6 +250,6 @@ export function drawTitleScene(
 
   // Start prompt
   const blink = reduced ? true : Math.floor(now / 520) % 2 === 0;
-  const prompt = touch ? 'TAP TO BEGIN' : 'CLICK OR PRESS ENTER';
+  const prompt = touch ? 'TAP TO START' : 'PRESS ENTER';
   if (blink) drawTextCentered(g, prompt, w / 2, panelY - 16, PAL.text, 1, sh);
 }

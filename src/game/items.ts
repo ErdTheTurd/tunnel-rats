@@ -25,23 +25,23 @@ export const AMMO_CAP = 12;
 export const PICKUP_REACH = 1.0;
 
 export const ITEM_DEFS: Record<ItemKind, ItemDef> = {
-  ammo: { name: 'LOOSE ROUNDS', desc: 'LOAD THEM INTO THE PISTOL', use: 'load', verb: 'LOAD', max: 24, noun: 'ROUNDS' },
-  bandage: { name: 'BANDAGE', desc: 'WRAP A WOUND. HEALS', use: 'heal', verb: 'WRAP', max: 4, noun: 'BANDAGE' },
-  matches: { name: 'MATCHES', desc: 'A LITTLE MORE TORCH TIME', use: 'light', verb: 'STRIKE', max: 6, noun: 'MATCHES' },
-  battery: { name: 'BATTERY', desc: 'MUCH MORE TORCH TIME', use: 'light', verb: 'FIT', max: 4, noun: 'BATTERY' },
-  knife: { name: 'KNIFE', desc: 'V STABS. QUIET FROM BEHIND', use: 'equip', verb: 'DRAW', max: 1, noun: 'KNIFE' },
-  cutters: { name: 'WIRE CUTTERS', desc: 'CLIP WIRES WITHOUT A SOUND', max: 1, noun: 'CUTTERS' },
-  charge: { name: 'SATCHEL CHARGE', desc: 'PLANT IT ON THE TARGET', max: 2, noun: 'CHARGE' },
-  bar: { name: 'PRYING BAR', desc: 'FORCES BARRED HATCHES', max: 1, noun: 'PRYING BAR' },
-  key: { name: 'IRON KEY', desc: 'OPENS A BARRED HATCH', max: 1, noun: 'KEY' },
-  brasskey: { name: 'BRASS KEY', desc: 'SMALL AND WORN. FITS A LOCK', max: 1, noun: 'BRASS KEY' },
-  note: { name: 'SCRAP OF PAPER', desc: 'SOMEONE\'S PENCILLED NUMBERS', use: 'read', verb: 'READ', max: 4, noun: 'SCRAP' },
-  intel: { name: 'INTEL PAPERS', desc: 'TAKE THEM TO THE EXIT', max: 1, noun: 'PAPERS', mission: true },
-  tags: { name: 'DOG TAGS', desc: 'BRING DANNY HOME', max: 1, noun: 'DOG TAGS', mission: true },
-  codebook: { name: 'CODEBOOK', desc: 'THEIR CIPHER, ON PAPER', max: 1, noun: 'CODEBOOK', mission: true },
-  camera: { name: 'CAMERA', desc: 'THREE WEEKS OF FILM', max: 1, noun: 'CAMERA', mission: true },
-  mapcase: { name: 'MAP CASE', desc: 'MAPS FROM THE OFFICER', max: 1, noun: 'MAP CASE', mission: true },
-  ledger: { name: 'MEDICAL PAPERS', desc: 'WARD LEDGER AND LISTS', max: 1, noun: 'PAPERS', mission: true },
+  ammo: { name: 'LOOSE ROUNDS', desc: 'LOADS THE PISTOL', use: 'load', verb: 'LOAD', max: 24, noun: 'ROUNDS' },
+  bandage: { name: 'BANDAGE', desc: 'RESTORES HEALTH', use: 'heal', verb: 'WRAP', max: 4, noun: 'BANDAGE' },
+  matches: { name: 'MATCHES', desc: 'RELIGHTS TORCH. SHORT', use: 'light', verb: 'STRIKE', max: 6, noun: 'MATCHES' },
+  battery: { name: 'BATTERY', desc: 'REFILLS TORCH', use: 'light', verb: 'FIT', max: 4, noun: 'BATTERY' },
+  knife: { name: 'KNIFE', desc: 'V STABS. QUIET FROM REAR', use: 'equip', verb: 'DRAW', max: 1, noun: 'KNIFE' },
+  cutters: { name: 'WIRE CUTTERS', desc: 'CUTS TRIPWIRE. QUIET', max: 1, noun: 'CUTTERS' },
+  charge: { name: 'SATCHEL CHARGE', desc: 'SET ON TARGET', max: 2, noun: 'CHARGE' },
+  bar: { name: 'PRYING BAR', desc: 'OPENS BARRED HATCH', max: 1, noun: 'PRYING BAR' },
+  key: { name: 'IRON KEY', desc: 'OPENS BARRED HATCH', max: 1, noun: 'KEY' },
+  brasskey: { name: 'BRASS KEY', desc: 'FITS A SMALL LOCK', max: 1, noun: 'BRASS KEY' },
+  note: { name: 'PAPER SCRAP', desc: 'HANDWRITTEN NUMBERS', use: 'read', verb: 'READ', max: 4, noun: 'SCRAP' },
+  intel: { name: 'DOCUMENTS', desc: 'TAKE TO EXIT', max: 1, noun: 'PAPERS', mission: true },
+  tags: { name: 'DOG TAGS', desc: 'CPL REYES. TAKE TO EXIT', max: 1, noun: 'DOG TAGS', mission: true },
+  codebook: { name: 'CODEBOOK', desc: 'TAKE TO EXIT', max: 1, noun: 'CODEBOOK', mission: true },
+  camera: { name: 'CAMERA', desc: 'TAKE TO EXIT', max: 1, noun: 'CAMERA', mission: true },
+  mapcase: { name: 'MAP CASE', desc: 'TAKE TO EXIT', max: 1, noun: 'MAP CASE', mission: true },
+  ledger: { name: 'HOSPITAL LEDGER', desc: 'TAKE TO EXIT', max: 1, noun: 'PAPERS', mission: true },
 };
 
 /** Pack order: tools first, then supplies, then the mission's own papers. */
@@ -88,23 +88,23 @@ export function packList(p: PlayerState): { kind: ItemKind; count: number }[] {
 }
 
 const PICKUP_LINES: Record<ItemKind, string> = {
-  ammo: 'Four rounds in a rag. Loose, but good.',
-  bandage: 'A field dressing, still sealed.',
-  matches: 'A tin of matches, dry.',
-  battery: 'A fat cell for the torch. Still has a charge.',
-  brasskey: 'A small brass key, green at the teeth.',
-  note: 'Pencilled numbers on a scrap of paper.',
-  knife: 'A short knife. Plain steel, wrapped grip.',
-  cutters: 'Wire cutters. Now you can clip quietly.',
-  charge: 'Another satchel charge.',
-  bar: 'A steel prying bar. Heavy. Something here is locked.',
-  key: 'An iron key on a loop of cord.',
-  intel: 'A tin box of papers. You take all of it.',
-  tags: 'Two tags on a chain, still warm from the earth.',
-  codebook: 'A cipher book, cover stamped in red.',
-  camera: 'The camera. You leave the back shut.',
-  mapcase: 'A leather map case, heavy with paper.',
-  ledger: 'The ward ledger and the supply lists.',
+  ammo: 'GOT 4 ROUNDS.',
+  bandage: 'GOT BANDAGE.',
+  matches: 'GOT MATCHES.',
+  battery: 'GOT BATTERY.',
+  brasskey: 'GOT BRASS KEY.',
+  note: 'GOT PAPER SCRAP.',
+  knife: 'GOT KNIFE.',
+  cutters: 'GOT WIRE CUTTERS.',
+  charge: 'GOT SATCHEL CHARGE.',
+  bar: 'GOT PRYING BAR.',
+  key: 'GOT IRON KEY.',
+  intel: 'GOT DOCUMENTS.',
+  tags: 'GOT DOG TAGS.',
+  codebook: 'GOT CODEBOOK.',
+  camera: 'GOT CAMERA.',
+  mapcase: 'GOT MAP CASE.',
+  ledger: 'GOT LEDGER.',
 };
 
 /** The item E would pick up: close, and not behind you. */
@@ -162,17 +162,17 @@ export function useItem(state: SimState, kind: ItemKind, hooks: ItemHooks): bool
   switch (def.use) {
     case 'heal':
       if (p.health >= 0.99) {
-        hooks.say('You are not hurt enough to need it.', 2.4);
+        hooks.say('HEALTH FULL.', 2.4);
         return false;
       }
       take(p, kind);
       p.health = Math.min(1, p.health + BANDAGE_HEAL);
       p.poisonT = 0;
-      hooks.say('You bind the wound tight. The bleeding slows.', 3);
+      hooks.say('BANDAGE USED.', 2.4);
       break;
     case 'load': {
       if (p.ammo >= AMMO_CAP) {
-        hooks.say('The pistol is full.', 2);
+        hooks.say('PISTOL FULL.', 2);
         return false;
       }
       const room = AMMO_CAP - p.ammo;
@@ -184,7 +184,7 @@ export function useItem(state: SimState, kind: ItemKind, hooks: ItemHooks): bool
     }
     case 'light': {
       if (p.battery >= BATTERY_MAX - 1) {
-        hooks.say('The torch is already bright.', 2);
+        hooks.say('BATTERY FULL.', 2);
         return false;
       }
       take(p, kind);
@@ -193,13 +193,13 @@ export function useItem(state: SimState, kind: ItemKind, hooks: ItemHooks): bool
         p.flashlightOn = true;
         hooks.push({ type: 'flashlight_toggle', on: true });
       }
-      hooks.say(kind === 'battery' ? 'The beam steadies, white again.' : 'A match flares. The torch coughs back to life.', 3);
+      hooks.say(kind === 'battery' ? 'BATTERY REPLACED.' : 'MATCH LIT.', 3);
       break;
     }
     case 'read': {
       const n = state.notes[state.notes.length - 1];
       if (!n) {
-        hooks.say('Nothing legible.', 2);
+        hooks.say('NOTHING TO READ.', 2);
         return false;
       }
       state.reading = { title: n.title, lines: n.lines, map: false };
@@ -207,7 +207,7 @@ export function useItem(state: SimState, kind: ItemKind, hooks: ItemHooks): bool
     }
     case 'equip':
       p.knifeOut = !p.knifeOut;
-      hooks.say(p.knifeOut ? 'You draw the knife.' : 'You put the knife away.', 2);
+      hooks.say(p.knifeOut ? 'KNIFE OUT.' : 'KNIFE AWAY.', 2);
       break;
   }
   hooks.push({ type: 'use_item', item: kind });
@@ -223,7 +223,7 @@ export function updateBattery(state: SimState, dt: number, hooks: ItemHooks): vo
     p.flashlightOn = false;
     hooks.push({ type: 'flashlight_toggle', on: false });
     hooks.push({ type: 'battery_dead' });
-    hooks.say('The torch dies. Batteries or matches, if you have them.', 4);
+    hooks.say('LIGHT OUT. NEED BATTERY OR MATCHES.', 4);
   }
 }
 

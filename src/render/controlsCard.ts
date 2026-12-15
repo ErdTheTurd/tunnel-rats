@@ -1,7 +1,7 @@
 import { KEYS, codeLabel, type Action } from '../input/bindings';
 import { mulberry32 } from '../game/rng';
 import { DISPLAY_H, drawDisplay } from './display';
-import { drawText, textWidth, wrapText } from './font';
+import { CHAR_W, drawText, drawTyped, textWidth, wrapText } from './font';
 import { PAL } from './palette';
 
 type G = CanvasRenderingContext2D;
@@ -28,19 +28,19 @@ function deskRows(): Row[] {
     { caps: ['MOUSE'], text: 'LOOK' },
     { caps: [L('turnLeft'), L('turnRight')], text: 'TURN' },
     { caps: ALL('creep'), text: 'CREEP' },
-    { caps: ALL('crouch'), text: 'LOWER' },
-    { caps: ALL('stand'), text: 'RAISE' },
-    { caps: ALL('jump'), text: 'HOP' },
-    { caps: ALL('interact'), text: 'TAKE/SEARCH' },
-    { caps: ALL('light'), text: 'TORCH' },
-    { caps: ALL('fire'), text: 'PISTOL' },
+    { caps: ALL('crouch'), text: 'CROUCH' },
+    { caps: ALL('stand'), text: 'STAND UP' },
+    { caps: ALL('jump'), text: 'JUMP' },
+    { caps: ALL('interact'), text: 'USE' },
+    { caps: ALL('light'), text: 'LIGHT' },
+    { caps: ALL('fire'), text: 'FIRE' },
     { caps: ALL('melee'), text: 'STRIKE' },
     { caps: ALL('shove'), text: 'SHOVE' },
     { caps: ALL('pack'), text: 'PACK' },
     { caps: ALL('mute'), text: 'MUTE' },
     { caps: [L('volumeDown'), L('volumeUp')], text: 'VOLUME' },
     { caps: ALL('pause'), text: 'PAUSE' },
-    { caps: ALL('controls'), text: 'THIS CARD' },
+    { caps: ALL('controls'), text: 'CONTROLS' },
   ];
 }
 
@@ -48,15 +48,15 @@ function touchRows(): Row[] {
   return [
     { caps: ['STICK'], text: 'CRAWL' },
     { caps: ['DRAG'], text: 'LOOK' },
-    { caps: ['LIGHT'], text: 'TORCH' },
-    { caps: ['USE'], text: 'TAKE/SEARCH' },
+    { caps: ['LIGHT'], text: 'LIGHT' },
+    { caps: ['USE'], text: 'USE' },
     { caps: ['HIT'], text: 'STRIKE' },
     { caps: ['PACK'], text: 'ITEMS' },
     { caps: ['UP', 'DOWN'], text: 'STANCE' },
-    { caps: ['JUMP'], text: 'HOP' },
-    { caps: ['FIRE'], text: 'PISTOL' },
-    { caps: ['?'], text: 'THIS CARD' },
-    { caps: ['SOUND'], text: 'VOLUME, MUTE' },
+    { caps: ['JUMP'], text: 'JUMP' },
+    { caps: ['FIRE'], text: 'FIRE' },
+    { caps: ['?'], text: 'CONTROLS' },
+    { caps: ['SOUND'], text: 'VOLUME' },
   ];
 }
 
@@ -67,12 +67,12 @@ export function controlRows(touch: boolean): Row[] {
 function notes(touch: boolean): string[] {
   const e = L('interact');
   return touch
-    ? ['USE ALSO OPENS HATCHES, CLIPS WIRES, CLIMBS.', 'SEARCHING IS NOISY. THE PISTOL MORE.']
-    : [`${e} ALSO OPENS HATCHES, CLIPS WIRES, CLIMBS.`, 'SEARCHING IS NOISY. THE PISTOL MORE.', 'IN THE PACK: WASD MOVES, E USES.'];
+    ? ['USE: HATCHES, WIRES, SEARCH.', 'SEARCHING AND FIRING MAKE NOISE.']
+    : [`${e}: USE (HATCHES, WIRES, SEARCH)`, 'SEARCHING AND FIRING MAKE NOISE.', 'IN PACK: WASD MOVE, E USE.'];
 }
 
 function noteLines(w: number, touch: boolean): string[] {
-  return notes(touch).flatMap((n) => wrapText(n, Math.floor((w - 44) / 6)));
+  return notes(touch).flatMap((n) => wrapText(n, Math.floor((w - 44) / CHAR_W)));
 }
 
 /** Card size for a buffer width. */
@@ -197,16 +197,15 @@ function drawPaper(w: number, h: number, touch: boolean): HTMLCanvasElement {
   for (let y = 1; y < 8; y += 2) g.fillRect(Math.round(w * 0.42) + 3, y, 1, 1);
 
   // heading in red pencil, then the rows in graphite
-  drawDisplay(g, 'FIELD CARD', 24, 10, { scale: 1, color: RED, shadow: null, align: 'left' });
-  drawText(g, touch ? 'WHAT YOUR HANDS DO. TOUCH.' : 'WHAT YOUR HANDS DO.', 24, 10 + DISPLAY_H + 4, PENCIL, 1);
+  drawTyped(g, touch ? 'CONTROLS (TOUCH)' : 'CONTROLS', 24, 11, RED, 17, 1);
   g.fillStyle = RED;
-  for (let x = 24; x < 24 + 96; x++) g.fillRect(x, 10 + DISPLAY_H + 1 + (x % 9 < 4 ? 0 : 1) - 1, 1, 1);
+  for (let x = 24; x < 24 + 96; x++) g.fillRect(x, 10 + DISPLAY_H + 3 + (x % 9 < 4 ? 0 : 1), 1, 1);
 
   const rows = controlRows(touch);
   const twoCol = w >= 280;
   const perCol = twoCol ? Math.ceil(rows.length / 2) : rows.length;
   const colW = twoCol ? Math.floor((w - 28) / 2) : w - 24;
-  const capW = 68;
+  const capW = 80;
   rows.forEach((row, i) => {
     const col = twoCol ? Math.floor(i / perCol) : 0;
     const r = twoCol ? i % perCol : i;
@@ -238,7 +237,7 @@ export function drawControlsCard(g: G, w: number, h: number, touch: boolean): vo
   g.fillStyle = 'rgba(0,0,0,0.5)';
   g.fillRect(x + 3, y + 3, cw, ch);
   g.drawImage(cached.cv, x, y);
-  const msg = touch ? 'TAP TO CLOSE' : 'H OR CLICK TO CLOSE';
+  const msg = touch ? 'TAP: CLOSE' : 'H OR CLICK: CLOSE';
   drawText(g, msg, x + cw - textWidth(msg, 1) - 18, y + ch - 12, PENCIL, 1);
 }
 
@@ -249,8 +248,8 @@ export function drawPause(g: G, w: number, h: number, touch: boolean): void {
   const cy = Math.round(h * 0.38);
   drawDisplay(g, 'PAUSED', w / 2, cy, { scale: 2, color: PAL.lantern, shadow: PAL.textShadow, align: 'center' });
   const lines = touch
-    ? ['TAP TO CARRY ON', 'TOP LEFT: ? FOR THE CONTROLS']
-    : [`CLICK OR ${L('pause')} TO CARRY ON`, `${L('controls')}: CONTROLS`, 'THE MOUSE IS FREE'];
+    ? ['TAP: RESUME', '?: CONTROLS']
+    : [`CLICK OR ${L('pause')}: RESUME`, `${L('controls')}: CONTROLS`];
   lines.forEach((t, i) => {
     const tw = textWidth(t, 1);
     drawText(g, t, Math.round((w - tw) / 2), cy + 36 + i * 11, i === 1 ? PAL.amber : PAL.textDim, 1, PAL.textShadow);

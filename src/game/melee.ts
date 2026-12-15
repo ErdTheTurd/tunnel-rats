@@ -104,7 +104,7 @@ function resolve(state: SimState, hooks: MeleeHooks): void {
     const e = takedownTarget(state);
     if (e) {
       killQuietly(state, e, hooks);
-      hooks.say('One arm across the throat. He goes down without a sound.', 3.4);
+      hooks.say('SILENT KILL.', 3.4);
       landed = true;
     }
   } else {
@@ -141,7 +141,7 @@ function resolve(state: SimState, hooks: MeleeHooks): void {
           target.state = 'investigate';
           target.path = [];
         }
-        hooks.say('You shove him back hard. He staggers.', 2.4);
+        hooks.say('SHOVED.', 2.4);
       } else {
         target.hp -= spec.damage;
         target.hitFlash = 0.25;
@@ -149,7 +149,7 @@ function resolve(state: SimState, hooks: MeleeHooks): void {
         target.windup = 0;
         if (target.hp <= 0.05) {
           killQuietly(state, target, hooks);
-          hooks.say(m.kind === 'stab' ? 'The blade finds him. He folds.' : 'He drops and does not get up.', 3);
+          hooks.say(m.kind === 'stab' ? 'STABBED.' : 'ENEMY DOWN.', 3);
         } else {
           target.target = { x: p.x, y: p.y };
           target.state = 'chase';
