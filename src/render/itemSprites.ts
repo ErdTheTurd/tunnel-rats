@@ -1,5 +1,6 @@
 import type { ItemKind } from '../game/types';
 import { type Bitmap, Canvas } from './sprites';
+import { brushIcon, shovelIcon } from './toolSprites';
 
 /**
  * Hand-built pixel art for things you can pick up (16x16, also used as the pack icons)
@@ -249,6 +250,8 @@ export const ITEM_ART: Record<ItemKind, Bitmap> = {
   camera: icon(camera),
   mapcase: icon(mapcase),
   ledger: icon(ledger),
+  shovel: icon(shovelIcon),
+  brush: icon((c) => brushIcon(c, 0)),
 };
 
 /** How wide each item lies on the floor, in world units. */
@@ -270,6 +273,8 @@ export const ITEM_WORLD_W: Record<ItemKind, number> = {
   camera: 0.19,
   mapcase: 0.2,
   ledger: 0.18,
+  shovel: 0.3,
+  brush: 0.17,
 };
 
 // ---------------------------------------------------------------- furnishings

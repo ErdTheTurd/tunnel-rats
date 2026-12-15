@@ -16,6 +16,7 @@ export class InputManager {
   private flashlightPressed = false;
   private firePressed = false;
   private interactPressed = false;
+  private touchUse = false;
   private jumpPressed = false;
   private stanceDownPressed = false;
   private stanceUpPressed = false;
@@ -180,7 +181,13 @@ export class InputManager {
     });
     bind('btn-clip', () => {
       this.interactPressed = true;
+      this.touchUse = true;
     });
+    for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) {
+      document.getElementById('btn-clip')?.addEventListener(ev, () => {
+        this.touchUse = false;
+      });
+    }
     bind('btn-jump', () => {
       this.jumpPressed = true;
     });
@@ -408,6 +415,7 @@ export class InputManager {
       flashlightPressed: this.flashlightPressed,
       firePressed: this.firePressed,
       interactPressed: this.interactPressed,
+      interactHeld: down('interact') || this.touchUse,
       jumpPressed: this.jumpPressed,
       stanceDownPressed: this.stanceDownPressed,
       stanceUpPressed: this.stanceUpPressed,

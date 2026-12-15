@@ -64,6 +64,7 @@ function heldOnly(frame: InputFrame): InputFrame {
     flashlightPressed: false,
     firePressed: false,
     interactPressed: false,
+    interactHeld: false,
     meleePressed: false,
     shovePressed: false,
     inventoryPressed: false,

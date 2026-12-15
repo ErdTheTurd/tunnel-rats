@@ -1,6 +1,7 @@
 import { seedChains } from './chains';
 import { seedTrapRooms } from './traproom';
 import { seedFurniture } from './furniture';
+import { resetExtraIds, seedDigs, seedExtraEnemies, seedPits, seedSigns, seedTools } from './extras';
 import { PISTOL_AMMO_START } from './constants';
 import { bfsDistances, findPath, makeEnemy } from './levels';
 import { give, take } from './items';
@@ -532,6 +533,16 @@ export function setupMission(state: SimState, id: MissionId, seed: number): Miss
       return nearObj || nearStart || rng() > 0.2;
     });
   }
+
+  // --- pits, digs, signs, gear and the quiet ones ---
+  resetExtraIds();
+  const salted = (salt: number): (() => number) => mulberry32((seed ^ hashString(id) ^ salt) >>> 0);
+  const avoid = [{ level: 0, x: start.x, y: start.y }, { level: exit.level, x: exit.x + 0.5, y: exit.y + 0.5 }, ...ms.objects.map((o) => ({ level: o.level, x: o.x, y: o.y }))];
+  seedPits(state, salted(0x91a1), fromStart, avoid);
+  seedDigs(state, salted(0x5d16), fromStart, avoid);
+  seedTools(state, salted(0x700f), fromStart, avoid);
+  seedSigns(state, salted(0x51c9), fromStart, avoid);
+  seedExtraEnemies(state, salted(0xe4e1), fromStart, { level: 0, x: start.x, y: start.y }, 1 + Math.floor(salted(0xe4e2)() * 2));
 
   // --- kit ---
   const p = state.player;

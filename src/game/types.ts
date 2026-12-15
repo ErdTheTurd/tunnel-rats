@@ -102,7 +102,18 @@ export type SimEvent =
   | { type: 'mission_blast' }
   | { type: 'scene'; scene: 'briefing' | 'descent' | 'end' }
   | { type: 'die' }
-  | { type: 'flashlight_toggle'; on: boolean };
+  | { type: 'flashlight_toggle'; on: boolean }
+  | { type: 'dig'; kind: DigKind; done: boolean }
+  | { type: 'brush'; done: boolean }
+  | { type: 'brush_break' }
+  | { type: 'probe'; found: boolean }
+  | { type: 'pit_fall'; stage: 'drop' | 'land' }
+  | { type: 'wake' }
+  | { type: 'lid_pop' }
+  | { type: 'revive' }
+  | { type: 'down' }
+  | { type: 'whack'; hit: boolean }
+  | { type: 'peer_hurt'; id: string; amount: number };
 
 export type TrapKind =
   | 'tripwire'
@@ -118,9 +129,10 @@ export type TrapKind =
   | 'collapse'
   | 'nail'
   | 'flood';
-export type EnemySound = 'step' | 'scrape' | 'whisper';
+export type EnemySound = 'step' | 'scrape' | 'whisper' | 'snore' | 'breath';
 export type DoorKind = 'hatch' | 'floor' | 'ceiling';
-export type EnemyState = 'patrol' | 'investigate' | 'chase' | 'search' | 'dead';
+export type EnemyState = 'patrol' | 'investigate' | 'chase' | 'search' | 'dead' | 'sleep' | 'waking' | 'hidden' | 'lunge';
+export type EnemyRole = 'patrol' | 'sleeper' | 'ambusher' | 'sentry';
 
 export interface Door {
   id: number;
@@ -200,6 +212,11 @@ export interface Enemy {
   officer?: boolean;
   /** Seconds left reeling from a shove or a punch. */
   stunT?: number;
+  role?: EnemyRole;
+  /** Where a sleeper lies or an ambusher waits. */
+  home?: { x: number; y: number };
+  /** Seconds of torch light on a sleeper's face. */
+  lightT?: number;
 }
 
 export type CellKind = 'wall' | 'floor' | 'exit';
@@ -275,7 +292,9 @@ export type ItemKind =
   | 'mapcase'
   | 'ledger'
   | 'brasskey'
-  | 'note';
+  | 'note'
+  | 'shovel'
+  | 'brush';
 
 /** A thing lying on the floor that E picks up. */
 export interface PickupItem {
@@ -317,7 +336,7 @@ export interface Room {
   y1: number;
 }
 
-export type MeleeKind = 'punch' | 'stab' | 'shove' | 'takedown';
+export type MeleeKind = 'punch' | 'stab' | 'shove' | 'takedown' | 'whack';
 
 export interface MeleeState {
   kind: MeleeKind;
@@ -488,6 +507,40 @@ export interface ListenPoint {
   fired: boolean;
 }
 
+export type DigKind = 'wall' | 'cavein' | 'buried';
+
+/** Something the shovel works on: loose clay in a wall, a cave-in, or a mound with a find under it. */
+export interface Dig {
+  id: number;
+  kind: DigKind;
+  /** Cell. */
+  x: number;
+  y: number;
+  /** 0 untouched .. 1 through. */
+  progress: number;
+  done: boolean;
+  /** What a buried mound gives up. */
+  item?: ItemKind;
+  /** Seconds since the last stroke landed, for the little shake. */
+  hitT: number;
+}
+
+export type SignKind = 'exit' | 'objective' | 'trap' | 'water' | 'store' | 'aid';
+
+/** A board nailed to the tunnel wall. Its marking cannot be read until a brush clears the clay. */
+export interface Sign {
+  id: number;
+  kind: SignKind;
+  /** Where the board hangs, in world units, a hand off the wall. */
+  x: number;
+  y: number;
+  /** Direction the arrow points, in world radians; null for markings without one. */
+  dir: number | null;
+  /** 1 caked .. 0 clean. */
+  dirt: number;
+  read: boolean;
+}
+
 export interface TunnelMap {
   width: number;
   height: number;
@@ -513,6 +566,10 @@ export interface TunnelMap {
   rooms: Room[];
   /** Alternative places the descent can land. */
   entries: { x: number; y: number }[];
+  /** Clay that gives to a shovel, and mounds with something under them. */
+  digs: Dig[];
+  /** Painted markers on the tunnel walls, caked in dirt until brushed. */
+  signs: Sign[];
 }
 
 export interface PlayerState {
@@ -557,9 +614,51 @@ export interface PlayerState {
   /** Seconds since the player last made a loud move; used for stealth. */
   stillT: number;
   noiseT: number;
+  /** The shovel is in hand (V swings it). */
+  shovelOut: boolean;
+  /** Signs the carried brush has cleaned; it snaps at three. */
+  brushUses: number;
+  /** What the player is working at with E held, and for how long. */
+  work: { kind: 'dig' | 'brush'; id: number; t: number } | null;
+  /** Seconds since the brush snapped, for the hand animation. */
+  brushBreakT: number;
+  /** Moving slowly enough to feel the ground. */
+  creeping: boolean;
+  /** Seconds into a fall down a punji pit, or 0. */
+  fallT: number;
+  /** Hurt badly and down: teammates can revive. */
+  downed: boolean;
+  reviveT: number;
+}
+
+/** Another crawler in a co-op run: where they are and what their torch is doing. */
+export interface Peer {
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+  angle: number;
+  level: number;
+  stance: number;
+  flashlightOn: boolean;
+  moving: boolean;
+  hp: number;
+  downed: boolean;
+  /** Seconds standing still, for the same stealth rules as the local player. */
+  stillT: number;
+  /** Where the last snapshot said they were; x and y ease toward it. */
+  tx: number;
+  ty: number;
+  tangle: number;
+  /** Seconds of revive work done on them, 0..1. */
+  revive: number;
+  /** Seconds since we last heard from them. */
+  age: number;
 }
 
 export interface SimState {
+  /** Other players in a co-op run. */
+  peers: Peer[];
   mode: ScreenMode;
   map: TunnelMap;
   levels: TunnelMap[];
@@ -624,6 +723,8 @@ export interface InputFrame {
   flashlightPressed: boolean;
   firePressed: boolean;
   interactPressed: boolean;
+  /** E is held down (digging, brushing, reviving). */
+  interactHeld?: boolean;
   /** V: strike (punch, or the knife if you carry one; a takedown from behind). */
   meleePressed?: boolean;
   /** G: shove. */

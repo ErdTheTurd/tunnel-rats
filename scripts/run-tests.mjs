@@ -412,13 +412,13 @@ const run = (g, n, input = {}) => {
   g.player.y = pj.y + 0.8;
   g.player.angle = -Math.PI / 2;
   g.player.flashlightOn = true;
-  run(g, 2);
-  check('punji cover is noticed when you approach it lit', pj.noticed, pj);
+  for (let i = 0; i < 400 && !pj.noticed; i++) run(g, 2, { forward: 0.5 });
+  check('punji cover is noticed when you creep up to it lit', pj.noticed && pj.armed, pj);
   g.player.x = pj.x;
   g.player.y = pj.y;
-  run(g, 1);
+  run(g, 150);
   const ev = drainEvents(g);
-  check('stepping on punji cover hurts (not instantly fatal)', !pj.armed && g.player.health < 1 && g.player.health > 0 && types(ev).includes('blast'), g.player.health);
+  check('stepping on punji cover drops you onto the spikes and hurts (not instantly fatal)', !pj.armed && g.player.health < 1 && g.player.health > 0 && types(ev).includes('pit_fall'), g.player.health);
   const gr = createSim(true);
   startMission(gr);
   const gt = gr.map.traps.find((t) => t.kind === 'grenade');
@@ -1273,7 +1273,7 @@ function lone(lvl = 1, idx = 0) {
       }
       const ex = exitOf(g);
       if (d[ex.m.level][Math.floor(ex.y) * ex.m.width + Math.floor(ex.x)] < 0) allReach = false;
-      if (g.levels.flatMap((l) => l.enemies).length !== def.enemies) counts = false;
+      if (g.levels.flatMap((l) => l.enemies).filter((e) => e.variant < 5).length !== def.enemies) counts = false;
       for (const o of g.mission.objects) if (id !== 'map_network' && id !== 'hospital_intel' && o.kind !== 'charge' && !def.levels.includes(o.level)) levelsOk = false;
       if (g.map.level !== 0 || Math.hypot(g.player.x - g.levels[0].spawnX, g.player.y - g.levels[0].spawnY) > 0.01) ok = false;
     }

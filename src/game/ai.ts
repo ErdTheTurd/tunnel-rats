@@ -4,8 +4,34 @@ import type { Enemy, EnemyState, SimEvent, SimState, TunnelMap } from './types';
 
 export interface AiHooks {
   push(e: SimEvent): void;
-  hurt(amount: number, cause: string): void;
+  hurt(amount: number, cause: string, peer?: string): void;
   noise(x: number, y: number, r: number): void;
+}
+
+/** Who a hunter is paying attention to: the local player, or a teammate in a co-op run. */
+interface Actor {
+  x: number;
+  y: number;
+  angle: number;
+  flashlightOn: boolean;
+  stillT: number;
+  peer?: string;
+}
+
+function nearestActor(state: SimState, e: Enemy): Actor {
+  const local = state.player;
+  let best: Actor = local;
+  if (!state.peers.length) return best;
+  let bd = local.downed ? Infinity : Math.hypot(local.x - e.x, local.y - e.y);
+  for (const q of state.peers) {
+    if (q.downed || q.level !== state.map.level) continue;
+    const d = Math.hypot(q.x - e.x, q.y - e.y);
+    if (d < bd) {
+      bd = d;
+      best = { x: q.x, y: q.y, angle: q.angle, flashlightOn: q.flashlightOn, stillT: q.stillT, peer: q.id };
+    }
+  }
+  return best;
 }
 
 export const ENEMY_SPEED = { patrol: 0.36, investigate: 0.5, chase: 0.6, search: 0.3 } as const;
@@ -124,8 +150,81 @@ function goTo(map: TunnelMap, e: Enemy, x: number, y: number, speed: number, dt:
   return followPath(map, e, speed, dt, hooks);
 }
 
+const WAKE_TIME = 1.1;
+const AMBUSH_RANGE = 1.15;
+const LUNGE_TIME = 0.45;
+const SLEEP_LIGHT_TIME = 2.6;
+
+/** Sleepers breathe in the dark, ambushers wait in their hole; both give a sound before they move. */
+function updateHidden(state: SimState, e: Enemy, dt: number, hooks: AiHooks): void {
+  const actor = nearestActor(state, e);
+  const d = Math.hypot(actor.x - e.x, actor.y - e.y);
+  const los = hasLOS(state.map, e.x, e.y, actor.x, actor.y);
+  e.moving = false;
+  e.seesPlayer = false;
+  e.voiceT -= dt;
+  if (e.state === 'sleep') {
+    e.alert = 0;
+    // A torch held on the face wakes him slowly.
+    const toward = Math.abs(angleDiff(Math.atan2(e.y - actor.y, e.x - actor.x), actor.angle)) < 0.5;
+    if (actor.flashlightOn && los && d < 4.5 && toward) e.lightT = (e.lightT ?? 0) + dt;
+    else e.lightT = Math.max(0, (e.lightT ?? 0) - dt * 0.5);
+    if ((e.lightT ?? 0) > SLEEP_LIGHT_TIME || (los && d < 0.55 && actor.stillT < 0.1)) wake(state, e, actor, hooks);
+    if (e.voiceT <= 0) {
+      e.voiceT = 2.6 + (e.id % 3) * 0.4;
+      const s = stereo(state, e);
+      if (s.vol > 0.02) hooks.push({ type: 'enemy_sound', kind: 'snore', ...s });
+    }
+    return;
+  }
+  if (e.state === 'waking') {
+    e.stateT += dt;
+    e.alert = 0.6;
+    if (e.stateT >= WAKE_TIME) {
+      setState(e, 'investigate');
+      e.target = e.target ?? { x: actor.x, y: actor.y };
+    }
+    return;
+  }
+  if (e.state === 'hidden') {
+    e.alert = 0;
+    if (e.voiceT <= 0) {
+      e.voiceT = 3.2 + (e.id % 3) * 0.6;
+      const s = stereo(state, e);
+      if (s.vol > 0.02 && d < 6) hooks.push({ type: 'enemy_sound', kind: 'breath', ...s });
+    }
+    if (los && d < AMBUSH_RANGE) {
+      e.state = 'lunge';
+      e.stateT = 0;
+      e.facing = Math.atan2(actor.y - e.y, actor.x - e.x);
+      hooks.push({ type: 'lid_pop' });
+      hooks.noise(e.x, e.y, 5);
+    }
+    return;
+  }
+  e.stateT += dt;
+  e.alert = 1;
+  e.facing = Math.atan2(actor.y - e.y, actor.x - e.x);
+  if (e.stateT >= LUNGE_TIME) {
+    e.target = { x: actor.x, y: actor.y };
+    setState(e, 'chase');
+    e.windup = 0.35;
+    e.role = 'patrol';
+  }
+}
+
+function wake(state: SimState, e: Enemy, actor: Actor, hooks: AiHooks): void {
+  e.state = 'waking';
+  e.stateT = 0;
+  e.lightT = 0;
+  e.target = { x: actor.x, y: actor.y };
+  hooks.push({ type: 'wake' });
+  const s = stereo(state, e);
+  if (s.vol > 0.02) hooks.push({ type: 'enemy_sound', kind: 'whisper', ...s });
+}
+
 export function updateEnemies(state: SimState, dt: number, hooks: AiHooks): void {
-  const { map, player } = state;
+  const { map } = state;
   for (const e of map.enemies) {
     if (e.state === 'dead') {
       e.deadT += dt;
@@ -139,6 +238,11 @@ export function updateEnemies(state: SimState, dt: number, hooks: AiHooks): void
       e.windup = 0;
       continue;
     }
+    if (e.state === 'sleep' || e.state === 'waking' || e.state === 'hidden' || e.state === 'lunge') {
+      updateHidden(state, e, dt, hooks);
+      continue;
+    }
+    const player = nearestActor(state, e);
     e.repathT -= dt;
     const dx = player.x - e.x;
     const dy = player.y - e.y;
@@ -244,7 +348,7 @@ export function updateEnemies(state: SimState, dt: number, hooks: AiHooks): void
         e.attackCd = 1.4;
         if (d < MELEE_RANGE + 0.12 && los) {
           hooks.push({ type: 'melee_hit' });
-          hooks.hurt(MELEE_DAMAGE, 'KNIFE ATTACK.');
+          hooks.hurt(MELEE_DAMAGE, 'KNIFE ATTACK.', player.peer);
         }
       }
     }
@@ -284,7 +388,14 @@ export function alertEnemies(
     const d = dist[Math.floor(e.y) * map.width + Math.floor(e.x)]!;
     if (d < 0 || d > radius) continue;
     if (e.state === 'chase' && e.seesPlayer) continue;
+    if (e.state === 'hidden' || e.state === 'lunge' || e.state === 'waking') continue;
     e.target = { x, y };
+    if (e.state === 'sleep') {
+      e.state = 'waking';
+      e.stateT = 0;
+      e.lightT = 0;
+      continue;
+    }
     if (e.state === 'chase') {
       e.path = [];
       continue;

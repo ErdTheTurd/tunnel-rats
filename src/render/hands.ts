@@ -13,7 +13,7 @@ export const HAND_H = 100;
 type Fn = (u: number, v: number) => string | null;
 
 /** Paint a layer in a frame rotated by `rot` about (ox, oy). u runs across, v runs up the held object. */
-function layer(c: Canvas, ox: number, oy: number, rot: number, fn: Fn): void {
+export function layer(c: Canvas, ox: number, oy: number, rot: number, fn: Fn): void {
   const cs = Math.cos(rot);
   const sn = Math.sin(rot);
   for (let y = 0; y < c.h; y++) {
@@ -26,7 +26,7 @@ function layer(c: Canvas, ox: number, oy: number, rot: number, fn: Fn): void {
   }
 }
 
-function segDist(u: number, v: number, u0: number, v0: number, u1: number, v1: number): number {
+export function segDist(u: number, v: number, u0: number, v0: number, u1: number, v1: number): number {
   const du = u1 - u0;
   const dv = v1 - v0;
   const t = Math.max(0, Math.min(1, ((u - u0) * du + (v - v0) * dv) / (du * du + dv * dv || 1)));
@@ -39,7 +39,7 @@ function hash(n: number): number {
 }
 
 /** Forearm: skin to the cuff, then a rolled olive sleeve with folds, down off the bottom of the sprite. */
-function forearm(c: Canvas, wx: number, wy: number, bx: number, by: number, skinLen: number): void {
+export function forearm(c: Canvas, wx: number, wy: number, bx: number, by: number, skinLen: number): void {
   const dx = bx - wx;
   const dy = by - wy;
   const len = Math.hypot(dx, dy);
@@ -83,7 +83,7 @@ function forearm(c: Canvas, wx: number, wy: number, bx: number, by: number, skin
   }
 }
 
-function finger(u: number, v: number, u0: number, v0: number, u1: number, v1: number, r: number, light = 'k'): string | null {
+export function finger(u: number, v: number, u0: number, v0: number, u1: number, v1: number, r: number, light = 'k'): string | null {
   const d = segDist(u, v, u0, v0, u1, v1);
   if (d > r) return null;
   if (d > r - 0.9) return 'K';
@@ -95,7 +95,7 @@ function finger(u: number, v: number, u0: number, v0: number, u1: number, v1: nu
 }
 
 /** Back of the hand with tendons and four knuckle bumps. */
-function backOfHand(u: number, v: number, cu: number, cv: number, rx: number, ry: number): string | null {
+export function backOfHand(u: number, v: number, cu: number, cv: number, rx: number, ry: number): string | null {
   const a = Math.abs((u - cu) / rx) ** 2.5 + Math.abs((v - cv) / ry) ** 2.5;
   if (a > 1) return null;
   let col = 'k';
@@ -356,6 +356,92 @@ function mirror(bm: Bitmap): Bitmap {
   return { w: bm.w, h: bm.h, px };
 }
 
+
+/** A long-handled spade held in a forward grip: ash handle, a steel blade with a centre rib, the hand wrapped low. */
+export function buildShovelHand(p: StrikePose): Bitmap {
+  const c = new Canvas(HAND_W, HAND_H);
+  forearm(c, p.gx - 1, p.gy - 9 * p.sc, p.ex, HAND_H + 4, 22);
+  const top = 34;
+  layer(c, p.gx, p.gy, p.rot, sized((u, v) => {
+    if (v > -14 && v < top && Math.abs(u) < 1.9) {
+      let col = 'b';
+      if (u < -0.8) col = 'a';
+      else if (u > 0.8) col = 'd';
+      if (Math.floor(v + 40) % 11 === 0) col = 'c';
+      return col;
+    }
+    if (v >= top - 1 && v < top + 18) {
+      const k = (v - top) / 17;
+      if (k < 0) return Math.abs(u) < 3.4 ? 'M' : null;
+      const hw = k < 0.3 ? 3 + (k / 0.3) * 4 : 7 * Math.max(0, 1 - ((k - 0.3) / 0.7) ** 2.3);
+      if (Math.abs(u) <= hw) {
+        if (Math.abs(u) < 0.6) return 'M';
+        if (u < -hw * 0.45) return 'N';
+        if (u > hw * 0.55) return 'm';
+        return 'n';
+      }
+    }
+    return null;
+  }, p.sc));
+  layer(c, p.gx, p.gy, p.rot, sized((u, v) => {
+    for (let i = 0; i < 4; i++) {
+      const fv = 4.6 - i * 4.4;
+      const f = finger(u, v, -6, fv, -13.5 + i * 0.4, fv - 1.3, 2.7);
+      if (f) return f;
+    }
+    return null;
+  }, p.sc));
+  layer(c, p.gx, p.gy, p.rot, sized((u, v) => backOfHand(u, v, 0, -3, 12.4, 10.8), p.sc));
+  layer(c, p.gx, p.gy, p.rot, sized((u, v) => {
+    const d = segDist(u, v, 9.5, -7, 7.5, 2);
+    if (d < 3.1) return d > 2.2 ? 'K' : 'k';
+    return null;
+  }, p.sc));
+  c.ink();
+  return c.toBitmap();
+}
+
+/** A scrub brush pinched in the fingers: short wooden back, a block of coarse bristles pointing out. */
+export function buildBrushHand(p: StrikePose): Bitmap {
+  const c = new Canvas(HAND_W, HAND_H);
+  forearm(c, p.gx - 1, p.gy - 9 * p.sc, p.ex, HAND_H + 4, 22);
+  layer(c, p.gx, p.gy, p.rot, sized((u, v) => {
+    if (v > 6 && v < 17 && Math.abs(u) < 5.4 - (v - 6) * 0.05) {
+      let col = 'b';
+      if (u < -3.2) col = 'a';
+      else if (u > 3) col = 'd';
+      if (v > 15) col = 'c';
+      return col;
+    }
+    if (v >= 17 && v < 30 && Math.abs(u) < 5.9) {
+      const k = (v - 17) / 13;
+      const strand = Math.floor((u + 6) * 1.1) % 2 === 0;
+      let col = strand ? 'q' : 'Q';
+      if (k > 0.7) col = strand ? 'u' : 'q';
+      if (((Math.floor(v) * 7 + Math.floor(u * 3)) & 7) === 0) col = 'Q';
+      if (k > 0.92 && ((Math.floor(u * 2) & 1) === 0)) return null;
+      return col;
+    }
+    return null;
+  }, p.sc));
+  layer(c, p.gx, p.gy, p.rot, sized((u, v) => {
+    for (let i = 0; i < 4; i++) {
+      const fv = 6 - i * 3.6;
+      const f = finger(u, v, -5, fv, -12.5 + i * 0.4, fv - 1.3, 2.5);
+      if (f) return f;
+    }
+    return null;
+  }, p.sc));
+  layer(c, p.gx, p.gy, p.rot, sized((u, v) => backOfHand(u, v, 0, -3, 12.4, 10.8), p.sc));
+  layer(c, p.gx, p.gy, p.rot, sized((u, v) => {
+    const d = segDist(u, v, 9, -7, 6, 6);
+    if (d < 3 ) return d > 2.1 ? 'K' : 'k';
+    return null;
+  }, p.sc));
+  c.ink();
+  return c.toBitmap();
+}
+
 export interface MeleeBeat {
   /** Progress through the swing, 0..1, at which this frame begins. */
   from: number;
@@ -373,7 +459,10 @@ const knife = (p: StrikePose): Bitmap => buildKnifeHand(p);
 const palm = (p: StrikePose): Bitmap => buildPalmHand(p);
 
 /** The hand-made beats of each blow. The pistol hand is the one that swings; the torch hand stays put. */
-export const MELEE_BEATS: Record<'punch' | 'stab' | 'shove' | 'takedown', MeleeBeat[]> = {
+const shovel = (p: StrikePose): Bitmap => buildShovelHand(p);
+const brush = (p: StrikePose): Bitmap => buildBrushHand(p);
+
+export const MELEE_BEATS: Record<'punch' | 'stab' | 'shove' | 'takedown' | 'whack', MeleeBeat[]> = {
   punch: [
     { from: 0, left: fist({ gx: 24, gy: 80, rot: 0.55, sc: 0.8, ex: 6 }), lx: 0, ly: 0, rx: 0, ry: 1 },
     { from: 0.2, left: fist({ gx: 27, gy: 84, rot: 0.7, sc: 0.78, ex: 2 }), lx: 0, ly: 0, rx: 0, ry: 2 },
@@ -397,6 +486,13 @@ export const MELEE_BEATS: Record<'punch' | 'stab' | 'shove' | 'takedown', MeleeB
       { from: 0.74, left: l({ gx: 31, gy: 62, rot: 0.2, sc: 1, ex: 10 }), right: mirror(l({ gx: 31, gy: 62, rot: 0.2, sc: 1, ex: 10 })), lx: 14, ly: -4, rx: -14, ry: -4 },
     ] as MeleeBeat[];
   })(),
+  whack: [
+    { from: 0, left: shovel({ gx: 24, gy: 82, rot: -0.1, sc: 0.82, ex: 6 }), lx: 0, ly: 0, rx: 0, ry: 1 },
+    { from: 0.2, left: shovel({ gx: 20, gy: 90, rot: -0.55, sc: 0.8, ex: 2 }), lx: -2, ly: 2, rx: 0, ry: 2 },
+    { from: 0.42, left: shovel({ gx: 30, gy: 66, rot: 0.2, sc: 1.1, ex: 18 }), lx: 14, ly: -16, rx: 0, ry: 1 },
+    { from: 0.6, left: shovel({ gx: 36, gy: 54, rot: 0.95, sc: 1.2, ex: 22 }), lx: 30, ly: -2, rx: 0, ry: 0 },
+    { from: 0.8, left: shovel({ gx: 30, gy: 66, rot: 0.5, sc: 0.95, ex: 12 }), lx: 12, ly: 4, rx: 0, ry: 0 },
+  ],
   takedown: [
     { from: 0, left: palm({ gx: 32, gy: 60, rot: 0.1, sc: 1, ex: 10 }), right: knife({ gx: 32, gy: 74, rot: -0.2, sc: 0.85, ex: 52 }), lx: 40, ly: -14, rx: -2, ry: 4 },
     { from: 0.3, left: palm({ gx: 32, gy: 48, rot: 0.02, sc: 1.4, ex: 10 }), right: knife({ gx: 32, gy: 74, rot: -0.2, sc: 0.85, ex: 52 }), lx: 52, ly: -26, rx: -2, ry: 4 },
@@ -404,6 +500,23 @@ export const MELEE_BEATS: Record<'punch' | 'stab' | 'shove' | 'takedown', MeleeB
     { from: 0.7, left: palm({ gx: 32, gy: 52, rot: 0.06, sc: 1.3, ex: 10 }), right: knife({ gx: 31, gy: 64, rot: -0.25, sc: 1, ex: 52 }), lx: 48, ly: -20, rx: -4, ry: 0 },
   ],
 };
+
+/** Shovel in the carry, and the digging stroke: lift, high, plunge, pull. */
+export const SHOVEL_CARRY = shovel({ gx: 28, gy: 80, rot: 0.34, sc: 0.8, ex: 6 });
+export const DIG_FRAMES: { bm: Bitmap; lx: number; ly: number }[] = [
+  { bm: shovel({ gx: 28, gy: 76, rot: 0.3, sc: 0.85, ex: 6 }), lx: 6, ly: -4 },
+  { bm: shovel({ gx: 26, gy: 86, rot: -0.1, sc: 0.85, ex: 4 }), lx: 6, ly: -14 },
+  { bm: shovel({ gx: 34, gy: 60, rot: 0.55, sc: 1.1, ex: 18 }), lx: 20, ly: 6 },
+  { bm: shovel({ gx: 32, gy: 70, rot: 0.42, sc: 0.95, ex: 12 }), lx: 12, ly: 4 },
+];
+/** Brush strokes back and forth across a sign. */
+export const BRUSH_FRAMES: { bm: Bitmap; lx: number; ly: number }[] = [
+  { bm: brush({ gx: 34, gy: 70, rot: -0.35, sc: 0.95, ex: 14 }), lx: 18, ly: -14 },
+  { bm: brush({ gx: 34, gy: 68, rot: -0.1, sc: 0.95, ex: 14 }), lx: 26, ly: -16 },
+  { bm: brush({ gx: 34, gy: 70, rot: 0.2, sc: 0.95, ex: 14 }), lx: 34, ly: -14 },
+  { bm: brush({ gx: 34, gy: 68, rot: -0.1, sc: 0.95, ex: 14 }), lx: 26, ly: -16 },
+];
+export const BRUSH_CARRY = brush({ gx: 30, gy: 78, rot: 0.2, sc: 0.8, ex: 8 });
 
 /** The beat on show for a given progress. */
 export function meleeBeat(kind: keyof typeof MELEE_BEATS, progress: number): MeleeBeat {
