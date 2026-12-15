@@ -404,3 +404,36 @@ export function alertEnemies(
     e.path = [];
   }
 }
+
+/** A guest does not think for the hunters: it eases them toward what the host said and gives them their sounds. */
+export function updateEnemiesGuest(state: SimState, dt: number): void {
+  const { map, player } = state;
+  for (const e of map.enemies) {
+    if (e.state === 'dead') {
+      e.deadT += dt;
+      continue;
+    }
+    e.hitFlash = Math.max(0, e.hitFlash - dt);
+    if (e.nx !== undefined && e.ny !== undefined) {
+      const k = Math.min(1, dt * 10);
+      e.x += (e.nx - e.x) * k;
+      e.y += (e.ny - e.y) * k;
+    }
+    if (e.moving) e.walkPhase += dt * (e.state === 'chase' ? 7 : 4.6);
+    const d = Math.hypot(player.x - e.x, player.y - e.y);
+    if (d > 11) continue;
+    e.stepT -= dt;
+    if (e.moving && e.stepT <= 0) {
+      e.stepT = e.state === 'chase' ? 0.38 : 0.66;
+      const s = stereo(state, e);
+      if (s.vol > 0.02) state.events.push({ type: 'enemy_sound', kind: 'step', ...s });
+    }
+    e.voiceT -= dt;
+    if (e.voiceT <= 0) {
+      const s = stereo(state, e);
+      const kind = e.state === 'sleep' ? 'snore' : e.state === 'hidden' ? 'breath' : e.state === 'chase' || e.state === 'investigate' || e.state === 'search' ? 'whisper' : 'scrape';
+      e.voiceT = kind === 'snore' ? 2.6 : kind === 'breath' ? 3.2 : kind === 'whisper' ? 2.4 : 4 + (e.id % 4);
+      if (s.vol > 0.02 && (kind !== 'breath' || d < 6)) state.events.push({ type: 'enemy_sound', kind, ...s });
+    }
+  }
+}

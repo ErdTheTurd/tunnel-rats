@@ -1131,7 +1131,7 @@ export class Renderer {
     if (!beat) {
       const wk = player.work;
       if (wk && wk.kind === 'brush') tool = BRUSH_FRAMES[Math.floor(wk.t / 0.28) % BRUSH_FRAMES.length]!;
-      else if (wk) tool = DIG_FRAMES[Math.floor(((wk.t % 0.9) / 0.9) * DIG_FRAMES.length) % DIG_FRAMES.length]!;
+      else if (wk && wk.kind === 'dig') tool = DIG_FRAMES[Math.floor(((wk.t % 0.9) / 0.9) * DIG_FRAMES.length) % DIG_FRAMES.length]!;
       else if (player.shovelOut && player.reachT <= 0) tool = { bm: SHOVEL_CARRY, lx: 0, ly: 0 };
     }
     if (beat?.left || tool) {

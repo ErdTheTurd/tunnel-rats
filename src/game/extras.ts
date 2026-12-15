@@ -118,8 +118,8 @@ function addDig(m: TunnelMap, kind: Dig['kind'], x: number, y: number, item?: It
 }
 
 let itemSeq = 5000;
-export function addItem(m: TunnelMap, kind: ItemKind, x: number, y: number): PickupItem {
-  const it: PickupItem = { id: itemSeq++, kind, x, y, taken: false };
+export function addItem(m: TunnelMap, kind: ItemKind, x: number, y: number, id?: number): PickupItem {
+  const it: PickupItem = { id: id ?? itemSeq++, kind, x, y, taken: false };
   m.items.push(it);
   return it;
 }

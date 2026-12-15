@@ -1,6 +1,6 @@
 import { count, take } from './items';
 import { SIGN_TEXT, addItem } from './extras';
-import type { Dig, Sign, SimEvent, SimState } from './types';
+import type { Dig, Peer, Sign, SimEvent, SimState, TunnelMap } from './types';
 
 export const DIG_TIME = { wall: 4.5, cavein: 6, buried: 2.2 } as const;
 export const DIG_STROKE = 0.9;
@@ -19,8 +19,9 @@ export interface ToolHooks {
 }
 
 export interface WorkTarget {
-  kind: 'dig' | 'brush';
+  kind: 'dig' | 'brush' | 'revive';
   id: number;
+  peer?: Peer;
   x: number;
   y: number;
   /** The player carries what the job needs. */
@@ -43,6 +44,18 @@ export function workTarget(state: SimState): WorkTarget | null {
   const { player: p, map } = state;
   let best: WorkTarget | null = null;
   let bestScore = Infinity;
+  if (!p.downed) {
+    for (let i = 0; i < state.peers.length; i++) {
+      const q = state.peers[i]!;
+      if (!q.downed || q.level !== map.level) continue;
+      const dist = Math.hypot(q.x - p.x, q.y - p.y);
+      if (dist < 1.3 && dist < bestScore) {
+        bestScore = dist;
+        best = { kind: 'revive', id: i, x: q.x, y: q.y, have: true, peer: q };
+      }
+    }
+    if (best) return best;
+  }
   for (const d of map.digs) {
     if (d.done) continue;
     const cx = d.x + 0.5;
@@ -77,6 +90,7 @@ export function workTarget(state: SimState): WorkTarget | null {
 export function workPrompt(state: SimState): { key: string; text: string } | null {
   const t = workTarget(state);
   if (!t) return null;
+  if (t.kind === 'revive') return { key: 'HOLD E', text: `REVIVE ${t.peer!.name}` };
   if (t.kind === 'brush') return t.have ? { key: 'HOLD E', text: 'BRUSH SIGN' } : { key: 'E', text: 'CAKED IN DIRT. NEED BRUSH' };
   const d = t.dig!;
   if (!t.have) return { key: 'E', text: d.kind === 'cavein' ? 'CAVE-IN. NEED SHOVEL' : d.kind === 'buried' ? 'MOUND. NEED SHOVEL' : 'LOOSE CLAY. NEED SHOVEL' };
@@ -120,30 +134,34 @@ export function signReadout(state: SimState): { sign: Sign; mark: string; hint: 
   return { sign: best, mark: t.mark, hint: t.hint, rel };
 }
 
-function finishDig(state: SimState, d: Dig, h: ToolHooks): void {
-  const map = state.map;
+/** What a finished dig does to the map: the clay becomes floor, or the mound gives up what is under it. */
+export function openDig(map: TunnelMap, d: Dig): void {
   d.done = true;
   d.progress = 1;
   if (d.kind === 'buried') {
-    if (d.item) addItem(map, d.item, d.x + 0.5, d.y + 0.5);
-    h.say('SOMETHING UNDER THE DIRT.', 3);
-  } else {
-    const i = d.y * map.width + d.x;
-    let f = 0;
-    let n = 0;
-    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-      const j = (d.y + dy) * map.width + d.x + dx;
-      if (map.cells[j] === 'floor') {
-        f += map.floorZ[j]!;
-        n++;
-      }
-    }
-    map.cells[i] = 'floor';
-    map.floorZ[i] = n ? f / n : map.floorZ[i]!;
-    map.ceilZ[i] = map.floorZ[i]! + 0.52;
-    map.wallTex[i] = 0;
-    h.say(d.kind === 'cavein' ? 'CAVE-IN CLEARED.' : 'THROUGH.', 3);
+    if (d.item && !map.items.some((i) => i.id === 9000 + d.id)) addItem(map, d.item, d.x + 0.5, d.y + 0.5, 9000 + d.id);
+    return;
   }
+  const i = d.y * map.width + d.x;
+  let f = 0;
+  let n = 0;
+  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+    const j = (d.y + dy) * map.width + d.x + dx;
+    if (map.cells[j] === 'floor') {
+      f += map.floorZ[j]!;
+      n++;
+    }
+  }
+  map.cells[i] = 'floor';
+  map.floorZ[i] = n ? f / n : map.floorZ[i]!;
+  map.ceilZ[i] = map.floorZ[i]! + 0.52;
+  map.wallTex[i] = 0;
+}
+
+function finishDig(state: SimState, d: Dig, h: ToolHooks): void {
+  openDig(state.map, d);
+  if (d.kind === 'buried') h.say('SOMETHING UNDER THE DIRT.', 3);
+  else h.say(d.kind === 'cavein' ? 'CAVE-IN CLEARED.' : 'THROUGH.', 3);
   h.push({ type: 'dig', kind: d.kind, done: true });
   h.noise(d.x + 0.5, d.y + 0.5, DIG_NOISE[d.kind] + 1);
 }
@@ -164,6 +182,16 @@ export function updateWork(state: SimState, held: boolean, dt: number, h: ToolHo
   if (!p.work || p.work.kind !== t.kind || p.work.id !== t.id) p.work = { kind: t.kind, id: t.id, t: 0 };
   const before = p.work.t;
   p.work.t += dt;
+  if (t.kind === 'revive') {
+    const q = t.peer!;
+    q.revive = Math.min(1, q.revive + dt / 3);
+    if (q.revive >= 1) {
+      q.downed = false;
+      h.push({ type: 'revive' });
+      h.say(`${q.name} IS UP.`, 3);
+    }
+    return true;
+  }
   if (t.kind === 'dig') {
     const d = t.dig!;
     d.progress = Math.min(1, d.progress + dt / DIG_TIME[d.kind]);
@@ -228,6 +256,7 @@ export function probe(state: SimState, h: ToolHooks): boolean {
 export function workProgress(state: SimState): number {
   const t = workTarget(state);
   if (!t || !state.player.work) return 0;
+  if (t.kind === 'revive') return t.peer!.revive;
   if (t.kind === 'dig') return t.dig!.progress;
   return 1 - t.sign!.dirt;
 }

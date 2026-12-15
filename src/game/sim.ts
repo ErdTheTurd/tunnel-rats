@@ -21,7 +21,7 @@ import {
 } from './constants';
 import { exitAllowed, missionInteract, drawMission, setupMission, updateMission, type MissionHooks } from './missions';
 import { mulberry32 } from './rng';
-import { alertEnemies, enemyStereo, updateEnemies, type AiHooks } from './ai';
+import { alertEnemies, enemyStereo, updateEnemies, updateEnemiesGuest, type AiHooks } from './ai';
 import { bfsDistances, createLevels } from './levels';
 import { clearanceAt, floorAt, isExit, isSolid, maxStanceAt } from './map';
 import { briefTimeline } from './cutscene';
@@ -72,6 +72,7 @@ function freshPlayer(map: TunnelMap): PlayerState {
     fallT: 0,
     downed: false,
     reviveT: 0,
+    downedT: 0,
     creeping: false,
   };
 }
@@ -102,6 +103,7 @@ export function createSim(reducedMotion = false): SimState {
     enemiesKilled: 0,
     noises: [],
     peers: [],
+    coop: null,
     mission: null,
     lastMission: null,
     sceneT: 0,
@@ -165,6 +167,31 @@ export function startMission(state: SimState, opts: StartOptions = {}): void {
   state.invSel = 0;
   if (opts.mission) setupMission(state, opts.mission, opts.seed ?? 1);
   push(state, { type: 'flashlight_toggle', on: true });
+}
+
+/** A shared run: every client is handed the same mission and seed, so the tunnels come out identical. */
+export function startCoopRun(state: SimState, mission: MissionId, seed: number): void {
+  startMission(state, { mission, seed });
+  state.lastMission = mission;
+  state.runSeed = seed;
+  state.mode = 'briefing';
+  state.sceneT = 0;
+  state.events.push({ type: 'scene', scene: 'briefing' });
+}
+
+/** A teammate's hands got to us: progress 0..1 on the revive. */
+export function applyRevive(state: SimState, progress: number): void {
+  const p = state.player;
+  if (!p.downed) return;
+  p.reviveT = progress;
+  if (progress >= 1) {
+    p.downed = false;
+    p.downedT = 0;
+    p.reviveT = 0;
+    p.health = 0.35;
+    push(state, { type: 'revive' });
+    say(state, 'BACK UP.', 3);
+  }
 }
 
 /** Title to briefing: draws the mission, builds its layout from the seed and starts the cutscene. */
@@ -258,25 +285,39 @@ export function makeNoise(state: SimState, x: number, y: number, radius: number)
   const { map } = state;
   state.noises.push({ x, y, r: radius, t: 0 });
   if (state.noises.length > 8) state.noises.shift();
+  if (state.coop?.role === 'guest') push(state, { type: 'noise_out', level: map.level, x, y, r: radius });
   if (!map.enemies.length) return;
   const dist = bfsDistances(map, Math.floor(x), Math.floor(y), Math.ceil(radius));
   alertEnemies(state, x, y, radius, dist);
 }
 
-function hurtPlayer(state: SimState, amount: number, cause: string): void {
+export function hurtPlayer(state: SimState, amount: number, cause: string): void {
   const p = state.player;
   if (state.mode !== 'playing' || amount <= 0) return;
   p.health = Math.max(0, p.health - amount);
   state.flash = Math.max(state.flash, Math.min(0.7, amount));
   state.shake = Math.max(state.shake, Math.min(1, amount + 0.2));
   push(state, { type: 'hurt' });
-  if (p.health <= 0) {
-    state.mode = 'dead';
-    state.died = true;
-    state.deadT = 0;
-    state.deathCause = cause;
-    push(state, { type: 'die' });
+  if (p.health <= 0 && state.coop && !p.downed && state.peers.some((q) => !q.downed)) {
+    p.downed = true;
+    p.downedT = 0;
+    p.reviveT = 0;
+    p.work = null;
+    p.health = 0.001;
+    push(state, { type: 'down' });
+    say(state, 'DOWN. WAIT FOR HELP.', 6);
+    return;
   }
+  if (p.health <= 0) killPlayer(state, cause);
+}
+
+function killPlayer(state: SimState, cause: string): void {
+  state.player.downed = false;
+  state.mode = 'dead';
+  state.died = true;
+  state.deadT = 0;
+  state.deathCause = cause;
+  push(state, { type: 'die' });
 }
 
 const toolHooks = (state: SimState): ToolHooks => ({
@@ -1024,6 +1065,13 @@ export function stepSim(state: SimState, input: InputFrame, dt = DT): void {
     state.reading = null;
     input = { ...input, interactPressed: false, inventoryPressed: false };
   }
+  if (p.downed) {
+    p.downedT += dt;
+    if (!state.peers.some((q) => !q.downed)) killPlayer(state, 'NO ONE LEFT.');
+    else if (p.downedT > 45) killPlayer(state, 'BLED OUT.');
+    input = { ...input, firePressed: false, meleePressed: false, shovePressed: false, interactPressed: false, jumpPressed: false, inventoryPressed: false };
+  }
+  if (state.mode !== 'playing') return;
   const benchWas = !!state.bench;
   const hp0 = p.health;
   if (state.bench) stepBench(state, input, dt, benchHooks(state));
@@ -1170,7 +1218,10 @@ export function stepSim(state: SimState, input: InputFrame, dt = DT): void {
   updateDoors(state, dt);
   if (state.mode === 'playing') updateTrapRooms(state, dt, trapHooks(state));
   updateListen(state);
-  if (state.mode === 'playing') updateEnemies(state, dt, hooks(state));
+  if (state.mode === 'playing') {
+    if (state.coop?.role === 'guest') updateEnemiesGuest(state, dt);
+    else updateEnemies(state, dt, hooks(state));
+  }
   void FLASHLIGHT_RANGE;
 
   if (state.mode === 'playing') updateMission(state, dt, missionHooks(state));

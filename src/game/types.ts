@@ -113,7 +113,8 @@ export type SimEvent =
   | { type: 'revive' }
   | { type: 'down' }
   | { type: 'whack'; hit: boolean }
-  | { type: 'peer_hurt'; id: string; amount: number };
+  | { type: 'peer_hurt'; id: string; amount: number }
+  | { type: 'noise_out'; level: number; x: number; y: number; r: number };
 
 export type TrapKind =
   | 'tripwire'
@@ -217,6 +218,9 @@ export interface Enemy {
   home?: { x: number; y: number };
   /** Seconds of torch light on a sleeper's face. */
   lightT?: number;
+  /** Where the host last said he was; a guest eases toward it. */
+  nx?: number;
+  ny?: number;
 }
 
 export type CellKind = 'wall' | 'floor' | 'exit';
@@ -619,7 +623,7 @@ export interface PlayerState {
   /** Signs the carried brush has cleaned; it snaps at three. */
   brushUses: number;
   /** What the player is working at with E held, and for how long. */
-  work: { kind: 'dig' | 'brush'; id: number; t: number } | null;
+  work: { kind: 'dig' | 'brush' | 'revive'; id: number; t: number } | null;
   /** Seconds since the brush snapped, for the hand animation. */
   brushBreakT: number;
   /** Moving slowly enough to feel the ground. */
@@ -629,6 +633,8 @@ export interface PlayerState {
   /** Hurt badly and down: teammates can revive. */
   downed: boolean;
   reviveT: number;
+  /** Seconds spent downed, in co-op. */
+  downedT: number;
 }
 
 /** Another crawler in a co-op run: where they are and what their torch is doing. */
@@ -659,6 +665,8 @@ export interface Peer {
 export interface SimState {
   /** Other players in a co-op run. */
   peers: Peer[];
+  /** Set while a co-op run is on: which side of the room this client is. */
+  coop: { role: 'host' | 'guest'; id: string } | null;
   mode: ScreenMode;
   map: TunnelMap;
   levels: TunnelMap[];
