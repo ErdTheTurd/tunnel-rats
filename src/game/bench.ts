@@ -7,7 +7,7 @@ export const STRIP = 20;
 export const CLOSE_BTN = { w: 15, h: 13, pad: 2 };
 export const DRAWER_FH = 16;
 export const DRAWER_DEPTH = 28;
-export const READ_PAGE = { w: 150, h: 104 };
+export const READ_PAGE = { w: 186, h: 122 };
 
 type Rng = () => number;
 
@@ -127,7 +127,7 @@ function lootItems(c: Ctx): ItemKind[] {
 function seedDoc(c: Ctx): BenchDoc | null {
   const d = c.prop.use?.doc;
   if (!d || d.map) return null;
-  return { title: d.title, front: d.lines, back: ['NOTHING ELSE IS WRITTEN HERE.'] };
+  return { title: d.title, front: d.lines, back: ['(BACK BLANK)'] };
 }
 
 /** The clue a chain source holds: a scrawled code, or a folded sketch. */
@@ -137,24 +137,24 @@ function clueDoc(c: Ctx): BenchDoc | null {
   if (ch.type === 'combo') {
     const code = ch.code.join('  ');
     return {
-      title: 'SUPPLY MEMO',
-      front: ['RE: THE BOX BELOW THE STORES.', 'ONLY THE QUARTERMASTER AND I', 'KNOW THE TURN OF THE WHEELS.', 'BURN THIS WHEN YOU HAVE IT.'],
-      back: ['IN PENCIL, SMUDGED:', '', code, '', 'THREE WHEELS. LEFT TO RIGHT.'],
+      title: 'MEMO  QM TO CDR',
+      front: ['RE: STRONGBOX, STORES.', 'COMBINATION KNOWN TO QM', 'AND CDR ONLY.', 'DESTROY AFTER READING.'],
+      back: ['@IN PENCIL:', '', code, '', '@3 WHEELS. LEFT TO RIGHT.'],
       gives: 'note',
-      note: { title: 'PENCILLED NUMBERS', lines: ['A SUPPLY MEMO, TURNED OVER.', `THE WHEELS: ${ch.code.join(' ')}.`, 'THE BOX IS BELOW THE STORES.'] },
+      note: { title: 'COMBINATION', lines: ['@STRONGBOX, STORES', `@${ch.code.join(' ')}`, '@3 WHEELS L TO R'] },
     };
   }
   if (ch.type === 'map_panel') {
     const t = c.state.levels[ch.target[0]]!.props[ch.target[1]]!;
     const room = c.state.levels[ch.target[0]]!.rooms.find((r) => t.x >= r.x0 && t.x < r.x1 + 1 && t.y >= r.y0 && t.y < r.y1 + 1);
     return {
-      title: 'FOLDED SKETCH',
-      front: ['A PENCIL PLAN OF THE TUNNELS,', 'FOLDED IN EIGHT. A RED CROSS.'],
-      back: ['IN THE MARGIN:', 'LOOSE BOARD. LIFT AND SLIDE.', room ? room.name.toUpperCase() : 'THE OLD WORKINGS'],
+      title: 'SKETCH',
+      front: ['PLAN OF TUNNELS. FOLDED.', 'RED CROSS MARKS A SPOT.'],
+      back: ['@IN MARGIN:', '@LOOSE BOARD. LIFT + SLIDE.', `@${room ? room.name.toUpperCase() : 'OLD WORKINGS'}`],
       map: true,
       mark: { level: ch.target[0], x: t.x, y: t.y },
       gives: 'note',
-      note: { title: 'FOLDED SKETCH', lines: ['A RED CROSS ON A PLAN.', `A LOOSE BOARD IN THE ${room ? room.name.toUpperCase() : 'OLD WORKINGS'}.`, ch.target[0] === 0 ? 'THE UPPER LEVEL.' : 'THE LOWER LEVEL.'] },
+      note: { title: 'SKETCH', lines: ['@RED CROSS ON PLAN', `@LOOSE BOARD: ${room ? room.name.toUpperCase() : 'OLD WORKINGS'}`, ch.target[0] === 0 ? '@UPPER LEVEL' : '@LOWER LEVEL'] },
     };
   }
   return null;
@@ -286,13 +286,13 @@ function buildMap(b: Bench, c: Ctx): void {
   const { w } = b;
   const th = tableH(b);
   mk(b, 'deco', 6, 6, w - 12, th - 12, { style: 0, label: 'table' });
-  const mapDoc: BenchDoc = { title: 'THE SECTOR BOARD', front: ['PENCIL SKETCH OF THE TUNNELS', 'AND A COUPLE OF RINGS.'], back: ['NO WRITING ON THE BACK.'], map: true };
+  const mapDoc: BenchDoc = { title: 'SECTOR BOARD', front: ['PENCIL SKETCH OF TUNNELS.', 'RED RINGS = OLD CACHES.'], back: ['(BACK BLANK)'], map: true };
   const chains = c.state.chains.filter((ch) => ch.type === 'map_panel');
   const mark = chains[0] ? { level: chains[0].target[0], x: c.state.levels[chains[0].target[0]]!.props[chains[0].target[1]]!.x, y: c.state.levels[chains[0].target[0]]!.props[chains[0].target[1]]!.y } : undefined;
   mk(b, 'doc', Math.floor(w / 2) - 52, 12, 104, 66, { doc: { ...mapDoc, mark }, style: 2 });
   const comp = mk(b, 'weight', 16, th - 62, 22, 22, { style: 0 });
   const led = c.prop.use?.doc;
-  mk(b, 'doc', w - 70, th - 70, 54, 36, { doc: { title: led?.title ?? 'TALLY SHEET', front: led?.lines ?? ['RICE ........ 14 SACKS', 'SALT ........  3'], back: ['A SMUDGED COUNT. NOTHING ELSE.'] }, style: 0 });
+  mk(b, 'doc', w - 70, th - 70, 54, 36, { doc: { title: led?.title ?? 'TALLY SHEET', front: led?.lines ?? ['RICE ........ 14 BAGS', 'SALT ........ 3'], back: ['(BACK BLANK)'] }, style: 0 });
   const o = mk(b, 'item', 24, th - 56, 16, 16, { item: c.prop.use?.loot?.kind ?? (c.rng() < 0.5 ? 'matches' : 'ammo') });
   o.under = [comp.id];
 }
@@ -580,7 +580,7 @@ function setOff(state: SimState, b: Bench, hooks: BenchHooks): void {
   if (!trap) return;
   setUsed(state, b);
   closeBench(state);
-  hooks.say('A thread. Too late.', 2);
+  hooks.say('TRIPWIRE.', 2);
   hooks.trigger(trap);
 }
 
@@ -781,9 +781,9 @@ function move(state: SimState, b: Bench, x: number, y: number, hooks: BenchHooks
           for (const h of b.objs) if (h.trapWire) h.trapWire = false;
           hooks.push({ type: 'bench', kind: 'snip' });
           hooks.push({ type: 'trap_click' });
-          if (count(state.player, 'cutters') > 0) hooks.say('Clipped.', 1.8);
+          if (count(state.player, 'cutters') > 0) hooks.say('CLIPPED.', 1.8);
           else {
-            hooks.say('No cutters. You work it loose by hand, and it rings.', 3);
+            hooks.say('NO CUTTERS. WIRE RATTLES.', 3);
             hooks.noise(hooks.at.x, hooks.at.y, 5);
           }
         }
@@ -833,17 +833,15 @@ function move(state: SimState, b: Bench, x: number, y: number, hooks: BenchHooks
           if (!b.objs.some((q) => q.type === 'doc')) {
             mk(b, 'doc', b.w - 74, tableH(b) - 52, 52, 34, {
               doc: {
-                title: 'MY OWN SCRIBBLE',
-                front: ['THE VOICE COUNTED DIGITS,', 'AND I WROTE THEM DOWN.'],
-                back: [ch.code.join('  '), '', 'THREE WHEELS. LEFT TO RIGHT.'],
+                title: 'RADIO NOTES',
+                front: ['@!VOICE COUNTING NUMBERS', '@!COPIED THEM DOWN'],
+                back: [ch.code.join('  '), '', '@!3 WHEELS. LEFT TO RIGHT.'],
                 gives: 'note',
-                note: { title: 'NUMBERS FROM THE RADIO', lines: ['A VOICE COUNTING, THEN GONE.', `THE WHEELS: ${ch.code.join(' ')}.`, 'A STRONGBOX SOMEWHERE BELOW.'] },
+                note: { title: 'RADIO NUMBERS', lines: ['@HEARD ON RADIO', `@${ch.code.join(' ')}`, '@STRONGBOX BELOW'] },
               },
             });
           }
         } else b.heard = null;
-        const lines = ['Static, then a voice counting numbers.', 'A thin whine. Somewhere a key taps.', 'Only hiss.'];
-        void lines;
       }
       if (st < 0 && before >= 0) b.heard = null;
     } else {

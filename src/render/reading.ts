@@ -1,7 +1,7 @@
 import { mulberry32 } from '../game/rng';
 import type { SimState, TunnelMap } from '../game/types';
-import { drawDisplay } from './display';
-import { drawText, textWidth, wrapText } from './font';
+import { drawText, drawTyped, textWidth } from './font';
+import { DOC_COL, countRows, drawDocLines } from './docText';
 
 type G = CanvasRenderingContext2D;
 
@@ -111,8 +111,8 @@ export function drawReading(g: G, w: number, h: number, state: SimState, touch: 
   g.fillStyle = 'rgba(4,2,1,0.78)';
   g.fillRect(0, 0, w, h);
   const pw = Math.min(w - 16, r.map ? 252 : 236);
-  const maxChars = Math.floor((pw - 20) / 6);
-  const nLines = r.lines.reduce((n, l) => n + (l === '' ? 1 : wrapText(l, maxChars).length), 0);
+  const maxChars = Math.floor((pw - 20) / DOC_COL);
+  const nLines = countRows(r.lines, maxChars);
   const ph = Math.min(h - 28, r.map ? 160 : 58 + nLines * 10);
   const px = Math.floor((w - pw) / 2);
   const py = Math.floor((h - ph) / 2) - 3;
@@ -120,23 +120,17 @@ export function drawReading(g: G, w: number, h: number, state: SimState, touch: 
   g.fillRect(px + 3, py + 3, pw, ph);
   g.drawImage(cached(pw, ph, r.map ? 0x3a9 : 0x71d + r.title.length), px, py);
 
-  drawDisplay(g, r.title, px + 10, py + 8, { scale: 1, color: RED, shadow: null, align: 'left' });
+  drawTyped(g, r.title, px + 10, py + 9, RED, 11, 1);
   g.fillStyle = 'rgba(138,42,28,0.55)';
-  g.fillRect(px + 10, py + 22, Math.min(pw - 20, 6 * r.title.length + 20), 1);
-  let y = py + 28;
+  g.fillRect(px + 10, py + 19, Math.min(pw - 20, 6 * r.title.length + 4), 1);
+  let y = py + 25;
   if (r.map) {
     const bh = Math.max(24, ph - 28 - 3 * 10 - 18);
     sketchMap(g, state.map, px + 10, y, pw - 20, bh);
     y += bh + 5;
   }
-  for (const raw of r.lines) {
-    for (const line of raw === '' ? [''] : wrapText(raw, maxChars)) {
-      if (y > py + ph - 20) break;
-      drawText(g, line, px + 10, y, INK, 1);
-      y += 10;
-    }
-  }
-  const hint = touch ? 'TAP TO PUT IT BACK' : 'E: PUT IT BACK';
+  drawDocLines(g, r.lines, px + 10, y, py + ph - 20, maxChars, 31 + r.title.length);
+  const hint = touch ? 'TAP: BACK' : 'E: BACK';
   drawText(g, hint, px + pw - textWidth(hint, 1) - 10, py + ph - 12, PENCIL, 1);
 }
 

@@ -243,7 +243,7 @@ export function updateEnemies(state: SimState, dt: number, hooks: AiHooks): void
         e.attackCd = 1.4;
         if (d < MELEE_RANGE + 0.12 && los) {
           hooks.push({ type: 'melee_hit' });
-          hooks.hurt(MELEE_DAMAGE, 'A KNIFE IN THE DARK.');
+          hooks.hurt(MELEE_DAMAGE, 'KNIFE ATTACK.');
         }
       }
     }

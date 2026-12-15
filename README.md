@@ -48,8 +48,9 @@ npm test
 - The internal buffer is sized to cover the screen at a whole-number pixel scale (320x200 at
   1280x800; a taller buffer in portrait), so mobile is not letterboxed.
 - Art is drawn in code: laterite clay textures with roots, pick marks, damp patches and
-  timber supports; sprites for the hands, pistol, crate, canteen and hanging roots; a 5x7 pixel
-  font in `src/render/font.ts`.
+  timber supports; sprites for the hands, pistol, crate, canteen and hanging roots; pixel fonts
+  built from tables in `src/render/font.ts` (chunky proportional HUD face, typewriter with ink
+  variation and struck words, handwriting) and a stencil crate logo in `src/render/display.ts`.
 
 ## Checks
 

@@ -9,8 +9,14 @@ import type { Enemy, ItemKind, MissionId, MissionObject, MissionObjectKind, Miss
 
 export interface MissionDef {
   id: MissionId;
-  /** Short name for the HUD plate and the debrief. */
+  /** Order line for the HUD plate and the briefing slate, e.g. "RECOVER POW". */
   name: string;
+  /** Unit abbreviation as it would sit on the order. */
+  unit: string;
+  /** Map grid reference for the objective area. */
+  grid: string;
+  /** Date and time group, 1960s US Army style. */
+  dtg: string;
   /** What the general says. Four lines, in order. */
   brief: [string, string, string, string];
   /** Debrief line on the mission-complete screen. */
@@ -26,140 +32,170 @@ export interface MissionDef {
 export const MISSIONS: MissionDef[] = [
   {
     id: 'rescue_pow',
-    name: 'RESCUE JIMMY',
+    name: 'RECOVER POW',
+    unit: '1/27 INF',
+    grid: 'XT 4627',
+    dtg: '27 NOV 67  1840H',
     brief: [
       'At ease. Specialist Jimmy Hollis went missing nine days ago. Our scouts say the Cong are holding him down in the tunnels.',
       'Find his chamber on the board. Cut him loose and bring him back to the exit. He will be weak, so keep him close.',
       'Hunters walk those passages. Every sound you make carries. Crawl slow, and do not leave him behind.',
       'Hollis has a mother in Ohio. Bring him home, son.',
     ],
-    debrief: 'JIMMY HOLLIS IS HOME. HIS MOTHER GETS A TELEGRAM THAT SAYS ALIVE.',
+    debrief: 'POW RECOVERED. SP4 HOLLIS TO 12TH EVAC.',
     enemies: 5,
     levels: [1],
     guards: 1,
   },
   {
     id: 'intel_docs',
-    name: 'SEIZE THE DOCUMENTS',
+    name: 'SEIZE ENEMY DOCUMENTS',
+    unit: '2/27 INF',
+    grid: 'XT 5133',
+    dtg: '03 DEC 67  0615H',
     brief: [
       'A courier team crosses this sector every week. We believe a regional officer keeps his orders in a tin box down there.',
       'Find his chamber on the board. Take every paper in that box. We do not need the man, we need the paper.',
       'Expect guards close to it. Light draws them. So does noise, and so does a boot on gravel.',
       'Get that tin to the exit and we may shorten this war by a month.',
     ],
-    debrief: 'THE ORDERS ARE ON A PLANE TO SAIGON. INTELLIGENCE IS DELIGHTED.',
+    debrief: 'DOCUMENTS TO S-2, 25TH INF DIV.',
     enemies: 5,
     levels: [0, 1],
     guards: 2,
   },
   {
     id: 'destroy_cache',
-    name: 'BLOW THE SUPPLY CACHE',
+    name: 'DESTROY SUPPLY CACHE',
+    unit: '2/14 INF',
+    grid: 'XT 4219',
+    dtg: '09 DEC 67  1450H',
     brief: [
       'Rice, rifles, medicine. Everything they fight with comes out of holes like this one.',
       'A supply cache is marked on the board. You carry a satchel charge. Plant it on the stack and set the fuse.',
       'The fuse is short. Stay close to it and you will not be coming home. Put distance behind you before it goes.',
       'Then walk out the way you came. Make it count.',
     ],
-    debrief: 'THE CACHE IS GONE. A THOUSAND RICE SACKS WILL NOT BE FEEDING ANYONE.',
+    debrief: 'CACHE DESTROYED. NO CASUALTIES.',
     enemies: 4,
     levels: [0, 1],
     guards: 1,
   },
   {
     id: 'radio_codebook',
-    name: 'TAKE THE CODEBOOK',
+    name: 'SECURE ENEMY CODEBOOK',
+    unit: '3/22 INF',
+    grid: 'XT 5340',
+    dtg: '14 JAN 68  2205H',
     brief: [
       'Charlie talks to his commanders on a hand-cranked set somewhere in that warren.',
       'Find the radio room on the board. Do not break the set. Lift the codebook from the table and leave the rest.',
       'A man sleeps close by. A light in his eyes will wake him, and so will a loose step.',
       'Bring me those cipher pages and the whole division reads their mail.',
     ],
-    debrief: 'THE CIPHER IS IN OUR HANDS. THEY WILL NOT KNOW UNTIL IT IS TOO LATE.',
+    debrief: 'CODEBOOK TO DIV G-2.',
     enemies: 4,
     levels: [0, 1],
     guards: 1,
   },
   {
     id: 'map_network',
-    name: 'SURVEY THE NETWORK',
+    name: 'SURVEY TUNNEL SYSTEM',
+    unit: '65 ENGR BN',
+    grid: 'XT 4838',
+    dtg: '19 FEB 68  0900H',
     brief: [
       'Nobody has ever drawn this place. My maps show jungle and a question mark.',
       'Four survey points are marked on the board. Reach each one and chalk the wall. Two on the upper level, two below.',
       'Remember the turns. The way out is a long way from the way in. Trust your ears.',
       'Come back with the whole picture, soldier, and I will see it printed.',
     ],
-    debrief: 'FOUR POINTS CHARTED. FOR THE FIRST TIME THE QUESTION MARK HAS A SHAPE.',
+    debrief: 'SURVEY COMPLETE. 4 POINTS PLOTTED.',
     enemies: 3,
     levels: [0, 1],
     guards: 0,
   },
   {
     id: 'dog_tags',
-    name: 'RECOVER DOG TAGS',
+    name: 'RECOVER KIA (REYES D)',
+    unit: '1/27 INF',
+    grid: 'XT 4431',
+    dtg: '22 MAR 68  1130H',
     brief: [
       'Corporal Danny Reyes went in with a recon squad last month. Only one man came back.',
       'His body lies in the tunnels, here on the board. I want his tags. His family deserves to know.',
       'Do not linger. Where one of ours fell, something was waiting.',
       'Bring them out, and bring yourself out too.',
     ],
-    debrief: 'THE TAGS GO HOME TO THE REYES FAMILY. DANNY IS NO LONGER MISSING.',
+    debrief: 'TAGS RECOVERED. CPL REYES D. TO GRAVES REG.',
     enemies: 5,
     levels: [0, 1],
     guards: 1,
   },
   {
     id: 'ammo_store',
-    name: 'BURY THE AMMO STORE',
+    name: 'DESTROY AMMO STORE',
+    unit: '2/14 INF',
+    grid: 'XT 5026',
+    dtg: '06 APR 68  1715H',
     brief: [
       'Their rockets and mortar shells are stacked in a dugout under that ridge. Enough to level a firebase.',
       'Plant your satchel among the crates. The timer runs long, but it does not stop.',
       'Once it is set you have one job. Reach the exit before it blows. That whole sector will come down.',
       'I would not dawdle if I were you.',
     ],
-    debrief: 'THE RIDGE JUMPED A FOOT INTO THE AIR. NO ROCKET WILL LEAVE THAT HILL.',
+    debrief: 'AMMO STORE DESTROYED.',
     enemies: 4,
     levels: [1],
     guards: 1,
   },
   {
     id: 'officer_case',
-    name: 'TAKE THE MAP CASE',
+    name: 'SEIZE VC MAP CASE',
+    unit: '3/22 INF',
+    grid: 'XT 4729',
+    dtg: '18 APR 68  0540H',
     brief: [
       'A Viet Cong colonel moves through that sector with a leather case chained to his belt. Maps, schedules, supply routes.',
       'You will know him by the peaked cap. He is the only man down there who wears one.',
       'I have given you extra rounds. Use them carefully. A shot carries through every passage.',
       'Take the case from him and bring it to me.',
     ],
-    debrief: 'THE COLONEL WILL BE MISSING HIS CASE. WE WILL BE READING HIS MAIL.',
+    debrief: 'MAP CASE TO S-2.',
     enemies: 5,
     levels: [0, 1],
     guards: 0,
   },
   {
     id: 'hospital_intel',
-    name: 'FIND THE HOSPITAL',
+    name: 'LOCATE VC HOSPITAL',
+    unit: '2/27 INF',
+    grid: 'XT 5237',
+    dtg: '30 APR 68  1325H',
     brief: [
       'Under the jungle there is a field hospital. Surgeons, beds, drugs. We do not know where.',
       'Find the chamber on the board. Take the ledger and mark two supply crates so we know what they have.',
       'Wounded men sleep there. Make no noise you can avoid.',
       'What you find tells us how long they can keep fighting.',
     ],
-    debrief: 'THE LEDGER SHOWS THEIR DRUGS RUN OUT IN A MONTH. WE WILL REMEMBER THAT.',
+    debrief: 'LEDGER TO S-2. HOSPITAL LOCATED.',
     enemies: 5,
     levels: [1],
     guards: 1,
   },
   {
     id: 'recon_film',
-    name: 'RETRIEVE THE CAMERA',
+    name: 'RECOVER RECON FILM',
+    unit: '1/27 INF',
+    grid: 'XT 4935',
+    dtg: '11 MAY 68  1010H',
     brief: [
       'A recon pilot ditched his camera in the tunnels before he was taken. Three weeks of film.',
       'It is somewhere on the board. Find the camera and take it. Do not open the back. Light ruins the film.',
       'Keep your torch low when you can. Dark is your friend down there.',
       'Those pictures show where their guns are. Get them home.',
     ],
-    debrief: 'THREE WEEKS OF FILM, UNDAMAGED. THEIR GUNS ARE ABOUT TO HAVE VISITORS.',
+    debrief: 'FILM TO PHOTO INTERP. UNDAMAGED.',
     enemies: 4,
     levels: [1],
     guards: 1,
@@ -508,51 +544,51 @@ export function setupMission(state: SimState, id: MissionId, seed: number): Miss
 
 export function objectiveHud(state: SimState): { title: string; line: string; extra: string } {
   const ms = state.mission;
-  if (!ms) return { title: 'ESCAPE', line: 'REACH THE EXIT', extra: '' };
+  if (!ms) return { title: 'ESCAPE', line: 'GO TO EXIT', extra: '' };
   const def = missionDef(ms.id);
   const left = (n: number): string => `${Math.max(0, Math.ceil(n))}S`;
   let line = '';
   let extra = '';
-  const exitLine = 'REACH THE EXIT';
+  const exitLine = 'GO TO EXIT';
   switch (ms.id) {
     case 'rescue_pow':
-      line = ms.pow ? 'GET JIMMY TO THE EXIT' : 'FIND JIMMY AND CUT HIM LOOSE';
+      line = ms.pow ? 'ESCORT POW TO EXIT' : 'LOCATE AND FREE POW';
       break;
     case 'intel_docs':
-      line = ms.complete ? 'REACH THE EXIT WITH THE PAPERS' : 'FIND THE OFFICER AND HIS PAPERS';
+      line = ms.complete ? 'DOCUMENTS TO EXIT' : 'FIND DOCUMENTS';
       break;
     case 'destroy_cache':
       if (ms.complete) line = exitLine;
       else if (ms.fuse !== null) {
-        line = 'GET CLEAR';
+        line = 'GET CLEAR OF CACHE';
         extra = `FUSE ${left(ms.fuse)}`;
-      } else line = 'PLANT THE CHARGE ON THE CACHE';
+      } else line = 'SET CHARGE ON CACHE';
       break;
     case 'radio_codebook':
-      line = ms.complete ? 'REACH THE EXIT WITH THE CODEBOOK' : 'FIND THE RADIO AND TAKE THE CODEBOOK';
+      line = ms.complete ? 'CODEBOOK TO EXIT' : 'FIND RADIO. TAKE CODEBOOK';
       break;
     case 'map_network':
-      line = ms.complete ? exitLine : 'CHALK THE SURVEY POINTS';
-      extra = `CHARTED ${ms.progress} OF ${ms.total}`;
+      line = ms.complete ? exitLine : 'MARK SURVEY POINTS';
+      extra = `MARKED ${ms.progress}/${ms.total}`;
       break;
     case 'dog_tags':
-      line = ms.complete ? 'REACH THE EXIT WITH THE TAGS' : 'FIND DANNY REYES AND TAKE HIS TAGS';
+      line = ms.complete ? 'TAGS TO EXIT' : 'FIND CPL REYES. TAKE TAGS';
       break;
     case 'ammo_store':
       if (ms.fuse !== null) {
-        line = 'REACH THE EXIT BEFORE IT BLOWS';
+        line = 'EXIT BEFORE DETONATION';
         extra = `FUSE ${left(ms.fuse)}`;
-      } else line = ms.complete ? exitLine : 'PLANT THE CHARGE IN THE AMMO STORE';
+      } else line = ms.complete ? exitLine : 'SET CHARGE IN AMMO STORE';
       break;
     case 'officer_case':
-      line = ms.complete ? 'REACH THE EXIT WITH THE CASE' : ms.objects.some((o) => o.kind === 'mapcase') ? 'TAKE THE MAP CASE' : 'FIND AND DROP THE OFFICER';
+      line = ms.complete ? 'MAP CASE TO EXIT' : ms.objects.some((o) => o.kind === 'mapcase') ? 'TAKE MAP CASE' : 'FIND VC OFFICER';
       break;
     case 'hospital_intel':
-      line = ms.complete ? exitLine : 'GATHER THE MEDICAL INTEL';
-      extra = `FOUND ${ms.progress} OF ${ms.total}`;
+      line = ms.complete ? exitLine : 'GET LEDGER. LOG SUPPLIES';
+      extra = `FOUND ${ms.progress}/${ms.total}`;
       break;
     case 'recon_film':
-      line = ms.complete ? 'REACH THE EXIT WITH THE FILM' : 'FIND THE RECON CAMERA';
+      line = ms.complete ? 'FILM TO EXIT' : 'FIND CAMERA';
       break;
   }
   return { title: def.name, line, extra };
@@ -589,17 +625,17 @@ const TAKEN_AS: Partial<Record<MissionObjectKind, ItemKind>> = {
 };
 
 const PROMPTS: Record<string, string> = {
-  pow: 'CUT HIM LOOSE',
-  cache: 'PLANT THE CHARGE',
-  ammostore: 'PLANT THE CHARGE',
-  marker: 'CHALK THE POINT',
-  docs: 'TAKE THE PAPERS',
-  radio: 'TAKE THE CODEBOOK',
-  tags: 'TAKE THE TAGS',
-  mapcase: 'TAKE THE CASE',
-  ledger: 'TAKE THE LEDGER',
-  medcrate: 'LIST THE SUPPLIES',
-  camera: 'TAKE THE FILM',
+  pow: 'FREE POW',
+  cache: 'SET CHARGE',
+  ammostore: 'SET CHARGE',
+  marker: 'MARK POINT',
+  docs: 'TAKE DOCUMENTS',
+  radio: 'TAKE CODEBOOK',
+  tags: 'TAKE TAGS',
+  mapcase: 'TAKE MAP CASE',
+  ledger: 'TAKE LEDGER',
+  medcrate: 'LOG SUPPLIES',
+  camera: 'TAKE FILM',
 };
 
 /** The short prompt for whatever E would act on, or null. */
@@ -625,13 +661,13 @@ export function missionInteract(state: SimState, h: MissionHooks): boolean {
       ms.complete = true;
       h.push({ type: 'objective', step: 'free' });
       h.noise(o.x, o.y, 6);
-      h.say('You saw through the cords. He whispers his name.', 4);
+      h.say('POW FREED.', 4);
       return true;
     case 'cache':
     case 'ammostore': {
       if (ms.fuse !== null) return true;
       if (!take(p, 'charge')) {
-        h.say('You have no charge to set. Look around for one.', 3);
+        h.say('NO CHARGE.', 3);
         return true;
       }
       o.done = true;
@@ -643,7 +679,7 @@ export function missionInteract(state: SimState, h: MissionHooks): boolean {
       }
       h.push({ type: 'objective', step: 'plant' });
       h.noise(o.x, o.y, 5);
-      h.say('Charge set. The fuse is lit.', 3);
+      h.say('CHARGE SET. FUSE LIT.', 3);
       return true;
     }
     case 'marker':
@@ -654,7 +690,7 @@ export function missionInteract(state: SimState, h: MissionHooks): boolean {
         ms.complete = true;
         h.push({ type: 'objective', step: 'done' });
       }
-      h.say('Point charted.', 2.5);
+      h.say('POINT MARKED.', 2.5);
       return true;
     default:
       o.done = true;
@@ -666,7 +702,7 @@ export function missionInteract(state: SimState, h: MissionHooks): boolean {
         ms.complete = true;
         h.push({ type: 'objective', step: 'done' });
       }
-      h.say('Taken.', 2.5);
+      h.say('TAKEN.', 2.5);
       return true;
   }
 }
@@ -755,14 +791,14 @@ function blast(state: SimState, ms: MissionState, h: MissionHooks): void {
   const same = charge.level === levelOf(state);
   const d = same ? dist(p.x, p.y, charge.x, charge.y) : 99;
   if (ms.id === 'ammo_store') {
-    if (state.mode === 'playing') h.die('THE WHOLE SECTOR CAME DOWN ON YOU.');
+    if (state.mode === 'playing') h.die('CAVE-IN.');
     return;
   }
   ms.complete = true;
   const cache = ms.objects.find((o) => o.kind === 'cache');
   if (cache) cache.done = true;
-  if (d < 4.5) h.die('CAUGHT IN YOUR OWN BLAST.');
-  else if (d < 9) h.hurt(0.5, 'CAUGHT IN YOUR OWN BLAST.');
+  if (d < 4.5) h.die('CAUGHT IN BLAST.');
+  else if (d < 9) h.hurt(0.5, 'CAUGHT IN BLAST.');
 }
 
 export function updateMission(state: SimState, dt: number, h: MissionHooks): void {
@@ -788,7 +824,7 @@ export function updateMission(state: SimState, dt: number, h: MissionHooks): voi
       const e = m.enemies.find((x) => x.id === ms.carrierId);
       if (e && e.state === 'dead') {
         addObject(ms, 'mapcase', m.level, e.x, e.y);
-        h.say('The officer drops. The case is still chained to him.', 3);
+        h.say('OFFICER DOWN. TAKE THE CASE.', 3);
       }
     }
   }

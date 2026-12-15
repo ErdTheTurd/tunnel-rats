@@ -16,7 +16,7 @@ import { benchOrigin, drawBench } from './benchView';
 import { drawReading } from './reading';
 import { drawControlsCard, drawControlsHint, drawPause } from './controlsCard';
 import { DISPLAY_H, drawDisplay } from './display';
-import { drawText, drawTextCentered, textWidth, wrapText } from './font';
+import { CHAR_W, drawText, drawTextCentered, textWidth, wrapText } from './font';
 import { drawTitle, fitTitle, titleHeight } from './hudType';
 import { PAL } from './palette';
 import { Briefing } from './briefing';
@@ -211,7 +211,7 @@ export class Renderer {
       if (state.mode === 'dead') {
         this.drawGameOver(state, ui);
       }
-      if (state.mode === 'escaped') this.drawOverlay('DAYLIGHT', 'CLICK OR TAP TO RETURN');
+      if (state.mode === 'escaped') this.drawOverlay('ESCAPED', 'PRESS ANY KEY');
       if (state.mode === 'complete') this.drawComplete(state, ui);
     }
     if (state.reading && state.mode === 'playing' && !state.card && !state.paused) drawReading(this.bctx, this.w, this.h, state, ui.touch);
@@ -1244,16 +1244,16 @@ export class Renderer {
     let dy = wide ? gy : gy + gridH + 8;
     const sel = list[state.invSel];
     if (!sel) {
-      drawText(g, 'NOTHING IN YOUR PACK', dx, dy + 2, PAL.textDim, 1, sh);
+      drawText(g, 'PACK EMPTY', dx, dy + 2, PAL.textDim, 1, sh);
     } else {
       const def = ITEM_DEFS[sel.kind];
-      const lines = wrapText(def.name, Math.floor(detailW / 6));
+      const lines = wrapText(def.name, Math.floor(detailW / CHAR_W));
       for (const l of lines) {
         drawText(g, l, dx, dy, PAL.lantern, 1, sh);
         dy += 10;
       }
       dy += 2;
-      for (const l of wrapText(def.desc, Math.floor(detailW / 6))) {
+      for (const l of wrapText(def.desc, Math.floor(detailW / CHAR_W))) {
         drawText(g, l, dx, dy, PAL.text, 1, sh);
         dy += 10;
       }
@@ -1269,7 +1269,7 @@ export class Renderer {
         dy += 10;
       }
       if (def.mission) {
-        drawText(g, 'TAKE IT TO THE EXIT', dx, dy + 2, PAL.amber, 1, sh);
+        drawText(g, 'TAKE TO EXIT', dx, dy + 2, PAL.amber, 1, sh);
       }
       const by = Math.max(dy + 6, wide ? gy + Math.max(gridH, 118) - 18 : dy + 6);
       if (def.use) {
@@ -1283,12 +1283,12 @@ export class Renderer {
         drawText(g, label, dx + 12, by + 4, '#fbe8c0', 1, sh);
         this.packRects.push({ idx: PACK_USE, x: dx, y: by, w: bw, h: 15 });
       } else {
-        drawText(g, 'ALWAYS READY', dx, by + 4, PAL.textDim, 1, sh);
+        drawText(g, 'ALWAYS ACTIVE', dx, by + 4, PAL.textDim, 1, sh);
       }
     }
     const fy = py + ph - 14;
-    const foot = state.message && state.messageT > 0 ? state.message : ui.touch ? 'TAP AN ITEM, THEN USE' : 'ARROWS MOVE   E USE   TAB CLOSE';
-    const fl = wrapText(foot, Math.floor((pw - 12) / 6))[0] ?? '';
+    const foot = state.message && state.messageT > 0 ? state.message : ui.touch ? 'TAP ITEM, THEN USE' : 'ARROWS: MOVE  E: USE  TAB: CLOSE';
+    const fl = wrapText(foot, Math.floor((pw - 12) / CHAR_W))[0] ?? '';
     drawText(g, fl, px + 7, fy, state.message && state.messageT > 0 ? PAL.amber : PAL.textDim, 1, sh);
   }
 
@@ -1340,8 +1340,8 @@ export class Renderer {
       g.fillStyle = i < filled ? (player.health > 0.35 ? PAL.olive : PAL.blood) : PAL.lat1;
       g.fillRect(px + 5 + i * 6, py + 15, 5, 5);
     }
-    drawText(g, 'ROUNDS', px + 5, py + 24, PAL.textDim, 1, sh);
-    drawText(g, String(player.ammo), px + 5 + 6 * 7, py + 24, player.ammo > 0 ? PAL.amber : PAL.blood, 1, sh);
+    drawText(g, 'AMMO', px + 5, py + 24, PAL.textDim, 1, sh);
+    drawText(g, String(player.ammo), px + 5 + textWidth('AMMO', 1) + 6, py + 24, player.ammo > 0 ? PAL.amber : PAL.blood, 1, sh);
 
     // Right: light + sound state
     const lightTxt = player.flashlightOn ? 'LIGHT ON' : 'LIGHT OFF';
@@ -1379,14 +1379,14 @@ export class Renderer {
     const status: string[] = [];
     if (player.poisonT > 0) status.push('POISONED');
     if (player.swarmT > 0) status.push('STUNG');
-    if (player.slowT > 0 && player.swarmT <= 0) status.push('HOBBLED');
-    if (player.jumpH > 0.02) status.push('AIRBORNE');
+    if (player.slowT > 0 && player.swarmT <= 0) status.push('SLOWED');
+    if (player.jumpH > 0.02) status.push('JUMPING');
     const narrow = w < 300;
     const hudTop = 60 + (narrow && state.mission ? 30 : 0);
     status.forEach((label, i) => {
       const lw = textWidth(label, 1) + 12;
       this.panel(g, 4, hudTop + i * 18, lw, 15);
-      drawText(g, label, 10, hudTop + 4 + i * 18, label === 'AIRBORNE' ? PAL.textDim : '#d86a4a', 1, sh);
+      drawText(g, label, 10, hudTop + 4 + i * 18, label === 'JUMPING' ? PAL.textDim : '#d86a4a', 1, sh);
     });
 
     // The objective: a small plate, top centre on wide screens, under the stance plate on narrow ones.
@@ -1394,7 +1394,7 @@ export class Renderer {
       const o = objectiveHud(state);
       const flash = state.mission.flash > 0 && Math.floor(this.nowMs / 120) % 2 === 0;
       const lines = [o.title, o.line, o.extra].filter((l) => l.length > 0);
-      const maxChars = narrow ? Math.floor((w - 20) / 6) : Math.max(20, Math.floor((w - 170) / 6));
+      const maxChars = narrow ? Math.floor((w - 20) / CHAR_W) : Math.max(20, Math.floor((w - 170) / CHAR_W));
       const wrapped: string[] = [];
       for (const [i, l] of lines.entries()) {
         if (l.length <= maxChars || i === 0) wrapped.push(l);
@@ -1446,14 +1446,14 @@ export class Renderer {
     if (a < 0.35) return;
     const scale = w >= 300 ? 2 : 1;
     const ty = Math.floor(h * 0.32);
-    const ts = fitTitle(w, 'YOU DID NOT MAKE IT', scale);
+    const ts = fitTitle(w, 'GAME OVER', scale);
     const th = titleHeight(ts) + 4;
-    drawTitle(g, 'YOU DID NOT MAKE IT', w / 2, ty, '#c85a3a', ts, '#5a2418');
+    drawTitle(g, 'GAME OVER', w / 2, ty, '#c85a3a', ts, '#5a2418');
     drawTextCentered(g, state.deathCause, w / 2, ty + th + 12, PAL.text, 1, PAL.textShadow);
-    const tally = `TRAPS CLIPPED ${state.trapsDisarmed}   HUNTERS DOWN ${state.enemiesKilled}`;
+    const tally = `TRAPS DISARMED ${state.trapsDisarmed}   ENEMY KIA ${state.enemiesKilled}`;
     drawTextCentered(g, tally, w / 2, ty + th + 28, PAL.textDim, 1, PAL.textShadow);
     if (state.deadT > 2.0) {
-      const label = ui.touch ? 'TAP FOR THE TITLE' : 'CLICK OR PRESS E FOR THE TITLE';
+      const label = ui.touch ? 'TAP: TITLE' : 'PRESS E: TITLE';
       const bw = textWidth(label, 1) + 16;
       this.panel(g, Math.floor((w - bw) / 2), ty + th + 50, bw, 17);
       drawTextCentered(g, label, w / 2, ty + th + 55, PAL.lantern, 1, PAL.textShadow);
@@ -1472,7 +1472,7 @@ export class Renderer {
     const def = missionDef(ms.id);
     const sc = w >= 300 ? 2 : 1;
     const sh = PAL.textShadow;
-    const maxChars = Math.max(18, Math.floor((w - 28) / 6));
+    const maxChars = Math.max(18, Math.floor((w - 28) / CHAR_W));
     const debrief = wrapText(def.debrief, maxChars);
     const ty = Math.max(14, Math.floor(h * 0.18));
     const ts = fitTitle(w, 'MISSION COMPLETE', sc);
@@ -1480,7 +1480,7 @@ export class Renderer {
     drawTitle(g, 'MISSION COMPLETE', w / 2, ty, PAL.lantern, ts);
     drawTextCentered(g, def.name, w / 2, ty + th + 8, PAL.amber, 1, sh, 1);
     // a ruled strip: the debrief, then the numbers
-    const bw = Math.min(w - 16, maxChars * 6 + 16);
+    const bw = Math.min(w - 16, maxChars * CHAR_W + 16);
     const bx = Math.floor((w - bw) / 2);
     const by = ty + th + 26;
     const bh = debrief.length * 10 + 8;
@@ -1489,9 +1489,9 @@ export class Renderer {
     const secs = Math.floor(ms.clock);
     const time = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
     const rows: [string, string][] = [
-      ['TIME BELOW', time],
-      ['HUNTERS DOWN', String(state.enemiesKilled)],
-      ['TRAPS CLIPPED', String(state.trapsDisarmed)],
+      ['TIME', time],
+      ['ENEMY KIA', String(state.enemiesKilled)],
+      ['TRAPS DISARMED', String(state.trapsDisarmed)],
     ];
     rows.forEach(([k, v], i) => {
       const y = by + bh + 12 + i * 12;
@@ -1501,7 +1501,7 @@ export class Renderer {
       g.fillRect(bx + 8, y + 9, bw - 16, 1);
     });
     if (t > 1.2) {
-      const label = ui.touch ? 'TAP TO RETURN TO THE TITLE' : 'CLICK OR PRESS ANY KEY TO RETURN';
+      const label = ui.touch ? 'TAP: CONTINUE' : 'PRESS ANY KEY';
       drawTextCentered(g, label, w / 2, by + bh + 12 + rows.length * 12 + 10, Math.floor(this.nowMs / 500) % 2 === 0 ? PAL.lantern : PAL.textDim, 1, sh);
     }
   }

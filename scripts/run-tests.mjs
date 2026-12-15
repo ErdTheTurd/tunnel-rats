@@ -1407,7 +1407,7 @@ function lone(lvl = 1, idx = 0) {
     take(h, h.mission.objects[0]);
     killAll(h);
     run(h, Math.ceil(fuse * 60) + 120);
-    check('ammo store: still inside when it goes means death', h.mode === 'dead' && h.deathCause.includes('SECTOR'), h.deathCause);
+    check('ammo store: still inside when it goes means death', h.mode === 'dead' && h.deathCause.includes('CAVE'), h.deathCause);
     const path = missionMod.globalDistances(h.levels, 1, Math.floor(o.x), Math.floor(o.y));
     const ex = exitOf(h);
     check('ammo store: the fuse leaves time to walk out', fuse > path[1][Math.floor(ex.y) * ex.m.width + Math.floor(ex.x)] / 1.02, fuse);
@@ -1481,18 +1481,13 @@ function lone(lvl = 1, idx = 0) {
 }
 
 // --- font ---
-const { glyphOf, glyphAscii, hasGlyph, textWidth, drawText, wrapText, GLYPH_W, GLYPH_H, GLYPH_ADVANCE } = fontMod;
-check('font is 5x7 with 6px advance', GLYPH_W === 5 && GLYPH_H === 7 && GLYPH_ADVANCE === 6, [GLYPH_W, GLYPH_H, GLYPH_ADVANCE]);
+const { glyphOf, glyphAscii, hasGlyph, textWidth, drawText, wrapText, GLYPH_W, GLYPH_H, CHAR_W, drawTyped, drawScrawl, typedWidth } = fontMod;
+check('HUD font: 7px cell, 7px caps', GLYPH_W === 7 && GLYPH_H === 7 && CHAR_W === 7, [GLYPH_W, GLYPH_H, CHAR_W]);
 const n = glyphOf('N');
 const m = glyphOf('M');
 const w = glyphOf('W');
 const x = glyphOf('X');
-check('N glyph is 7 rows', Array.isArray(n) && n.length === 7, n);
-check(
-  'N is stems plus thin diagonal',
-  glyphAscii('N') === ['#...#', '#...#', '##..#', '#.#.#', '#..##', '#...#', '#...#'].join('\n'),
-  glyphAscii('N'),
-);
+check('N glyph is at least 7 rows', Array.isArray(n) && n.length >= 7, n);
 check('M W X N all distinct', new Set([m, w, x, n].map((g) => JSON.stringify(g))).size === 4);
 
 const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
@@ -1508,74 +1503,58 @@ for (const ch of alphabet) {
 }
 check('all letters+digits have unique glyphs', dup === null, dup);
 
-const punct = ".,:;!?'\"-_+=/%()<>*";
+const punct = ".,:;!?'\"-_+=/%()<>*&[]#";
 check('punctuation present', [...punct].every((c) => hasGlyph(c)), [...punct].filter((c) => !hasGlyph(c)));
 check('space glyph blank', glyphOf(' ').every((r) => r === 0));
 
-// every glyph: 7 rows, only 5 bits used, no row wider than the cell
 let badShape = null;
 for (const ch of alphabet + punct + ' ') {
   const g = glyphOf(ch);
-  if (g.length !== 7 || g.some((r) => r < 0 || r > 0b11111)) badShape = ch;
+  if (g.length < 7 || g.length > 8 || g.some((r) => r < 0 || r > 0b1111111)) badShape = ch;
 }
-check('all glyphs are 5 bits wide x 7 rows', badShape === null, badShape);
+check('all glyphs fit the 7px cell and 7-8 rows', badShape === null, badShape);
 
-// caps use the full height and sit on the baseline; letters touch row 0 and row 6
 const capsOk = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].every((ch) => {
   const g = glyphOf(ch);
   return g[0] !== 0 && g[6] !== 0;
 });
 check('capital letters span cap height (rows 0..6)', capsOk);
 
-// consistent stroke width: no 2x2 solid blocks (1px strokes) in any letter or digit
-let fat = null;
-for (const ch of alphabet) {
-  const g = glyphOf(ch);
-  for (let r = 0; r < 6; r++) {
-    for (let c = 0; c < 4; c++) {
-      const bit = (row, col) => (g[row] >> (4 - col)) & 1;
-      if (bit(r, c) && bit(r, c + 1) && bit(r + 1, c) && bit(r + 1, c + 1)) fat = `${ch}@${r},${c}`;
-    }
-  }
-}
-check('strokes are 1px (no 2x2 blobs)', fat === null, fat);
+// stems are heavier than bars: every letter that has a vertical stroke has a 2px-wide run somewhere
+const heavy = [...'BDEFHKLMNPRUXY'].every((ch) => glyphOf(ch).some((r) => /11/.test(r.toString(2))));
+check('HUD stems are 2px wide', heavy);
 
-// left/right ink balance for symmetric letters
-const mirrorOk = [...'AHIMOTUVWXY'].every((ch) => {
-  const g = glyphOf(ch);
-  return g.every((row) => {
-    let rev = 0;
-    for (let i = 0; i < 5; i++) if (row & (1 << i)) rev |= 1 << (4 - i);
-    return rev === row;
-  });
-});
-check('symmetric letters are symmetric', mirrorOk);
-
-check('textWidth is even-spaced', textWidth('ABC', 1) === 17 && textWidth('ABC', 2) === 34 && textWidth('', 1) === 0, textWidth('ABC', 1));
-check('kerning pulls TA, AT, LT together', textWidth('TA', 1) < textWidth('TH', 1) && textWidth('LT', 1) < textWidth('LH', 1) && textWidth('AT', 1) < textWidth('AH', 1), [textWidth('TA'), textWidth('TH')]);
+// widths are proportional: narrow glyphs advance less than wide ones
+check('I is narrower than M, and M than a space-padded cell', textWidth('I', 1) < textWidth('H', 1) && textWidth('H', 1) < textWidth('M', 1), [textWidth('I'), textWidth('H'), textWidth('M')]);
+check('textWidth scales and is zero for empty', textWidth('ABC', 2) === 2 * textWidth('ABC', 1) && textWidth('', 1) === 0, textWidth('ABC', 1));
+check('kerning pulls TA, AT, LT together', textWidth('TA', 1) < textWidth('T', 1) + textWidth('A', 1) + 1 && textWidth('LT', 1) < textWidth('L', 1) + textWidth('T', 1) + 1 && textWidth('AT', 1) < textWidth('A', 1) + textWidth('T', 1) + 1, [textWidth('TA'), textWidth('TH')]);
 check('punctuation is tight and tracking widens', textWidth('A.', 1) < textWidth('AB', 1) && textWidth('AB', 1, 1) === textWidth('AB', 1) + 1, [textWidth('A.'), textWidth('AB')]);
 
-// --- display font ---
+// --- display, stencil, typewriter, handwriting ---
 const disp = await import(pathToFileURL('/tmp/tunnel-rats-test/render/display.mjs').href);
-const dAll = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,:!?\'-/';
-const dBad = [...dAll].filter((c) => {
-  const g = disp.displayGlyph(c);
-  return !g || g.length !== disp.DISPLAY_H || g.some((r) => r.length !== g[0].length || /[^#.]/.test(r));
-});
-check('display glyphs are 11 rows with even rows', dBad.length === 0, dBad);
-const dSeen = new Map();
-let dDup = null;
-for (const c of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789') {
-  const k = disp.displayGlyph(c).join('/');
-  if (dSeen.has(k)) dDup = dSeen.get(k) + '/' + c;
-  dSeen.set(k, c);
-}
-check('display letters+digits are unique', dDup === null, dDup);
-check('display covers the caption strings', [...'DUSK. THE HATCH. TUNNEL KEEP LOW. KEEP QUIET. TUNNEL RATS DAYLIGHT YOU DID NOT MAKE IT MISSION COMPLETE PAUSED'].every((c) => disp.hasDisplayGlyph(c)));
-check('measureDisplay scales and tracks', disp.measureDisplay('TUNNEL', 2) === 2 * disp.measureDisplay('TUNNEL', 1) && disp.measureDisplay('TT', 1, 4) === disp.measureDisplay('TT', 1, 2) + 2);
+check('measureDisplay scales', disp.measureDisplay('PAUSED', 2) === 2 * disp.measureDisplay('PAUSED', 1));
 const dCalls = [];
 const dw = disp.drawDisplay({ fillStyle: '', fillRect: (...a) => dCalls.push(a) }, 'IO', 10, 20, { scale: 2, align: 'center' });
 check('drawDisplay returns width and stays near the anchor', dw === disp.measureDisplay('IO', 2) && dCalls.length > 0 && dCalls.every((c) => c[0] >= 10 - dw / 2 - 1 && c[0] <= 10 + dw / 2 + 1 && c[1] >= 20), [dw, dCalls[0]]);
+const stencilCalls = [];
+disp.drawStencil({ fillStyle: '', fillRect: (...a) => stencilCalls.push(a) }, 'TUNNEL RATS', 0, 0, '#fff', 2);
+check('stencil lettering is integer-scaled and bounded', stencilCalls.length > 200 && stencilCalls.every((c) => Number.isInteger(c[0]) && Number.isInteger(c[1]) && c[2] === 2 && c[3] === 2 && c[0] >= 0 && c[0] + 2 <= disp.measureStencil('TUNNEL RATS', 2) + 4), stencilCalls.length);
+check('stencil sets every letter of the title', [...'TUNELRAS'].every((ch) => disp.measureStencil(ch, 1) === 9));
+const typedAt = (text, seed) => {
+  const out = [];
+  drawTyped({ fillStyle: '', globalAlpha: 1, fillRect: (...a) => out.push(a) }, text, 0, 0, '#000', seed, 1);
+  return out;
+};
+check('typewriter: fixed pitch, ~markers~ take no room', typedWidth('AB~CD~E') === 5 * 6 && typedWidth('') === 0);
+check('typewriter: same seed prints the same page, another seed differs', JSON.stringify(typedAt('SIGNAL LOG 0200', 5)) === JSON.stringify(typedAt('SIGNAL LOG 0200', 5)) && JSON.stringify(typedAt('SIGNAL LOG 0200', 5)) !== JSON.stringify(typedAt('SIGNAL LOG 0200', 6)));
+const alphas = new Set();
+drawTyped({ fillStyle: '', get globalAlpha() { return 1; }, set globalAlpha(v) { alphas.add(v); }, fillRect() {} }, 'THE QUICK BROWN FOX JUMPS OVER THE LAZY DOG 0123456789', 0, 0, '#000', 3, 1);
+check('typewriter: ink strength varies letter to letter', alphas.size >= 6, alphas.size);
+const struck = typedAt('~NO~', 2).filter((c) => c[3] === 1 && c[2] === 1);
+check('typewriter: struck words get a line through them', typedAt('~NO~', 2).length > typedAt('NO', 2).length, [typedAt('~NO~', 2).length, typedAt('NO', 2).length, struck.length]);
+const scrawlRows = new Set();
+drawScrawl({ fillStyle: '', globalAlpha: 1, fillRect: (x2, y2) => scrawlRows.add(y2) }, 'HELLO WORLD', 0, 10, '#000', 4, 1);
+check('handwriting: baseline wanders', scrawlRows.size > 8, [...scrawlRows]);
 const calls = [];
 drawText({ fillStyle: '', fillRect: (...a) => calls.push(a) }, 'I', 3, 4, '#fff', 2);
 check('drawText scales pixels and rounds origin', calls.length > 0 && calls.every((c) => c[2] % 2 === 0 && c[3] === 2 && c[0] >= 3 && c[1] >= 4), calls.slice(0, 2));

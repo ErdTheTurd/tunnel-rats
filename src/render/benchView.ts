@@ -1,8 +1,8 @@
 import { CLOSE_BTN, DRAWER_DEPTH, READ_PAGE, STRIP, byId, closeRect, isCovered, stationAt } from '../game/bench';
 import { count, ITEM_ORDER } from '../game/items';
 import type { BObj, Bench, SimState } from '../game/types';
-import { drawDisplay } from './display';
-import { drawText, textWidth, wrapText } from './font';
+import { drawScrawl, drawText, drawTyped, textWidth } from './font';
+import { DOC_COL, PENCIL_INK, drawDocLines } from './docText';
 import { ITEM_ART } from './itemSprites';
 import { cached, sketchMap } from './reading';
 import { bitmapFromRows, type Bitmap } from './sprites';
@@ -817,33 +817,30 @@ function drawRead(g: G, state: SimState, b: Bench, ox: number, oy: number, touch
   g.fillStyle = 'rgba(0,0,0,0.5)';
   g.fillRect(px + 3, py + 3, pw, ph);
   g.drawImage(cached(pw, ph, 0x51 + (r.back ? 7 : 0) + doc.title.length), px, py);
-  const maxChars = Math.floor((pw - 20) / 6);
+  const maxChars = Math.floor((pw - 20) / DOC_COL);
   if (!r.back) {
-    drawDisplay(g, doc.title, px + 10, py + 8, { scale: 1, color: RED, shadow: null, align: 'left' });
+    drawTyped(g, doc.title, px + 10, py + 9, RED, 13, 1);
     g.fillStyle = 'rgba(138,42,28,0.55)';
-    g.fillRect(px + 10, py + 22, Math.min(pw - 20, 6 * doc.title.length + 20), 1);
+    g.fillRect(px + 10, py + 19, Math.min(pw - 20, 6 * doc.title.length + 4), 1);
   }
-  let y = py + (r.back ? 12 : 28);
+  let y = py + (r.back ? 12 : 25);
   if (doc.map && !r.back) {
     const mk = doc.mark;
     const lvl = state.levels[mk?.level ?? state.map.level]!;
     sketchMap(g, lvl, px + 10, y, pw - 20, 36, mk ? { x: mk.x, y: mk.y } : undefined);
     y += 40;
-    const lv = mk ? `THIS LEVEL: ${mk.level === 0 ? 'UPPER' : 'LOWER'} TUNNELS` : '';
+    const lv = mk ? `${mk.level === 0 ? 'UPPER' : 'LOWER'} LEVEL` : '';
     if (lv) drawText(g, lv, px + 10, y, INK, 1);
     y += 10;
   }
   const lines = r.back ? doc.back : doc.front;
-  for (const raw of lines) {
-    for (const line of raw === '' ? [''] : wrapText(raw, maxChars)) {
-      if (y > py + ph - 22) break;
-      const big = r.back && /^[0-9 ]{3,}$/.test(line);
-      if (big) drawText(g, line.split('').join(' '), px + 10, y, RED, 2);
-      else drawText(g, line, px + 10, y, INK, 1);
-      y += big ? 16 : 10;
-    }
+  const digits = lines.filter((l) => r.back && /^[0-9 ]{3,}$/.test(l));
+  for (const raw of digits) {
+    drawScrawl(g, raw.split('').join(' '), px + 10, y, PENCIL_INK, 4 + raw.length, 2);
+    y += 16;
   }
-  const hint = touch ? 'TAP: TURN OVER' : 'CLICK: TURN OVER   E: BACK';
+  drawDocLines(g, lines.filter((l) => !digits.includes(l)), px + 10, y, py + ph - 22, maxChars, 0x51 + doc.title.length);
+  const hint = touch ? 'TAP: TURN OVER' : 'CLICK: TURN   E: BACK';
   drawText(g, hint, px + pw - textWidth(hint, 1) - 8, py + ph - 12, PENCIL, 1);
 }
 
