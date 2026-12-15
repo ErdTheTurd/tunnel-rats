@@ -26,9 +26,9 @@ function rnd(a: number, b: number): number {
  */
 function crateLogo(g: CanvasRenderingContext2D, w: number, h: number): void {
   const full = measureStencil('TUNNEL RATS', 1);
-  let sc = 3;
-  while (sc > 1 && full * sc + 10 > w) sc--;
-  const stacked = full * sc + 10 > w;
+  let sc = 2;
+  while (sc > 1 && full * sc > (w - 4) * 0.84) sc--;
+  const stacked = full * sc > (w - 4) * 0.84;
   if (stacked) sc = Math.min(3, Math.max(1, Math.floor((w - 16) / measureStencil('TUNNEL', 1))));
   const lines = stacked ? ['TUNNEL', 'RATS'] : ['TUNNEL RATS'];
   const lineH = (STENCIL_H + 4) * sc;

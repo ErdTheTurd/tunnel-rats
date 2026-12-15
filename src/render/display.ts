@@ -33,12 +33,12 @@ export const STENCIL_H = 11;
 
 const S = (s: string): string[] => s.trim().split('\n').map((r) => r.trim());
 
-/** Crate-stencil capitals: 11 rows, 9 wide, 2px strokes, one or two clean slits per letter. */
+/** Solid crate-stencil capitals: 11 rows, 9 wide, 2px strokes. The stencil look comes from paint dropout, not cuts. */
 const STENCIL: Record<string, string[]> = {
   T: S(`
 #########
 #########
-.........
+...##....
 ...##....
 ...##....
 ...##....
@@ -56,8 +56,8 @@ const STENCIL: Record<string, string[]> = {
 ##.....##
 ##.....##
 ##.....##
-.........
-.#######.
+##.....##
+#########
 .#######.`),
   N: S(`
 ####...##
@@ -65,7 +65,7 @@ const STENCIL: Record<string, string[]> = {
 ##.##..##
 ##.##..##
 ##.##..##
-....##...
+##..##.##
 ##..##.##
 ##..##.##
 ##...####
@@ -75,10 +75,10 @@ const STENCIL: Record<string, string[]> = {
 #########
 #########
 ##.......
-.........
+##.......
 #######..
 #######..
-.........
+##.......
 ##.......
 ##.......
 #########
@@ -92,7 +92,7 @@ const STENCIL: Record<string, string[]> = {
 ##.......
 ##.......
 ##.......
-.........
+##.......
 #########
 #########`),
   R: S(`
@@ -102,9 +102,9 @@ const STENCIL: Record<string, string[]> = {
 ##.....##
 #########
 #######..
-.........
 ##...##..
 ##...##..
+##.....##
 ##.....##
 ##.....##`),
   A: S(`
@@ -113,28 +113,28 @@ const STENCIL: Record<string, string[]> = {
 ##.....##
 ##.....##
 ##.....##
-.........
 #########
 #########
+##.....##
 ##.....##
 ##.....##
 ##.....##`),
   S: S(`
-.########
+.#######.
 #########
+##.....##
 ##.......
-.........
+########.
 .#######.
-.#######.
+.########
 .......##
-.......##
-.........
+##.....##
 #########
-########.`),
+.#######.`),
 };
 
 const STENCIL_GAP = 1;
-const STENCIL_SPACE = 3;
+const STENCIL_SPACE = 9;
 
 function sHash(a: number, b: number): number {
   let h = Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263) ^ 0x7f4a7c15;
@@ -176,7 +176,7 @@ export function drawStencil(ctx: FillCtx, text: string, x: number, y: number, co
       const shear = lean && r < 3 ? 1 : 0;
       for (let c = 0; c < row.length; c++) {
         if (row[c] !== '#') continue;
-        if (sHash(seed + 9, i * 131 + r * 17 + c) < 0.012) continue;
+        if (sHash(seed + 9, i * 131 + r * 17 + c) < 0.006) continue;
         ctx.fillRect(Math.round(x) + (pen + c + shear) * scale, Math.round(y) + (r + dy) * scale, scale, scale);
       }
     }
