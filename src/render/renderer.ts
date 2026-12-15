@@ -5,6 +5,7 @@ import { missionDef, objectiveHud, objectPrompt, visibleObjects } from '../game/
 import { MISSION_ART, MISSION_WIDTH } from './missionSprites';
 import type { Enemy, SimState, Trap, TunnelMap } from '../game/types';
 import { EYE_COLOR, enemyBitmap } from './enemies';
+import { PEER_SCARF, peerBitmap } from './peerSprites';
 import { BRUSH_FRAMES, crawlFrame, DIG_FRAMES, HAND_W, type HandFrame, HANDS, meleeBeat, SHOVEL_CARRY } from './hands';
 import { brushPips, signReadout, workProgress, workPrompt, workTarget, BRUSH_USES } from '../game/tools';
 import { brushBitmap, drawPit, signBitmap, SIGN_WIDTH, TOOL_ART } from './toolSprites';
@@ -92,6 +93,14 @@ interface Billboard {
   /** Something you can pick up: catches the beam with a glint. */
   item?: number;
   emit?: boolean;
+}
+
+/** Everyone in the room gets the same colour on every screen: slots follow sorted ids. */
+function peerSlots(state: SimState): Map<string, number> {
+  const ids = state.peers.map((q) => q.id);
+  if (state.coop) ids.push(state.coop.id);
+  ids.sort();
+  return new Map(ids.map((id, i) => [id, i]));
 }
 
 const MASKS = new WeakMap<Bitmap, Uint8Array>();
@@ -765,6 +774,19 @@ export class Renderer {
       const bm = enemyBitmap(e.variant, view, stepN, attack, dead, flip, asleep);
       boards.push({ x: e.x, y: e.y, bm, wWorld: dead ? 0.7 : 0.4, hang: false, enemy: e });
     }
+    const slotOf = peerSlots(state);
+    for (const q of state.peers) {
+      if (q.level !== map.level) continue;
+      const ang = Math.atan2(py0 - q.y, px0 - q.x);
+      let rel = ang - q.angle;
+      while (rel > Math.PI) rel -= Math.PI * 2;
+      while (rel < -Math.PI) rel += Math.PI * 2;
+      const ar = Math.abs(rel);
+      const view = ar < Math.PI * 0.3 ? 'front' : ar > Math.PI * 0.7 ? 'back' : 'side';
+      const stepN = q.moving ? ((Math.floor(now / 260) & 1) + 1) as 1 | 2 : 0;
+      const bm = peerBitmap(slotOf.get(q.id) ?? 0, view, stepN, q.downed, view === 'side' && rel > 0);
+      boards.push({ x: q.x, y: q.y, bm, wWorld: q.downed ? 0.8 : 0.42, hang: false, dz: q.stance === 0 ? 0 : -0.02 });
+    }
     const trapFrom = boards.length;
     this.trapBoards(state, boards);
     for (let i = trapFrom; i < boards.length; i++) boards[i]!.trap ??= 1;
@@ -861,6 +883,8 @@ export class Renderer {
         }
       }
     }
+
+    if (state.peers.length) this.drawPeerBeams(state, { pix, w, h, focal, mid, eyeZ, px0, py0, fx, fy, now });
 
     g.putImageData(this.frame, 0, 0);
 
@@ -1192,11 +1216,116 @@ export class Renderer {
     drawText(g, text, x + kw + 10, y + 4, PAL.lantern, 1, PAL.textShadow);
   }
 
+  /** A teammate's torch: a stippled cone from the lamp to where it lands, and a bright spot there. */
+  private drawPeerBeams(
+    state: SimState,
+    v: { pix: Uint8ClampedArray; w: number; h: number; focal: number; mid: number; eyeZ: number; px0: number; py0: number; fx: number; fy: number; now: number },
+  ): void {
+    const { map } = state;
+    const { pix, w, h, focal, mid, eyeZ, px0, py0, fx, fy } = v;
+    const project = (x: number, y: number, z: number): { sx: number; sy: number; d: number } | null => {
+      const dx = x - px0;
+      const dy = y - py0;
+      const d = dx * fx + dy * fy;
+      if (d < 0.2) return null;
+      const lat = -dx * fy + dy * fx;
+      return { sx: w / 2 + (lat * focal) / d, sy: mid + ((eyeZ - z) * focal) / d, d };
+    };
+    const blend = (cx: number, cy: number, a: number, d: number): void => {
+      if (cx < 0 || cy < 0 || cx >= w || cy >= h || d >= this.zbuf[cx]! - 0.05) return;
+      if (a * 6 <= BAYER_T[cy & 3]![cx & 3]!) return;
+      const oi = (cy * w + cx) * 4;
+      pix[oi] = Math.min(255, pix[oi]! + 46);
+      pix[oi + 1] = Math.min(255, pix[oi + 1]! + 40);
+      pix[oi + 2] = Math.min(255, pix[oi + 2]! + 22);
+    };
+    for (const q of state.peers) {
+      if (q.level !== map.level || !q.flashlightOn || q.downed) continue;
+      const fz = floorAt(map, q.x, q.y);
+      const lampZ = fz + (q.stance === 0 ? 0.2 : q.stance === 1 ? 0.4 : 0.6);
+      const ca = Math.cos(q.angle);
+      const sa = Math.sin(q.angle);
+      let dist = 7;
+      for (let t = 0.2; t < 7; t += 0.1) {
+        const cx = Math.floor(q.x + ca * t);
+        const cy = Math.floor(q.y + sa * t);
+        if (cx < 0 || cy < 0 || cx >= map.width || cy >= map.height || map.cells[cy * map.width + cx] === 'wall') {
+          dist = t;
+          break;
+        }
+      }
+      const ex = q.x + ca * dist;
+      const ey = q.y + sa * dist;
+      const ez = floorAt(map, ex, ey) + 0.12;
+      const spread = Math.min(dist, 5) * 0.3 + 0.1;
+      const L = project(q.x + ca * 0.12, q.y + sa * 0.12, lampZ);
+      const E = project(ex, ey, ez);
+      const A = project(ex - sa * spread, ey + ca * spread, ez);
+      const B = project(ex + sa * spread, ey - ca * spread, ez);
+      if (L) {
+        for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) {
+          const cx = Math.round(L.sx) + dx - 1;
+          const cy = Math.round(L.sy) + dy - 1;
+          if (cx >= 0 && cy >= 0 && cx < w && cy < h && L.d < this.zbuf[cx]!) {
+            const oi = (cy * w + cx) * 4;
+            pix[oi] = 255;
+            pix[oi + 1] = 242;
+            pix[oi + 2] = 176;
+          }
+        }
+      }
+      if (!L || !A || !B) continue;
+      const minX = Math.max(0, Math.floor(Math.min(L.sx, A.sx, B.sx)));
+      const maxX = Math.min(w - 1, Math.ceil(Math.max(L.sx, A.sx, B.sx)));
+      const minY = Math.max(0, Math.floor(Math.min(L.sy, A.sy, B.sy)));
+      const maxY = Math.min(h - 1, Math.ceil(Math.max(L.sy, A.sy, B.sy)));
+      const den = (A.sy - B.sy) * (L.sx - B.sx) + (B.sx - A.sx) * (L.sy - B.sy);
+      if (Math.abs(den) < 1e-3) continue;
+      for (let cy = minY; cy <= maxY; cy++) {
+        for (let cx = minX; cx <= maxX; cx++) {
+          const l1 = ((A.sy - B.sy) * (cx - B.sx) + (B.sx - A.sx) * (cy - B.sy)) / den;
+          const l2 = ((B.sy - L.sy) * (cx - B.sx) + (L.sx - B.sx) * (cy - B.sy)) / den;
+          const l3 = 1 - l1 - l2;
+          if (l1 < 0 || l2 < 0 || l3 < 0) continue;
+          const d = l1 * L.d + l2 * A.d + l3 * B.d;
+          blend(cx, cy, 0.16 * l1 + 0.05 * (1 - l1), d);
+        }
+      }
+      if (E) {
+        const r = Math.max(2, Math.min(14, 0.26 * (focal / E.d)));
+        for (let cy = Math.floor(E.sy - r * 0.6); cy <= Math.ceil(E.sy + r * 0.6); cy++) {
+          for (let cx = Math.floor(E.sx - r); cx <= Math.ceil(E.sx + r); cx++) {
+            const k = ((cx - E.sx) / r) ** 2 + ((cy - E.sy) / (r * 0.6)) ** 2;
+            if (k <= 1) blend(cx, cy, 0.34 * (1 - k * 0.7), E.d - 0.04);
+          }
+        }
+      }
+    }
+  }
+
   private drawPlayingExtras(state: SimState, ui: RenderUi): void {
     const g = this.bctx;
     const { w, h } = this;
     const { player } = state;
     const key = ui.touch ? 'USE' : 'E';
+    if (player.downed) {
+      g.fillStyle = 'rgba(40,6,4,0.45)';
+      g.fillRect(0, 0, w, h);
+      const left = Math.max(0, Math.ceil(45 - player.downedT));
+      drawTextCentered(g, 'DOWN', w / 2, Math.round(h * 0.22), '#d0402c', 2, PAL.textShadow);
+      drawTextCentered(g, `${left}`, w / 2, Math.round(h * 0.22) + 20, PAL.textDim, 1, PAL.textShadow);
+    }
+    if (state.peers.length) {
+      const slots = peerSlots(state);
+      state.peers.forEach((q, i) => {
+        const y = 58 + i * 11;
+        const col = PEER_SCARF[(slots.get(q.id) ?? 0) % 4]![0];
+        g.fillStyle = col;
+        const nx = w - 6 - textWidth(q.name, 1);
+        g.fillRect(nx - 6, y + 1, 4, 6);
+        drawText(g, q.name, nx, y, q.downed ? '#d0402c' : PAL.text, 1, PAL.textShadow);
+      });
+    }
     if (player.fallT > 0) {
       const t = player.fallT;
       if (t < 0.34) {
