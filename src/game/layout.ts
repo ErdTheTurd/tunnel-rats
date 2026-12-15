@@ -89,6 +89,8 @@ function buildUpper(): { plan: Plan; patrols: PatrolRoute[] } {
   p.room('well', 'well', 'WATER WELL', 3, 11, 9, 17);
   p.tunnel([6, 18], [6, 22]);
   p.room('shaft2', 'entry', 'SECOND SHAFT', 4, 23, 7, 26);
+  p.tunnel([7, 20], [8, 20]);
+  p.room('cache', 'storeroom', "PAYMASTER'S CACHE", 9, 19, 11, 21);
 
   // --- east: the corridor, an armoury niche on a dead-end spur, the shrine, then the stores ---
   p.tunnel([24, 14], [30, 14]);
@@ -154,6 +156,8 @@ function buildUpper(): { plan: Plan; patrols: PatrolRoute[] } {
   p.mark('H', [6, 22]);
   p.mark('v', [48, 28]);
   p.mark('N', [45, 26], [46, 26], [51, 30]);
+  p.mark('A', [10, 19]);
+  p.mark('M', [9, 21]);
 
   // ---------- traps, each in the space that suits it ----------
   p.mark('x', [21, 3]);
@@ -269,7 +273,7 @@ function buildLower(): { plan: Plan; patrols: PatrolRoute[] } {
   p.mark('j', [32, 37]);
   p.mark('i', [31, 37]);
   p.mark('^', [48, 28]);
-  p.mark('N', [47, 28], [52, 30], [53, 28]);
+  p.mark('N', [46, 30], [52, 30], [53, 28]);
   p.mark('C', [53, 31]);
   p.mark('l', [46, 34]);
   p.mark('S', [47, 37], [52, 36]);
@@ -290,7 +294,7 @@ function buildLower(): { plan: Plan; patrols: PatrolRoute[] } {
   p.mark('T', [30, 34]);
   p.mark('a', [36, 34]);
   p.mark('c', [40, 34]);
-  p.mark('d', [32, 35]);
+  p.mark('d', [38, 34]);
   p.mark('U', [23, 35]);
   p.mark('x', [16, 34]);
   p.mark('r', [50, 24]);
@@ -319,3 +323,19 @@ export const LEVEL_ROWS: string[][] = [upper.plan.rows(), lower.plan.rows()];
 export const LEVEL_ROOMS: Room[][] = [upper.plan.rooms, lower.plan.rooms];
 export const LEVEL_LOW: [number, number][][] = [upper.plan.low, lower.plan.low];
 export const PATROLS: PatrolRoute[] = [...upper.patrols, ...lower.patrols];
+
+/**
+ * Dead-end chambers that can be rigged. Each has one mouth, a one-cell passage where the door goes, a
+ * plate deeper in, and a spot in the clay where a crawl gap can be dug through to a passage outside.
+ */
+export interface TrapSite {
+  level: number;
+  room: string;
+  door: [number, number];
+  plate: [number, number];
+  gap: [number, number][];
+}
+export const TRAP_SITES: TrapSite[] = [
+  { level: 0, room: 'cache', door: [8, 20], plate: [11, 20], gap: [[9, 18]] },
+  { level: 1, room: 'smuggler', door: [32, 35], plate: [32, 38], gap: [[31, 35]] },
+];

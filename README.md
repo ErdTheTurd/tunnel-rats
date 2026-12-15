@@ -62,8 +62,19 @@ npm run verify:traps    # stances, jump and the trap roster at 1280x800 and 390x
 npm run verify:gameplay # enemy in the beam, hatch/trapdoor, trap blast, game over -> title (+ reduced motion)
 npm run verify:hands    # hands in every stance, fire and reach, plus trap readability in the beam
 npm run verify:bench    # the top-down prop view with a real mouse and a finger: drawers, well crank, key and lock chains, mouse look after leaving (screenshots to /opt/cursor/artifacts)
+npm run verify:doors    # walks to hatches, a trapdoor and a ceiling hatch on both levels, reads the prompt, opens them with a real E press, and springs each trap room
 npm run verify:missions # title -> briefing -> descent -> mission HUDs -> complete screen, desktop + mobile
 ```
+
+## Doors and trap rooms
+
+Every door, hatch and trapdoor shows a prompt plate when you face it: `OPEN DOOR`, `OPEN TRAPDOOR`, `OPEN HATCH`, `CLIMB DOWN`, `LOCKED. NEED PRYING BAR`, `PRY DOOR OPEN`. A door in front of you beats furniture and pickups for E. No furniture may stand in or beside a doorway, and `npm test` flood-fills 240 mission runs (10 missions x 24 seeds) from the spawn, opening unlocked doors, fetching bars and keys, prying barred hatches and climbing trapdoors, and fails if any room, objective or the exit cannot be reached.
+
+Zero to two dead-end chambers per run are rigged as trap rooms (`src/game/traproom.ts`, sites in `layout.ts`). A hidden iron plate clicks, three-quarters of a second later the door slams (bang, shake, noise, a line of text). There is always a way out, and the test models each one:
+
+- slam and dig: the frame is jammed; about ten E presses dig it out, and every swing makes noise hunters can hear
+- grate and gap: an iron grate drops; a draft hints after nine seconds, and shining the light along the walls shows a crawl gap behind rotten boards
+- gas and pry: a grate drops and gas fills the room (a full health bar lasts about 45 seconds); mash E to pry it loose, progress settles back if you stop; doing nothing is fatal and you restart
 
 ## Missions and briefing
 

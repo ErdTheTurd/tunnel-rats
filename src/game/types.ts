@@ -75,6 +75,11 @@ export type SimEvent =
   | { type: 'ring' }
   | { type: 'door_creak'; kind: DoorKind }
   | { type: 'door_locked' }
+  | { type: 'plate_click' }
+  | { type: 'door_slam'; kind: TrapRoomKind }
+  | { type: 'room_work'; kind: 'dig' | 'pry'; v: number }
+  | { type: 'gas_hiss' }
+  | { type: 'draft' }
   | { type: 'pickup'; item: ItemKind | PropKind }
   | { type: 'use_item'; item: ItemKind }
   | { type: 'melee'; kind: MeleeKind; hit: boolean }
@@ -136,6 +141,34 @@ export interface Door {
   /** A spike board waits below this trapdoor until it is levered out. */
   spikes?: boolean;
   spikeSeen?: boolean;
+  /** A trap room's door: it stands open until the plate is stepped on, then it is jammed shut. */
+  slam?: boolean;
+}
+
+export type TrapRoomKind = 'slam_dig' | 'grate_gap' | 'gas_pry';
+
+/** A dead-end chamber that shuts behind you. There is always a way out. */
+export interface TrapRoom {
+  id: string;
+  kind: TrapRoomKind;
+  level: number;
+  room: string;
+  /** The hidden pressure plate, as a cell. */
+  plate: { x: number; y: number };
+  /** Index into the level's doors. */
+  door: number;
+  state: 'armed' | 'clicked' | 'sprung' | 'free';
+  /** Seconds since the plate clicked, then since the door slammed. */
+  t: number;
+  /** Dig or pry progress, 0..1. */
+  progress: number;
+  /** Cells of the crawl gap, still looking like boards in the clay until found. */
+  gap: { x: number; y: number }[];
+  gapOpen: boolean;
+  /** Seconds the gas has been seeping. */
+  gasT: number;
+  /** Seconds since the last dig or pry press. */
+  workT: number;
 }
 
 export interface Enemy {
@@ -198,6 +231,7 @@ export interface Trap {
 }
 
 export type PropKind =
+  | 'plate'
   | 'crate'
   | 'canteen'
   | 'root'
@@ -470,6 +504,7 @@ export interface TunnelMap {
   traps: Trap[];
   listenPoints: ListenPoint[];
   doors: Door[];
+  trapRooms: TrapRoom[];
   enemies: Enemy[];
   /** Door index per cell, -1 when none. */
   doorGrid: number[];

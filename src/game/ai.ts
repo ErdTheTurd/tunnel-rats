@@ -96,6 +96,7 @@ function openDoorsAhead(map: TunnelMap, e: Enemy, hooks: AiHooks): boolean {
   if (di < 0) return false;
   const d = map.doors[di]!;
   if (d.kind !== 'hatch' || d.open >= 0.98) return false;
+  if (d.slam) return true;
   if (!d.wantOpen) {
     d.wantOpen = true;
     hooks.push({ type: 'door_creak', kind: 'hatch' });

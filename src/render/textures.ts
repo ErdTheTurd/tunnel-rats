@@ -253,6 +253,38 @@ function timber(t: Tex): void {
   }
 }
 
+/** An iron grate that dropped out of the roof: square bars, a cross strap, rust, and a dark gap behind. */
+function grate(t: Tex): void {
+  const s0 = hexRgb(PAL.steel0);
+  const s1 = hexRgb(PAL.steel1);
+  const s2 = hexRgb(PAL.steel2);
+  const s3 = hexRgb(PAL.steel3);
+  const rust = hexRgb(PAL.rust);
+  const gap = hexRgb('#0c0906');
+  const gap2 = hexRgb('#1a130d');
+  const r = rng(97);
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const bx = x % 10;
+      const bar = bx >= 3 && bx <= 6;
+      const frame = y < 5 || y >= N - 4 || x < 4 || x >= N - 4;
+      const strap = (y >= 20 && y < 25) || (y >= 42 && y < 47);
+      let c = (x * 3 + y) % 11 === 0 ? gap2 : gap;
+      if (bar) c = bx === 3 ? s0 : bx === 4 ? s3 : bx === 5 ? s2 : s0;
+      if (strap) c = y % 5 === 0 ? s0 : y % 5 === 1 ? s3 : y % 5 === 4 ? s0 : s1;
+      if (frame) c = x % 6 === 0 || y === 0 ? s0 : y < 2 || x < 5 ? s3 : s1;
+      if ((bar || strap || frame) && r() > 0.93) c = rust;
+      t.set(x, y, c);
+    }
+  }
+  for (const gx of [12, 31, 50]) {
+    for (const gy of [22, 44]) {
+      t.set(gx, gy, s3);
+      t.set(gx + 1, gy, s0);
+    }
+  }
+}
+
 /** Wood or bamboo hatch set in a rough timber frame; `locked` adds an iron hasp, bar and padlock. */
 function hatch(t: Tex, kind: 'wood' | 'bamboo', locked: boolean): void {
   const f0 = hexRgb(PAL.wood0);
@@ -446,6 +478,8 @@ function makeWallVariant(variant: number): Uint8ClampedArray {
     limeWall(t, seed);
   } else if (variant === 10) {
     stoneWall(t, seed);
+  } else if (variant === 11) {
+    grate(t);
   }
   return t.data;
 }
@@ -565,7 +599,7 @@ export interface TextureSet {
 
 export function makeTextureSet(): TextureSet {
   return {
-    walls: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(makeWallVariant),
+    walls: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(makeWallVariant),
     floor: makeFloor(),
     ceiling: makeCeiling(),
     lid: makeLid(),

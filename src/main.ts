@@ -10,7 +10,9 @@ import { floorAt } from './game/map';
 import { briefAt, briefTimeline } from './game/cutscene';
 import { MISSION_IDS } from './game/missions';
 import { isKey } from './input/bindings';
-import { applyLook, createSim, drainEvents, startMission, stepSim } from './game/sim';
+import { rigSite, TRAP_SITES } from './game/traproom';
+import type { TrapRoomKind } from './game/types';
+import { applyLook, createSim, doorPrompt, drainEvents, startMission, stepSim } from './game/sim';
 import type { InputFrame, SaveData, SimState } from './game/types';
 import { InputManager } from './input/inputManager';
 import { textToDataUrl } from './render/font';
@@ -214,6 +216,11 @@ declare global {
       poseNearTrap: () => void;
       /** Test helper: the live sim, for browser verification. */
       sim: () => SimState;
+      /** Test helper: the prompt line a door or jammed grate would show. */
+      prompt: () => string | null;
+      /** Test helper: rig a trap room at one of the authored sites. */
+      rig: (site: number, kind: TrapRoomKind) => void;
+      rigged: () => { level: number };
       /** Test helper: jump to a point in a mission's briefing or descent. */
       /** Test helper: start a mission straight into play. */
       mission: (mission: string, seed: number) => void;
@@ -225,6 +232,11 @@ declare global {
 window.__tunnelRats = {
   getMode: () => sim.mode,
   sim: () => sim,
+  prompt: () => doorPrompt(sim),
+  rig: (site, kind) => {
+    rigSite(sim, TRAP_SITES[site]!, kind);
+  },
+  rigged: () => ({ level: sim.levels.findIndex((m) => m.trapRooms.length > 0) }),
   mission: (mission, seed) => {
     startMission(sim, { mission: mission as never, seed });
     sim.lastMission = mission as never;

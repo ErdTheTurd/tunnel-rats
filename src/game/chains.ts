@@ -28,7 +28,7 @@ function free(m: TunnelMap, cx: number, cy: number): boolean {
   const y = cy + 0.5;
   if (m.props.some((p) => Math.hypot(p.x - x, p.y - y) < 0.95)) return false;
   if (m.items.some((i) => Math.hypot(i.x - x, i.y - y) < 0.75)) return false;
-  if (m.doors.some((d) => Math.hypot(d.x + 0.5 - x, d.y + 0.5 - y) < 1.6)) return false;
+  if (m.doors.some((d) => Math.max(Math.abs(d.x - cx), Math.abs(d.y - cy)) <= 2)) return false;
   if (m.traps.some((t) => Math.hypot((t.x0 + t.x1) / 2 - x, (t.y0 + t.y1) / 2 - y) < 1.4 || Math.hypot(t.x - x, t.y - y) < 1.4)) return false;
   if (Math.hypot(m.spawnX - x, m.spawnY - y) < 3.2 || m.entries.some((e) => Math.hypot(e.x - x, e.y - y) < 2.5)) return false;
   return true;

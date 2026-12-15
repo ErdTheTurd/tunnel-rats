@@ -185,6 +185,25 @@ export class Sfx {
         case 'door_locked':
           this.knock();
           break;
+        case 'plate_click':
+          this.tone(1900, 0.03, 'square', 0.09, 1500);
+          setTimeout(() => this.tone(240, 0.12, 'square', 0.07, 140), 70);
+          setTimeout(() => this.noise(0.5, 0.05, 220), 120);
+          break;
+        case 'door_slam':
+          this.slam(e.kind);
+          break;
+        case 'room_work':
+          this.roomWork(e.kind, e.v);
+          break;
+        case 'gas_hiss':
+          this.noise(1.1, 0.07, 5200);
+          this.noise(0.8, 0.04, 3000);
+          break;
+        case 'draft':
+          this.noise(1.2, 0.04, 900);
+          this.tone(210, 1.0, 'sine', 0.02, 160);
+          break;
         case 'pickup':
           this.noise(0.12, 0.05, 1400);
           this.tone(330, 0.07, 'triangle', 0.05, 440);
@@ -516,6 +535,28 @@ export class Sfx {
     this.noise(0.5, 0.06, 600);
     this.tone(base, 0.45, 'sawtooth', 0.045, base * 1.7);
     this.tone(base * 1.5, 0.3, 'square', 0.02, base * 0.9);
+  }
+
+  slam(kind: string): void {
+    this.tone(70, 0.5, 'square', 0.16, 28);
+    this.noise(0.45, 0.2, 380);
+    setTimeout(() => this.tone(46, 0.7, 'triangle', 0.14, 24), 60);
+    if (kind === 'slam_dig') {
+      setTimeout(() => this.noise(0.6, 0.07, 1200), 120);
+    } else {
+      setTimeout(() => this.tone(1250, 0.35, 'square', 0.05, 800), 90);
+      setTimeout(() => this.tone(930, 0.4, 'square', 0.04, 600), 210);
+    }
+  }
+
+  roomWork(kind: string, v: number): void {
+    if (kind === 'dig') {
+      this.noise(0.16, 0.12, 700 + v * 500);
+      this.tone(95 + v * 40, 0.1, 'triangle', 0.09, 60);
+    } else {
+      this.tone(520 + v * 380, 0.09, 'square', 0.05, 420 + v * 300);
+      this.noise(0.08, 0.1, 2200);
+    }
   }
 
   knock(): void {

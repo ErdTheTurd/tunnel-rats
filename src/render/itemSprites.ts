@@ -423,6 +423,23 @@ function sacks(c: Canvas): void {
   sack(15, 5, 9, 6);
 }
 
+/** A flat iron plate half under clay: the edge catches the light, the middle is dusted over. */
+function plate(c: Canvas): void {
+  c.rect(1, 3, 21, 6, 'M');
+  c.rect(2, 2, 20, 2, 'n');
+  c.rect(3, 2, 8, 2, 'N');
+  c.rect(2, 4, 20, 5, 'm');
+  c.rect(1, 6, 21, 6, 'i');
+  c.rect(5, 3, 17, 5, 'D');
+  c.rect(7, 4, 13, 4, 'C');
+  c.set(9, 4, 'L');
+  c.set(12, 5, 'L');
+  c.set(2, 4, 'z');
+  c.set(20, 3, 'z');
+  c.set(3, 5, 'z');
+  c.rect(0, 6, 22, 6, 'D');
+}
+
 export const PROP_ART: Record<string, { bm: Bitmap; wWorld: number; hang: boolean; emit?: boolean }> = {
   lantern: { bm: sprite(10, 17, lantern), wWorld: 0.1, hang: true, emit: true },
   shrine: { bm: sprite(20, 21, shrine), wWorld: 0.42, hang: false, emit: true },
@@ -433,4 +450,5 @@ export const PROP_ART: Record<string, { bm: Bitmap; wWorld: number; hang: boolea
   rubble: { bm: sprite(27, 21, rubble), wWorld: 0.92, hang: false },
   cot: { bm: sprite(30, 20, cot), wWorld: 0.86, hang: false },
   sacks: { bm: sprite(26, 19, sacks), wWorld: 0.64, hang: false },
+  plate: { bm: sprite(23, 7, plate), wWorld: 0.44, hang: false },
 };

@@ -7,11 +7,12 @@ import type { Enemy, SimState, Trap, TunnelMap } from '../game/types';
 import { EYE_COLOR, enemyBitmap } from './enemies';
 import { crawlFrame, HAND_W, type HandFrame, HANDS, meleeBeat } from './hands';
 import { furniturePrompt } from '../game/furniture';
+import { gasLevel } from '../game/traproom';
 import { FURNITURE_ART, FURNITURE_STATES } from './furnitureArt';
 import { ITEM_ART, ITEM_WORLD_W, PROP_ART } from './itemSprites';
 import { BATTERY_MAX, BATTERY_START, ITEM_DEFS, packList, pickupTarget } from '../game/items';
 import { meleeHint } from '../game/melee';
-import { PACK_CLOSE, PACK_USE } from '../game/sim';
+import { PACK_CLOSE, PACK_USE, doorPrompt } from '../game/sim';
 import { benchOrigin, drawBench } from './benchView';
 import { drawReading } from './reading';
 import { drawControlsCard, drawControlsHint, drawPause } from './controlsCard';
@@ -962,6 +963,18 @@ export class Renderer {
       g.fillStyle = `rgba(40,90,30,${(0.12 + 0.08 * Math.sin(now * 0.004)).toFixed(2)})`;
       g.fillRect(0, 0, w, h);
     }
+    const gas = gasLevel(state);
+    if (gas > 0) {
+      g.fillStyle = `rgba(150,160,40,${(0.1 + gas * 0.26 + (reduced ? 0 : 0.03 * Math.sin(now * 0.005))).toFixed(2)})`;
+      g.fillRect(0, 0, w, h);
+      g.fillStyle = `rgba(210,215,110,${(0.1 + gas * 0.2).toFixed(2)})`;
+      const t = reduced ? 0 : Math.floor(now / 120);
+      for (let i = 0; i < 30 + Math.floor(gas * 40); i++) {
+        const sx = (i * 61 + t * 7 + ((i * i) % 13)) % w;
+        const sy = (i * 37 + ((t + i) % 9) * 3) % h;
+        g.fillRect(sx, sy, 2 + (i % 3), 1);
+      }
+    }
     if (pl.floodT > 0 && state.map.traps.some((t) => t.kind === 'flood' && t.triggered && t.region?.some((c) => c.x === Math.floor(pl.x) && c.y === Math.floor(pl.y)))) {
       g.fillStyle = 'rgba(20,50,64,0.38)';
       g.fillRect(0, Math.floor(h * 0.62), w, h);
@@ -1139,8 +1152,10 @@ export class Renderer {
       }
       const mh = meleeHint(state);
       if (mh) this.promptPlate(g, w / 2, h - 58, ui.touch ? 'HIT' : 'V', mh);
+      const dp = doorPrompt(state);
+      if (dp) this.promptPlate(g, w / 2, h - (mh ? 76 : 58), key, dp);
       const fp = furniturePrompt(state);
-      if (fp && !this.itemPrompt) this.promptPlate(g, w / 2, h - (mh ? 76 : 58), key, fp);
+      if (fp && !dp && !this.itemPrompt) this.promptPlate(g, w / 2, h - (mh ? 76 : 58), key, fp);
       if (player.pickT > 0 && state.pickKind) {
         const def = ITEM_DEFS[state.pickKind];
         const label = `TOOK ${def.name}`;
@@ -1378,6 +1393,7 @@ export class Renderer {
     drawText(g, stanceName, 26, 46, PAL.text, 1, sh);
     const status: string[] = [];
     if (player.poisonT > 0) status.push('POISONED');
+    if (gasLevel(state) > 0) status.push('GAS');
     if (player.swarmT > 0) status.push('STUNG');
     if (player.slowT > 0 && player.swarmT <= 0) status.push('SLOWED');
     if (player.jumpH > 0.02) status.push('JUMPING');
