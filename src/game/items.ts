@@ -1,3 +1,4 @@
+import { addSheet, foundSheet } from './maps';
 import type { ItemKind, PickupItem, PlayerState, SimEvent, SimState } from './types';
 
 export interface ItemDef {
@@ -5,7 +6,7 @@ export interface ItemDef {
   /** One line in the pack. */
   desc: string;
   /** What using it from the pack does; passive things only sit there and work. */
-  use?: 'heal' | 'load' | 'light' | 'equip' | 'read';
+  use?: 'heal' | 'load' | 'light' | 'equip' | 'read' | 'pour' | 'map' | 'brace' | 'place';
   /** Verb on the use button. */
   verb?: string;
   mission?: boolean;
@@ -19,6 +20,7 @@ export const BATTERY_START = 300;
 export const BATTERY_MAX = 600;
 export const MATCH_SECONDS = 40;
 export const BATTERY_SECONDS = 150;
+export const TORCH_SECONDS = 90;
 export const BANDAGE_HEAL = 0.4;
 export const AMMO_PER_BOX = 4;
 export const AMMO_CAP = 12;
@@ -37,6 +39,24 @@ export const ITEM_DEFS: Record<ItemKind, ItemDef> = {
   brasskey: { name: 'BRASS KEY', desc: 'FITS A SMALL LOCK', max: 1, noun: 'BRASS KEY' },
   shovel: { name: 'SHOVEL', desc: 'HOLD E TO DIG. V SWINGS. SLOW, LOUD', use: 'equip', verb: 'TAKE OUT', max: 1, noun: 'SHOVEL' },
   brush: { name: 'BRUSH', desc: 'HOLD E ON A SIGN. CLEANS 3', max: 1, noun: 'BRUSH' },
+  bulb: { name: 'SPARE BULB', desc: 'FITS THE TORCH. LIGHT +1', max: 4, noun: 'BULB' },
+  lamp: { name: 'FLASHLIGHT', desc: 'BIGGER BEAM. LIGHT +2', max: 2, noun: 'FLASHLIGHT' },
+  canteen: { name: 'CANTEEN', desc: 'HOLDS 3 POURS. T POURS', use: 'pour', verb: 'POUR', max: 1, noun: 'CANTEEN' },
+  bucket: { name: 'BUCKET', desc: 'HOLDS 6 POURS. T POURS', use: 'pour', verb: 'POUR', max: 1, noun: 'BUCKET' },
+  map: { name: 'MAP', desc: 'N HOLDS IT UP', use: 'map', verb: 'HOLD UP', max: 6, noun: 'MAP' },
+  charcoal: { name: 'GREASE PENCIL', desc: 'MARKS A HELD MAP', use: 'map', verb: 'MARK', max: 1, noun: 'GREASE PENCIL' },
+  ladder: { name: 'LADDER', desc: 'E UNDER A HOLE TO PLACE', use: 'place', verb: 'PLACE', max: 3, noun: 'LADDER' },
+  torch: { name: 'RAG TORCH', desc: 'REFILLS TORCH. SHORT', use: 'light', verb: 'LIGHT', max: 3, noun: 'TORCH' },
+  parchment: { name: 'PARCHMENT', desc: 'BLANK. 4 MAKE A MAP', max: 12, noun: 'PARCHMENT' },
+  bamboo: { name: 'BAMBOO', desc: 'CRAFTING', max: 8, noun: 'BAMBOO' },
+  vine: { name: 'VINE', desc: 'CRAFTING', max: 6, noun: 'VINE' },
+  cloth: { name: 'CLOTH', desc: 'CRAFTING', max: 8, noun: 'CLOTH' },
+  stick: { name: 'STICK', desc: 'CRAFTING', max: 8, noun: 'STICK' },
+  fuel: { name: 'FUEL OIL', desc: 'CRAFTING', max: 4, noun: 'FUEL' },
+  bristles: { name: 'BRISTLES', desc: 'CRAFTING', max: 4, noun: 'BRISTLES' },
+  wire: { name: 'WIRE', desc: 'CRAFTING', max: 4, noun: 'WIRE' },
+  brace: { name: 'SHOVEL BRACE', desc: 'FITS THE SHOVEL. DIGS FASTER', use: 'brace', verb: 'FIT', max: 1, noun: 'BRACE' },
+  kit: { name: 'DISARM KIT', desc: 'CLEARS ONE TRAP AT ONCE', max: 3, noun: 'KIT' },
   note: { name: 'PAPER SCRAP', desc: 'HANDWRITTEN NUMBERS', use: 'read', verb: 'READ', max: 4, noun: 'SCRAP' },
   intel: { name: 'DOCUMENTS', desc: 'TAKE TO EXIT', max: 1, noun: 'PAPERS', mission: true },
   tags: { name: 'DOG TAGS', desc: 'CPL REYES. TAKE TO EXIT', max: 1, noun: 'DOG TAGS', mission: true },
@@ -48,7 +68,8 @@ export const ITEM_DEFS: Record<ItemKind, ItemDef> = {
 
 /** Pack order: tools first, then supplies, then the mission's own papers. */
 export const ITEM_ORDER: ItemKind[] = [
-  'knife', 'shovel', 'brush', 'cutters', 'bar', 'key', 'brasskey', 'note', 'charge', 'bandage', 'ammo', 'battery', 'matches',
+  'knife', 'shovel', 'brush', 'cutters', 'bar', 'key', 'brasskey', 'map', 'charcoal', 'canteen', 'bucket', 'ladder', 'kit', 'brace', 'note', 'charge', 'bandage', 'ammo', 'battery', 'matches', 'torch',
+  'parchment', 'bamboo', 'vine', 'cloth', 'stick', 'fuel', 'bristles', 'wire',
   'intel', 'tags', 'codebook', 'camera', 'mapcase', 'ledger',
 ];
 
@@ -113,7 +134,32 @@ const PICKUP_LINES: Record<ItemKind, string> = {
   camera: 'GOT CAMERA.',
   mapcase: 'GOT MAP CASE.',
   ledger: 'GOT LEDGER.',
+  bulb: 'FITTED BULB.',
+  lamp: 'FITTED FLASHLIGHT.',
+  canteen: 'GOT CANTEEN.',
+  bucket: 'GOT BUCKET.',
+  map: 'GOT MAP.',
+  charcoal: 'GOT GREASE PENCIL.',
+  ladder: 'GOT LADDER.',
+  torch: 'GOT RAG TORCH.',
+  parchment: 'GOT PARCHMENT.',
+  bamboo: 'GOT BAMBOO.',
+  vine: 'GOT VINE.',
+  cloth: 'GOT CLOTH.',
+  stick: 'GOT STICK.',
+  fuel: 'GOT FUEL OIL.',
+  bristles: 'GOT BRISTLES.',
+  wire: 'GOT WIRE.',
+  brace: 'GOT SHOVEL BRACE.',
+  kit: 'GOT DISARM KIT.',
 };
+
+export const LIGHT_MAX = 4;
+export const WATER_CAP = { canteen: 3, bucket: 6 } as const;
+
+export function waterCap(p: PlayerState): number {
+  return (count(p, 'canteen') ? WATER_CAP.canteen : 0) + (count(p, 'bucket') ? WATER_CAP.bucket : 0);
+}
 
 /** The item E would pick up: close, and not behind you. */
 export function pickupTarget(state: SimState): PickupItem | null {
@@ -142,19 +188,43 @@ export function pickupTarget(state: SimState): PickupItem | null {
 export function pickupNearest(state: SimState, hooks: ItemHooks): boolean {
   const it = pickupTarget(state);
   if (!it) return false;
-  const p = state.player;
   const def = ITEM_DEFS[it.kind];
-  if (!give(p, it.kind, it.kind === 'ammo' ? AMMO_PER_BOX : 1)) {
+  const got = grantItem(state, it.kind, it.kind === 'ammo' ? AMMO_PER_BOX : 1, it.id, hooks);
+  if (got === 'max') return true;
+  if (got === 'full') {
     hooks.say(`You already carry all the ${def.name.toLowerCase()} you can.`, 2.6);
     return true;
   }
   it.taken = true;
   state.pickKind = it.kind;
   hooks.push({ type: 'pickup', item: it.kind });
-  hooks.say(PICKUP_LINES[it.kind], 3.2);
+  if (it.kind !== 'bulb' && it.kind !== 'lamp') hooks.say(PICKUP_LINES[it.kind], 3.2);
   return true;
 }
 
+/**
+ * Puts a found thing where it belongs: bulbs and flashlights fit the torch at once, a map becomes a sheet,
+ * everything else goes in the pack. 'max' means refused with a line already said; 'full' means no room.
+ */
+export function grantItem(state: SimState, kind: ItemKind, n: number, salt: number, hooks: ItemHooks): 'ok' | 'full' | 'max' {
+  const p = state.player;
+  if (kind === 'bulb' || kind === 'lamp') {
+    if (p.lightLevel >= LIGHT_MAX) {
+      hooks.say('LIGHT ALREADY AT MAX.', 2.6);
+      return 'max';
+    }
+    p.lightLevel = Math.min(LIGHT_MAX, p.lightLevel + (kind === 'lamp' ? 2 : 1));
+    hooks.push({ type: 'fit' });
+    hooks.say(`${PICKUP_LINES[kind]} LIGHT ${p.lightLevel}.`, 3.2);
+    return 'ok';
+  }
+  if (kind === 'map') {
+    if (p.sheets.length >= ITEM_DEFS.map.max) return 'full';
+    addSheet(p, foundSheet(state, salt));
+    return 'ok';
+  }
+  return give(p, kind, n) ? 'ok' : 'full';
+}
 export function prompt(state: SimState): { item: PickupItem; text: string } | null {
   if (state.mode !== 'playing') return null;
   const it = pickupTarget(state);
@@ -196,12 +266,12 @@ export function useItem(state: SimState, kind: ItemKind, hooks: ItemHooks): bool
         return false;
       }
       take(p, kind);
-      p.battery = Math.min(BATTERY_MAX, p.battery + (kind === 'battery' ? BATTERY_SECONDS : MATCH_SECONDS));
+      p.battery = Math.min(BATTERY_MAX, p.battery + (kind === 'battery' ? BATTERY_SECONDS : kind === 'torch' ? TORCH_SECONDS : MATCH_SECONDS));
       if (!p.flashlightOn && p.battery > 0) {
         p.flashlightOn = true;
         hooks.push({ type: 'flashlight_toggle', on: true });
       }
-      hooks.say(kind === 'battery' ? 'BATTERY REPLACED.' : 'MATCH LIT.', 3);
+      hooks.say(kind === 'battery' ? 'BATTERY REPLACED.' : kind === 'torch' ? 'TORCH LIT.' : 'MATCH LIT.', 3);
       break;
     }
     case 'read': {
@@ -213,6 +283,38 @@ export function useItem(state: SimState, kind: ItemKind, hooks: ItemHooks): bool
       state.reading = { title: n.title, lines: n.lines, map: false };
       return true;
     }
+    case 'pour': {
+      if (p.water <= 0) {
+        hooks.say('EMPTY. FILL AT A WELL.', 2.4);
+        return false;
+      }
+      state.invOpen = false;
+      hooks.say('AIM AT A SURFACE. PRESS T.', 3);
+      return true;
+    }
+    case 'map':
+      if (!p.sheets.length) {
+        hooks.say('NO MAP.', 2);
+        return false;
+      }
+      state.invOpen = false;
+      state.mapOpen = true;
+      state.mapLevel = state.map.level;
+      hooks.push({ type: 'unfold' });
+      return true;
+    case 'brace':
+      if (!count(p, 'shovel')) {
+        hooks.say('NO SHOVEL.', 2);
+        return false;
+      }
+      take(p, kind);
+      p.braced = true;
+      hooks.say('BRACE FITTED.', 2.4);
+      break;
+    case 'place':
+      state.invOpen = false;
+      hooks.say('STAND UNDER A HOLE. PRESS E.', 3);
+      return true;
     case 'equip':
       if (kind === 'shovel') {
         p.shovelOut = !p.shovelOut;

@@ -66,8 +66,8 @@ function makeSession(name: string): CoopSession {
   session.leave();
   session = new CoopSession(() => new SupabaseLink(), randomId(), name);
   session.onChange = () => lobby.refresh();
-  session.onStart = (mission, seed) => {
-    startCoopRun(sim, mission, seed);
+  session.onStart = (mission, seed, options) => {
+    startCoopRun(sim, mission, seed, options);
     session.attach(sim);
   };
   return session;
@@ -75,7 +75,7 @@ function makeSession(name: string): CoopSession {
 const lobby = new LobbyUi(uiRoot, () => session, makeSession, () => {
   void ensureAudio();
   startRun(sim, sim.runSeed);
-});
+}, () => sim.options);
 const leaveRoom = (): void => {
   if (session.phase !== 'off') session.leave();
 };
@@ -98,6 +98,9 @@ function heldOnly(frame: InputFrame): InputFrame {
     inventoryPressed: false,
     menuNav: 0,
     menuPick: -1,
+    menuTab: 0,
+    pourPressed: false,
+    mapPressed: false,
     jumpPressed: false,
     stanceDownPressed: false,
     stanceUpPressed: false,
@@ -140,13 +143,13 @@ function frame(now: number): void {
   if (dt > MAX_FRAME_DT) dt = MAX_FRAME_DT;
   accum += dt;
 
-  input.packOpen = sim.invOpen && sim.mode === 'playing';
+  input.packOpen = (sim.invOpen || sim.mapOpen) && sim.mode === 'playing';
   input.setBench(!!sim.bench && sim.mode === 'playing');
   sim.view = { w: renderer.size.w, h: renderer.size.h };
   if (sim.mode === 'title') sim.runSeed = (Math.random() * 4294967296) >>> 0;
 
   const look = input.takeLook();
-  if (sim.mode === 'playing' && !sim.invOpen && !sim.card && !sim.paused && !sim.bench && !sim.reading && (look.yaw || look.pitch)) applyLook(sim, look.yaw, look.pitch);
+  if (sim.mode === 'playing' && !sim.invOpen && !sim.mapOpen && sim.player.climbDir === 0 && !sim.card && !sim.paused && !sim.bench && !sim.reading && (look.yaw || look.pitch)) applyLook(sim, look.yaw, look.pitch);
 
   let steps = 0;
   if (accum >= DT) {

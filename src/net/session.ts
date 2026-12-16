@@ -1,6 +1,6 @@
 import { MISSION_IDS, drawMission } from '../game/missions';
 import { mulberry32 } from '../game/rng';
-import type { MissionId, SimState } from '../game/types';
+import type { GameOptions, MissionId, SimState } from '../game/types';
 import { MAX_PLAYERS, MIN_TO_START, SEND_HZ } from './config';
 import { RateLimiter, makeRoomCode, normalizeCode, q16, sanitizeName } from './codes';
 import type { Link, LinkStatus, PresenceEntry } from './link';
@@ -22,7 +22,7 @@ export class CoopSession {
   readonly id: string;
   name: string;
   /** Called when a run is about to start, with what the host chose. */
-  onStart: ((mission: MissionId, seed: number) => void) | null = null;
+  onStart: ((mission: MissionId, seed: number, options: GameOptions) => void) | null = null;
   onChange: (() => void) | null = null;
 
   private link: Link | null = null;
@@ -153,12 +153,13 @@ export class CoopSession {
   }
 
   /** The host starts the run for everyone in the room. */
-  start(): boolean {
+  start(options: GameOptions = { layout: 'normal', enemies: true }): boolean {
     if (!this.isHost || this.phase !== 'lobby' || this.roster.length < MIN_TO_START) return false;
     const seed = (Math.random() * 4294967296) >>> 0;
     const mission = drawMission(mulberry32(seed), null);
-    this.link?.send('c', { t: 'start', m: mission, s: seed });
-    this.begin(mission, seed);
+    const opts: GameOptions = { layout: options.layout === 'twisted' ? 'twisted' : 'normal', enemies: options.enemies !== false };
+    this.link?.send('c', { t: 'start', m: mission, s: seed, o: [opts.layout === 'twisted' ? 1 : 0, opts.enemies ? 1 : 0] });
+    this.begin(mission, seed, opts);
     this.lockTimer = setTimeout(() => {
       this.locked = true;
       if (this.phase === 'playing') this.link?.update(this.entry());
@@ -166,11 +167,11 @@ export class CoopSession {
     return true;
   }
 
-  private begin(mission: MissionId, seed: number): void {
+  private begin(mission: MissionId, seed: number, options: GameOptions): void {
     this.phase = 'playing';
     this.message = '';
     this.hostId = this.roster.find((r) => r.host)?.id ?? this.roster[0]?.id ?? '';
-    this.onStart?.(mission, seed);
+    this.onStart?.(mission, seed, options);
     this.onChange?.();
   }
 
@@ -191,10 +192,11 @@ export class CoopSession {
   private message_(kind: 'b' | 'c', from: string, payload: unknown): void {
     if (this.phase === 'off' || this.phase === 'error' || !payload || typeof payload !== 'object') return;
     if (kind === 'c') {
-      const c = payload as { t?: unknown; m?: unknown; s?: unknown };
+      const c = payload as { t?: unknown; m?: unknown; s?: unknown; o?: unknown };
       const sender = this.roster.find((r) => r.id === from);
       if (c.t === 'start' && this.phase === 'lobby' && sender?.host && typeof c.s === 'number' && MISSION_IDS.includes(c.m as MissionId)) {
-        this.begin(c.m as MissionId, c.s >>> 0);
+        const o = Array.isArray(c.o) ? c.o : [];
+        this.begin(c.m as MissionId, c.s >>> 0, { layout: o[0] === 1 ? 'twisted' : 'normal', enemies: o[1] !== 0 });
       }
       return;
     }

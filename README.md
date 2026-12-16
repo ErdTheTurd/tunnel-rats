@@ -29,7 +29,9 @@ npm test
 | Back out of a prop's top-down view (the mouse is free there; the next click on the world re-locks it) | Esc, E or right-click | X button, or USE |
 | Strike: punch, or knife stab if you carry one; a silent takedown if an unaware hunter is right in front of you with his back to you | V | HIT (tap) |
 | Shove (makes space, stuns) | G | HIT (hold) |
-| Pack (pauses the game; arrows / WASD move, E or Enter uses) | Tab or I | PACK |
+| Pack (pauses the game; arrows / WASD move, E or Enter uses). Q switches between the GEAR and CRAFT pages | Tab or I, Q | PACK |
+| Pour water on the wall, ceiling or floor you face | T (or use the canteen / bucket in the pack) | pack |
+| Hold a map (A D mark type, E mark, G erase, W S level, Q next map) | N | pack |
 | Creep (half speed, much quieter) | Hold Shift | Push the stick partway |
 | Stance down (stand, crouch, crawl) | C or Ctrl | DOWN |
 | Stance up (needs a tall enough ceiling) | X | UP |
@@ -201,6 +203,32 @@ Every briefing line (40 clips across the ten missions) is voiced offline. Genera
 - **Punji pits.** The only tell is a few off-colour leaf flecks on the floor. Crawl slowly, or probe with the shovel or knife, to find and disarm them. A pit never blocks the only way.
 - **Hunters.** More patrols, a sleeper in side chambers who wakes on noise, and an ambusher under a lid in a spider hole.
 - **Invisible-wall fix.** Collision now follows the drawn floor. A test walks every open tile and doorway.
+
+## Switches, terrain, light and maps
+
+- Start screen switches: LAYOUT (NORMAL or NON-EUCLID) and ENEMIES (ON or OFF). Off spawns no
+  enemies and leaves every trap. In co-op the host picks both; they ride in the start message.
+- Non-Euclid layout: up to two portal pairs per level join dead-end corridors. The cast is done
+  in an unfolded plane (`castRay` in `sim.ts`, transforms in `portals.ts`), so a link is
+  seamless, and walking through turns you with it. Only dead ends are joined and the real map
+  is unchanged, so the level stays solvable (tested with `reachWithPortals`).
+  Not drawn through a link: sprites and enemies.
+- Digging: any wall that is not a door, border, trap room or exit can be dug with the shovel
+  (hold E, about 8 s). Tap walls with E: HOLLOW means a side passage or sealed chamber. Odd soil
+  texture marks some of them, and a few are decoys. Dig up (look up, hold E, level 1 only) to
+  open a shaft to the surface; place a ladder and climb. Without a finished mission the run
+  goes back down.
+- Water: fill a canteen (3) or bucket (6) at a well with E, pour with T. Laterite walls and
+  ceilings only give once wet. Wet tiles are drawn darker with a glint.
+- Light: bulbs (+1) and the flashlight (+2) add beam level up to 4: brighter and farther. The
+  BEAM bars show it.
+- Maps: found in desks (partly filled), crafted from 4 parchment (fills as you walk) and
+  combined in the CRAFT page. Hold N to read. A grease pencil (charcoal) lets you pencil marks;
+  they stay on that sheet. Maps are per player and not synced.
+- CRAFT page recipes: ladder, canteen, bucket, fill, torch, bandage, map, combine maps, brush
+  repair, shovel brace, trap disarm kit.
+- Co-op sync (same channel, same 15 Hz budget): wet tiles (`w`), shafts and ladders (`u`), dug
+  generic walls (`g`), plus the existing pickups.
 
 ## Co-op (2 to 4 players)
 

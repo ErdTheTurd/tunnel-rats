@@ -22,7 +22,7 @@ export function roomAt(m: TunnelMap, x: number, y: number): Room | null {
   return m.rooms.find((r) => x >= r.x0 && x < r.x1 + 1 && y >= r.y0 && y < r.y1 + 1) ?? null;
 }
 
-function nearFixture(m: TunnelMap, x: number, y: number, r: number): boolean {
+export function nearFixture(m: TunnelMap, x: number, y: number, r: number): boolean {
   if (m.traps.some((t) => Math.abs(t.x - (x + 0.5)) <= r && Math.abs(t.y - (y + 0.5)) <= r)) return true;
   if (m.doors.some((d) => Math.abs(d.x - x) <= r && Math.abs(d.y - y) <= r)) return true;
   if (m.props.some((p) => p.solidR > 0 && Math.hypot(p.x - (x + 0.5), p.y - (y + 0.5)) < 0.9)) return true;
@@ -30,7 +30,7 @@ function nearFixture(m: TunnelMap, x: number, y: number, r: number): boolean {
   return false;
 }
 
-function inTrapRoom(m: TunnelMap, x: number, y: number, pad: number): boolean {
+export function inTrapRoom(m: TunnelMap, x: number, y: number, pad: number): boolean {
   for (const tr of m.trapRooms) {
     const room = m.rooms.find((r) => r.id === tr.room);
     if (room && x >= room.x0 - pad && x < room.x1 + 1 + pad && y >= room.y0 - pad && y < room.y1 + 1 + pad) return true;
@@ -38,12 +38,12 @@ function inTrapRoom(m: TunnelMap, x: number, y: number, pad: number): boolean {
   return false;
 }
 
-function farFrom(avoid: Avoid[], level: number, x: number, y: number, r: number): boolean {
+export function farFrom(avoid: Avoid[], level: number, x: number, y: number, r: number): boolean {
   return avoid.every((a) => a.level !== level || Math.hypot(a.x - x, a.y - y) > r);
 }
 
 /** Open cells of one level that the spawn can walk to, as cell indices. */
-function reachable(m: TunnelMap, from: Int16Array): number[] {
+export function reachable(m: TunnelMap, from: Int16Array): number[] {
   const out: number[] = [];
   for (let i = 0; i < m.cells.length; i++) if (m.cells[i] === 'floor' && from[i]! >= 0) out.push(i);
   return out;

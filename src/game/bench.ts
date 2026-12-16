@@ -1,4 +1,4 @@
-import { AMMO_PER_BOX, count, give, take } from './items';
+import { AMMO_PER_BOX, count, grantItem, take } from './items';
 import { hashString, mulberry32 } from './rng';
 import type { BObj, BObjType, Bench, BenchDoc, BenchKind, Chain, ItemKind, Prop, SimState, Trap } from './types';
 
@@ -608,7 +608,7 @@ function collect(state: SimState, b: Bench, o: BObj, hooks: BenchHooks): boolean
   }
   if (o.type === 'doc' && o.doc?.gives) {
     const g = o.doc.gives;
-    if (!give(p, g, 1)) return false;
+    if (grantItem(state, g, 1, 7, hooks) !== 'ok') return false;
     if (o.doc.note) state.notes.push(o.doc.note);
     o.taken = true;
     hooks.push({ type: 'bench', kind: 'paper' });
@@ -617,7 +617,7 @@ function collect(state: SimState, b: Bench, o: BObj, hooks: BenchHooks): boolean
   }
   if (o.type === 'item' && o.item) {
     const n = o.item === 'ammo' ? AMMO_PER_BOX : 1;
-    if (!give(p, o.item, n)) return false;
+    if (grantItem(state, o.item, n, Math.floor(p.x * 31 + p.y * 17), hooks) !== 'ok') return false;
     o.taken = true;
     state.pickKind = o.item;
     p.pickT = 2;

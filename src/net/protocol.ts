@@ -1,6 +1,7 @@
 import type { Enemy, EnemyState, Peer, SimState } from '../game/types';
 import { applyRevive, hurtPlayer, makeNoise } from '../game/sim';
 import { openDig } from '../game/tools';
+import { GEN_DIG, ensureDig, openShaft, setWet } from '../game/terrain';
 import { dq16, dqAngle, q16, qAngle } from './codes';
 
 /** One message from one player: where they are, what changed in the world, and (host only) the hunters. */
@@ -194,6 +195,8 @@ export class WorldSync {
         const pr = g.done ? 20 : Math.round(g.progress * 20);
         if (pr > 0) add(`g${l}.${g.id}`, String(pr), ['g', l, g.id, pr, +g.done]);
       });
+      for (const e of m.wetLog) add(`w${l}.${e}`, '1', ['w', l, e]);
+      for (const sh of m.shafts) add(`u${l}.${sh.x}.${sh.y}`, sh.ladder ? '1' : '0', ['u', l, sh.x, sh.y, +sh.ladder]);
       m.signs.forEach((s) => {
         const dv = Math.round(s.dirt * 20);
         if (dv < 20) add(`s${l}.${s.id}`, String(dv), ['s', l, s.id, dv]);
@@ -260,8 +263,27 @@ export class WorldSync {
           this.set(`i${l}.${op[2]}`, '1');
           break;
         }
+        case 'w': {
+          const e = num(op[2], 0, 1 << 20, -1);
+          if (!m || e < 0 || e >> 2 >= m.cells.length || ((e & 3) !== 1 && (e & 3) !== 2)) break;
+          setWet(m, e >> 2, (e & 3) as 1 | 2);
+          this.set(`w${l}.${e}`, '1');
+          break;
+        }
+        case 'u': {
+          const x = num(op[2], 0, 999, -1);
+          const y = num(op[3], 0, 999, -1);
+          if (!m || x < 0 || y < 0 || x >= m.width || y >= m.height) break;
+          openShaft(m, x, y, op[4] === 1);
+          this.set(`u${l}.${x}.${y}`, op[4] === 1 ? '1' : '0');
+          break;
+        }
         case 'g': {
-          const g = m?.digs.find((q) => q.id === op[2]);
+          let g = m?.digs.find((q) => q.id === op[2]);
+          if (!g && m && typeof op[2] === 'number' && op[2] >= GEN_DIG && op[2] < GEN_DIG + m.cells.length) {
+            const ci = op[2] - GEN_DIG;
+            g = ensureDig(m, ci % m.width, (ci / m.width) | 0);
+          }
           if (!m || !g || g.done) break;
           if (op[4] === 1) openDig(m, g);
           else g.progress = Math.max(g.progress, num(op[3], 0, 20) / 20);

@@ -1,6 +1,7 @@
 import { PEER_SCARF } from '../render/peerSprites';
 import { CODE_LENGTH, MAX_PLAYERS, MIN_TO_START } from './config';
 import { defaultName, normalizeCode, sanitizeName } from './codes';
+import type { GameOptions } from '../game/types';
 import type { CoopSession } from './session';
 
 type Form = 'menu' | 'join';
@@ -21,6 +22,7 @@ export class LobbyUi {
     private readonly session: () => CoopSession,
     private readonly makeSession: (name: string) => CoopSession,
     private readonly onSolo: () => void,
+    private readonly options: () => GameOptions,
   ) {
     this.root = document.createElement('div');
     this.root.id = 'coop-ui';
@@ -41,7 +43,8 @@ export class LobbyUi {
     if (this.root.hidden === show) this.root.hidden = !show;
     if (!show) return;
     const s = this.s;
-    const key = [this.form, s.phase, s.message, s.code, s.roster.map((r) => r.id + r.name).join(','), s.isHost].join('|');
+    const o = this.options();
+    const key = [this.form, s.phase, s.message, s.code, s.roster.map((r) => r.id + r.name).join(','), s.isHost, o.layout, o.enemies].join('|');
     if (key !== this.lastKey) {
       this.lastKey = key;
       this.render();
@@ -85,6 +88,26 @@ export class LobbyUi {
     return row;
   }
 
+  /** The two mode switches. In a room only the host can flip them, and they apply to everyone. */
+  private switches(editable: boolean): HTMLDivElement {
+    const o = this.options();
+    const row = this.el('div', 'coop-row coop-switches');
+    const layout = this.button(`LAYOUT: ${o.layout === 'normal' ? 'NORMAL' : 'NON-EUCLID'}`, `coop-switch ${o.layout === 'twisted' ? 'coop-on' : ''}`, () => {
+      o.layout = o.layout === 'normal' ? 'twisted' : 'normal';
+      this.refresh();
+    }, !editable);
+    layout.dataset.switch = 'layout';
+    layout.title = 'Non-Euclidean: tunnels join up in ways the plan does not allow.';
+    const enemies = this.button(`ENEMIES: ${o.enemies ? 'ON' : 'OFF'}`, `coop-switch ${o.enemies ? '' : 'coop-on'}`, () => {
+      o.enemies = !o.enemies;
+      this.refresh();
+    }, !editable);
+    enemies.dataset.switch = 'enemies';
+    enemies.title = 'Off: no enemies. Traps stay.';
+    row.append(layout, enemies);
+    return row;
+  }
+
   private render(): void {
     const s = this.s;
     const r = this.root;
@@ -96,6 +119,7 @@ export class LobbyUi {
       if (s.phase === 'error') box.append(this.el('div', 'coop-msg coop-bad', s.message));
       const name = this.nameInput();
       box.append(name);
+      box.append(this.switches(true));
       const row = this.el('div', 'coop-row');
       row.append(
         this.button('SOLO', 'coop-solo', () => this.onSolo()),
@@ -141,10 +165,12 @@ export class LobbyUi {
       list.append(li);
     });
     box.append(list);
+    if (s.isHost) box.append(this.switches(true));
+    else box.append(this.el('div', 'coop-msg', 'HOST SETS LAYOUT AND ENEMIES.'));
     const enough = s.roster.length >= MIN_TO_START;
     box.append(this.el('div', 'coop-msg', s.phase === 'connecting' ? 'CONNECTING.' : s.isHost && !enough ? 'NEED ONE MORE.' : s.message));
     const row = this.el('div', 'coop-row');
-    if (s.isHost) row.append(this.button('START', 'coop-solo', () => s.start(), !enough || s.phase !== 'lobby'));
+    if (s.isHost) row.append(this.button('START', 'coop-solo', () => s.start(this.options()), !enough || s.phase !== 'lobby'));
     row.append(this.button('LEAVE', '', () => this.leave()));
     box.append(row);
   }

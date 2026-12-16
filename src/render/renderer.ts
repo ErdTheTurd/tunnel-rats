@@ -3,7 +3,7 @@ import { ceilAt, floorAt } from '../game/map';
 import { castRay, type RayHit, WIRE_KINDS } from '../game/sim';
 import { missionDef, objectiveHud, objectPrompt, visibleObjects } from '../game/missions';
 import { MISSION_ART, MISSION_WIDTH } from './missionSprites';
-import type { Enemy, SimState, Trap, TunnelMap } from '../game/types';
+import type { Enemy, SimState, Trap, TunnelMap, Xform } from '../game/types';
 import { EYE_COLOR, enemyBitmap } from './enemies';
 import { PEER_SCARF, peerBitmap } from './peerSprites';
 import { BRUSH_FRAMES, crawlFrame, DIG_FRAMES, HAND_W, type HandFrame, HANDS, meleeBeat, SHOVEL_CARRY } from './hands';
@@ -13,9 +13,13 @@ import { furniturePrompt } from '../game/furniture';
 import { gasLevel } from '../game/traproom';
 import { FURNITURE_ART, FURNITURE_STATES } from './furnitureArt';
 import { ITEM_ART, ITEM_WORLD_W, PROP_ART } from './itemSprites';
-import { BATTERY_MAX, BATTERY_START, ITEM_DEFS, packList, pickupTarget } from '../game/items';
+import { LADDER_STANDING } from './gearSprites';
+import { RECIPES, blocked } from '../game/craft';
+import { terrainPrompt } from '../game/terrain';
+import { drawMapSheet } from './mapView';
+import { BATTERY_MAX, BATTERY_START, ITEM_DEFS, count as itemCount, packList, waterCap, pickupTarget } from '../game/items';
 import { meleeHint } from '../game/melee';
-import { PACK_CLOSE, PACK_USE, doorPrompt } from '../game/sim';
+import { CLIMB_UP, CRAFT_PICK, PACK_CLOSE, PACK_TAB0, PACK_TAB1, PACK_USE, doorPrompt } from '../game/sim';
 import { benchOrigin, drawBench } from './benchView';
 import { drawReading } from './reading';
 import { drawControlsCard, drawControlsHint, drawPause } from './controlsCard';
@@ -144,6 +148,9 @@ export class Renderer {
   private devH = 0;
   private zbuf = new Float32Array(0);
   private colCos = new Float32Array(0);
+  private portalD = new Float32Array(0);
+  private rx = 0;
+  private ry = 0;
   private colDx = new Float32Array(0);
   private colDy = new Float32Array(0);
   private tex: TextureSet;
@@ -201,6 +208,7 @@ export class Renderer {
     this.frame = this.bctx.createImageData(this.w, this.h);
     this.zbuf = new Float32Array(this.w);
     this.colCos = new Float32Array(this.w);
+    this.portalD = new Float32Array(this.w);
     this.colDx = new Float32Array(this.w);
     this.colDy = new Float32Array(this.w);
   }
@@ -402,6 +410,25 @@ export class Renderer {
     }
   }
 
+  /** The map point a ray reaches at distance wd, following it through any portals it has crossed. */
+  private realPt(segs: { d0: number; t: Xform }[] | undefined, wd: number, px0: number, py0: number, dx: number, dy: number): void {
+    const vx = px0 + dx * wd;
+    const vy = py0 + dy * wd;
+    if (segs) {
+      for (let k = segs.length - 1; k >= 0; k--) {
+        const sg = segs[k]!;
+        if (wd >= sg.d0) {
+          const t = sg.t;
+          this.rx = t.a * vx + t.b * vy + t.tx;
+          this.ry = t.c * vx + t.d * vy + t.ty;
+          return;
+        }
+      }
+    }
+    this.rx = vx;
+    this.ry = vy;
+  }
+
   private blit(): void {
     const { ctx, canvas, buf, scale } = this;
     ctx.imageSmoothingEnabled = false;
@@ -435,8 +462,11 @@ export class Renderer {
     const shk = reduced ? 0 : state.shake;
     const shakeY = shk > 0 ? Math.sin(now * 0.09 + 1.3) * shk * 6 : 0;
     const shakeX = shk > 0 ? (Math.sin(now * 0.07) + Math.sin(now * 0.113)) * 0.5 * shk * 0.03 : 0;
-    const mid = Math.round(h / 2 + bobY + shakeY + player.pitch * focal);
-    const eyeZ = player.z + player.eye + player.jumpH;
+    const climbK = player.climbT > 0 ? Math.min(1, player.climbT / CLIMB_UP) : 0;
+    const climbE = climbK * climbK * (3 - 2 * climbK);
+    const mid = Math.round(h / 2 + bobY + shakeY + (player.pitch + climbE * 0.75) * focal);
+    let eyeZ = player.z + player.eye + player.jumpH;
+    if (climbE > 0) eyeZ = Math.min(eyeZ + climbE * 1.1, ceilAt(map, player.x, player.y) - 0.07);
     const viewAngle = player.angle + swayA + shakeX;
 
     const px0 = player.x;
@@ -448,6 +478,7 @@ export class Renderer {
     const beamNorm = 1 / Math.max(w * 0.5, h * 0.3);
     const vNorm = 1.15 * beamNorm;
 
+    const shafts = map.shafts;
     let exitX = -99;
     let exitY = -99;
     for (let y = 0; y < map.height; y++) {
@@ -459,18 +490,23 @@ export class Renderer {
       }
     }
 
+    const lvl = player.lightLevel;
+    const wide = 1 + lvl * 0.12;
+    const reachK = 1 / (12 * (1 + lvl * 0.22));
+    const attK = 0.2 / (1 + lvl * 0.3);
+    const gain = 1.9 * (1 + lvl * 0.12);
     const bright = (col: number, y: number, d: number): number => {
       const ddx = (col + 0.5 - beamCx) * beamNorm;
       const ddy = (y + 0.5 - beamCy) * vNorm;
       const r2 = ddx * ddx + ddy * ddy;
       let cone = 0;
       if (lightOn) {
-        cone = r2 < 0.05 ? 1 : Math.max(0, 1 - (r2 - 0.05) / 0.55);
+        cone = r2 < 0.05 * wide ? 1 : Math.max(0, 1 - (r2 - 0.05 * wide) / (0.55 * wide));
         cone = cone * cone * (3 - 2 * cone);
       }
-      const att = 1 / (1 + d * d * 0.2);
-      const far = Math.max(0, 1 - d / 12);
-      let b = cone * att * far * 1.9;
+      const att = 1 / (1 + d * d * attK);
+      const far = Math.max(0, 1 - d * reachK);
+      let b = cone * att * far * gain;
       b += (lightOn ? 0.045 : 0.07) / (1 + d * d * 1.6);
       return b;
     };
@@ -491,8 +527,9 @@ export class Renderer {
       const dy = this.colDy[col]!;
       const ang = Math.atan2(dy, dx);
       let hit = castRay(state, ang, MAX_DIST);
+      const segs = hit.segs;
       let slab: RayHit | null = null;
-      if (hit.door >= 0 && map.doors[hit.door]!.open > 0.001) {
+      if (!segs && hit.door >= 0 && map.doors[hit.door]!.open > 0.001) {
         slab = hit;
         hit = castRay(state, ang, MAX_DIST, hit.door);
       }
@@ -500,9 +537,12 @@ export class Renderer {
       let perp = dist * cosF;
       if (perp < 0.04) perp = 0.04;
       this.zbuf[col] = slab && map.doors[slab.door]!.open < 0.5 ? Math.max(0.04, slab.dist * cosF) : perp;
+      this.portalD[col] = segs ? segs[0]!.d0 : 1e9;
+      if (segs) this.zbuf[col] = Math.min(this.zbuf[col]!, Math.max(0.04, segs[0]!.d0 * cosF));
 
-      const hx = px0 + dx * (dist - 0.03);
-      const hy = py0 + dy * (dist - 0.03);
+      this.realPt(segs, dist - 0.03, px0, py0, dx, dy);
+      const hx = this.rx;
+      const hy = this.ry;
       const topZ = ceilAt(map, hx, hy);
       const botZ = floorAt(map, hx, hy);
       const sc = focal / perp;
@@ -511,8 +551,10 @@ export class Renderer {
       const yT = Math.round(yTopF);
       const yB = Math.round(yBotF);
 
-      const variant = map.wallTex[hit.mapY * map.width + hit.mapX] ?? 0;
+      const wallCell = hit.mapY * map.width + hit.mapX;
+      const variant = map.wallTex[wallCell] ?? 0;
       const wallTex = tex.walls[variant]!;
+      const wallWet = (map.wet[wallCell] ?? 0) & 1;
       const texX = ((hit.wallX * TEX_W) | 0) & (TEX_W - 1);
       const isDoorTex = variant >= 5 && variant <= 7;
       const wallH = topZ - botZ;
@@ -526,6 +568,8 @@ export class Renderer {
         let b: number;
         let wx: number;
         let wy: number;
+        let glintHit = false;
+        let sky = false;
         if (y < yT) {
           // ceiling
           const rowOff = mid - y;
@@ -538,12 +582,14 @@ export class Renderer {
           let cz = topZ;
           for (let it = 0; it < 2; it++) {
             const wd = dPerp / cosF;
-            cz = ceilAt(map, px0 + dx * wd, py0 + dy * wd);
+            this.realPt(segs, wd, px0, py0, dx, dy);
+            cz = ceilAt(map, this.rx, this.ry);
             dPerp = (cz - eyeZ) * focal / rowOff;
           }
           const wd = dPerp / cosF;
-          wx = px0 + dx * wd;
-          wy = py0 + dy * wd;
+          this.realPt(segs, wd, px0, py0, dx, dy);
+          wx = this.rx;
+          wy = this.ry;
           b = bright(col, y, wd) * 0.82;
           const ti = (((wy * TEX_W) & (TEX_W - 1)) * TEX_W + ((wx * TEX_W) & (TEX_W - 1))) * 4;
           let c = tex.ceiling;
@@ -568,6 +614,26 @@ export class Renderer {
           b *= dk;
           // contact shadow where ceiling meets wall
           if (y > yT - 3) b *= 0.7;
+          if (map.wet[dgi]! & 2) {
+            r *= 0.55;
+            gg *= 0.52;
+            bb *= 0.5;
+            if (tex.glint[ti >> 2] && b > 0.1) glintHit = reduced || Math.sin(now * 0.0031 + (ti >> 2) * 0.7) > -0.2;
+          }
+          for (let k = 0; k < shafts.length; k++) {
+            const sh = shafts[k]!;
+            const ddx = wx - sh.x - 0.5;
+            const ddy = wy - sh.y - 0.5;
+            const dd = ddx * ddx + ddy * ddy;
+            if (dd < 0.17) {
+              const rim = dd > 0.12 ? 0.62 : 1;
+              r = 236 * rim;
+              gg = 240 * rim;
+              bb = 214 * rim;
+              b = 1.25;
+              sky = true;
+            }
+          }
         } else if (y < yB) {
           // wall
           const z = eyeZ - ((y - mid) * perp) / focal;
@@ -581,6 +647,13 @@ export class Renderer {
           wx = hx;
           wy = hy;
           b = bright(col, y, dist) * sideDim;
+          if (wallWet) {
+            r *= 0.55;
+            gg *= 0.52;
+            bb *= 0.5;
+            const gi = texY * TEX_W + texX;
+            if (tex.glint[gi] && b > 0.1) glintHit = reduced || Math.sin(now * 0.003 + gi * 0.77) > -0.2;
+          }
           // rounded corners: tuck wall into shadow where it meets floor / ceiling
           const edge = Math.min(y - yT, yB - y);
           if (edge < 4) b *= 0.62 + edge * 0.095;
@@ -594,12 +667,14 @@ export class Renderer {
           let dPerp = (eyeZ - botZ) * focal / rowOff;
           for (let it = 0; it < 2; it++) {
             const wd = dPerp / cosF;
-            const fz = floorAt(map, px0 + dx * wd, py0 + dy * wd);
+            this.realPt(segs, wd, px0, py0, dx, dy);
+            const fz = floorAt(map, this.rx, this.ry);
             dPerp = (eyeZ - fz) * focal / rowOff;
           }
           const wd = dPerp / cosF;
-          wx = px0 + dx * wd;
-          wy = py0 + dy * wd;
+          this.realPt(segs, wd, px0, py0, dx, dy);
+          wx = this.rx;
+          wy = this.ry;
           b = bright(col, y, wd);
           const ti = ((((wy * TEX_W) | 0) & (TEX_W - 1)) * TEX_W + (((wx * TEX_W) | 0) & (TEX_W - 1))) * 4;
           let c = tex.floor;
@@ -635,6 +710,12 @@ export class Renderer {
           bb = c[tix + 2]!;
           b *= dk;
           if (y < yB + 3) b *= 0.72 + (y - yB) * 0.09;
+          if (wx >= 0 && wy >= 0 && dgi < map.wet.length && map.wet[dgi]! & 1) {
+            r *= 0.56;
+            gg *= 0.53;
+            bb *= 0.5;
+            if (tex.glint[ti >> 2] && b > 0.1) glintHit = reduced || Math.sin(now * 0.0027 + (ti >> 2) * 0.9) > -0.2;
+          }
         }
         const q = Math.floor(b * LEVELS + BAYER_T[y & 3]![col & 3]!) / LEVELS;
         let gl = 0;
@@ -648,6 +729,29 @@ export class Renderer {
         let or = r * (q * 1.08 + gl * 0.9);
         let og = gg * (q * 0.97 + gl * 1.0);
         let ob = bb * (q * 0.84 + gl * 0.85);
+        if (shafts.length && !sky) {
+          let sd = 99;
+          for (let k = 0; k < shafts.length; k++) {
+            const sh = shafts[k]!;
+            const ddx = wx - sh.x - 0.5;
+            const ddy = wy - sh.y - 0.5;
+            const dd = ddx * ddx + ddy * ddy;
+            if (dd < sd) sd = dd;
+          }
+          if (sd < 6) {
+            const dl = (1 - sd / 6) ** 2 * 0.5;
+            const dq = Math.floor(dl * LEVELS + BAYER_T[y & 3]![col & 3]!) / LEVELS;
+            or += dq * 150 * (0.4 + r / 400);
+            og += dq * 160 * (0.4 + gg / 400);
+            ob += dq * 150 * (0.4 + bb / 400);
+          }
+        }
+        if (glintHit) {
+          const gk = Math.min(1, 0.35 + b * 0.9);
+          or = Math.max(or, 232 * gk);
+          og = Math.max(og, 224 * gk);
+          ob = Math.max(ob, 196 * gk);
+        }
         pix[oi] = or > 255 ? 255 : or;
         pix[oi + 1] = og > 255 ? 255 : og;
         pix[oi + 2] = ob > 255 ? 255 : ob;
@@ -676,6 +780,7 @@ export class Renderer {
           s = (py0 + dy * d - trap.y0) / (trap.y1 - trap.y0);
         }
         if (s < 0 || s > 1) continue;
+        if (d > this.portalD[col]!) continue;
         const perp = d * this.colCos[col]!;
         if (perp > this.zbuf[col]! + 0.04 || perp < 0.08) continue;
         const wx = px0 + dx * d;
@@ -750,6 +855,9 @@ export class Renderer {
         oct = ((Math.round(rel / (Math.PI / 4)) % 8) + 8) % 8;
       }
       boards.push({ x: sg.x, y: sg.y, bm: signBitmap(sg.kind, sg.dirt, oct), wWorld: SIGN_WIDTH, hang: false, dz: 0.16 });
+    }
+    for (const sh of map.shafts) {
+      if (sh.ladder) boards.push({ x: sh.x + 0.5, y: sh.y + 0.5, bm: LADDER_STANDING, wWorld: 0.3, hang: false, dz: 0 });
     }
     for (const dg of map.digs) {
       if (dg.kind === 'buried' && !dg.done) boards.push({ x: dg.x + 0.5, y: dg.y + 0.5, bm: TOOL_ART.mound, wWorld: 0.42, hang: false, dz: 0 });
@@ -917,7 +1025,11 @@ export class Renderer {
     }
 
     if (lightOn) this.drawMotes(g, now, beamCx, beamCy, reduced);
-    this.drawHands(state, now, phase, lightOn);
+    if (!state.mapOpen && state.player.climbDir === 0) {
+      this.drawHands(state, now, phase, lightOn);
+      if (state.player.pourT > 0) this.drawPourHands(state, now);
+    }
+    if (state.player.climbDir !== 0 || state.player.climbT > 0) this.drawClimbFx(state);
 
     if (state.player.pistolCd > 0.74) {
       g.fillStyle = 'rgba(255,226,150,0.14)';
@@ -1117,6 +1229,63 @@ export class Renderer {
         g.fillStyle = `rgb(${(c[0] * dim) | 0},${(c[1] * dim) | 0},${(c[2] * dim) | 0})`;
         g.fillRect(x0 + x, y0 + y, x2 - x, 1);
         x = x2;
+      }
+    }
+  }
+
+  private drawClimbFx(state: SimState): void {
+    const g = this.bctx;
+    const { w, h } = this;
+    const k = Math.max(0, Math.min(1, state.player.climbT / CLIMB_UP));
+    const white = Math.max(0, (k - 0.72) / 0.28);
+    if (white > 0) {
+      g.fillStyle = `rgba(250,246,222,${(white * 0.85).toFixed(2)})`;
+      g.fillRect(0, 0, w, h);
+    }
+    // rails of the ladder slide past either side while climbing
+    const off = Math.floor(k * 90) % 14;
+    g.fillStyle = '#4a3016';
+    g.fillRect(Math.floor(w * 0.3), 0, 3, h);
+    g.fillRect(Math.floor(w * 0.7), 0, 3, h);
+    g.fillStyle = '#6a4a26';
+    for (let y = -14 + off; y < h; y += 14) g.fillRect(Math.floor(w * 0.3), y, Math.floor(w * 0.4) + 3, 3);
+  }
+
+  /** A canteen or bucket tipped over the aimed surface, with a thin stream of drops. */
+  private drawPourHands(state: SimState, now: number): void {
+    const g = this.bctx;
+    const { w, h } = this;
+    const p = state.player;
+    const t = 1 - p.pourT / 1.1;
+    const bucket = itemCount(p, 'bucket') > 0 && (p.water > 3 || !itemCount(p, 'canteen'));
+    const bm = ITEM_ART[bucket ? 'bucket' : 'canteen'];
+    const tip = Math.sin(Math.min(1, t * 3) * Math.PI * 0.5) * 0.9;
+    const ccx = Math.round(w / 2 + 22);
+    const ccy = Math.round(h - 58);
+    const sc = 3;
+    const cs = Math.cos(tip);
+    const sn = Math.sin(tip);
+    for (let y = 0; y < bm.h; y++) {
+      for (let x = 0; x < bm.w; x++) {
+        const c = bm.px[y * bm.w + x];
+        if (!c) continue;
+        const rx = (x - bm.w / 2) * sc;
+        const ry = (y - bm.h / 2) * sc;
+        g.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`;
+        g.fillRect(Math.round(ccx + rx * cs - ry * sn), Math.round(ccy + rx * sn + ry * cs), sc, sc);
+      }
+    }
+    g.fillStyle = '#c99a72';
+    g.fillRect(ccx - 22, ccy + 6, 14, 10);
+    g.fillRect(ccx - 20, ccy + 2, 10, 5);
+    g.fillStyle = '#4a4a28';
+    g.fillRect(ccx - 24, ccy + 16, 18, h - ccy);
+    if (t > 0.25) {
+      const mx = ccx - 18 - Math.round(tip * 8);
+      for (let i = 0; i < 9; i++) {
+        const ph = (now * 0.012 + i * 3.1) % 10;
+        g.fillStyle = i % 2 ? '#8cb0c4' : '#cfe4ee';
+        g.fillRect(mx - Math.round(ph * 1.5), ccy + 12 + Math.round(ph * ph * 0.5), 1, 3);
       }
     }
   }
@@ -1419,7 +1588,7 @@ export class Renderer {
         drawPit(g, w, h, Math.min(1, (t - 0.34) / 1.56), state.reducedMotion);
       }
     }
-    if (!state.invOpen && player.fallT <= 0) {
+    if (!state.invOpen && !state.mapOpen && player.fallT <= 0) {
       this.drawWorkFx(state, ui);
       if (this.itemPrompt) {
         const p = this.itemPrompt;
@@ -1429,9 +1598,11 @@ export class Renderer {
       if (mh) this.promptPlate(g, w / 2, h - 58, ui.touch ? 'HIT' : 'V', mh);
       const dp = doorPrompt(state);
       if (dp) this.promptPlate(g, w / 2, h - (mh ? 76 : 58), key, dp);
-      const fp = furniturePrompt(state);
+      const tp = terrainPrompt(state);
+      if (tp && !dp && !this.itemPrompt) this.promptPlate(g, w / 2, h - (mh ? 76 : 58), key, tp.text);
+      const fp = tp ? null : furniturePrompt(state);
       if (fp && !dp && !this.itemPrompt) this.promptPlate(g, w / 2, h - (mh ? 76 : 58), key, fp);
-      const wp = workPrompt(state);
+      const wp = tp ? null : workPrompt(state);
       if (wp && !player.work && !dp && !fp && !this.itemPrompt) this.promptPlate(g, w / 2, h - (mh ? 76 : 58), ui.touch ? 'USE' : wp.key, wp.text);
       if (wp && !player.work && workTarget(state)?.kind === 'brush' && brushPips(state) > 0) this.drawPips(g, Math.round(w / 2 - 11), h - (mh ? 76 : 58) + 17, brushPips(state));
       const sr = signReadout(state);
@@ -1464,6 +1635,7 @@ export class Renderer {
     }
     this.packRects = [];
     if (state.invOpen) this.drawPack(state, ui);
+    else if (state.mapOpen) drawMapSheet(this.bctx, this.w, this.h, state, this.nowMs, this.packRects, ui.touch);
     else if (!state.card && !state.paused && state.time < 60) {
       const a = Math.min(1, (60 - state.time) / 6);
       drawControlsHint(g, w, ui.muted ? 56 : 38, ui.touch, 0.8 * a);
@@ -1564,17 +1736,37 @@ export class Renderer {
     const wide = w >= 280;
     const detailW = wide ? 112 : gridW;
     const pw = wide ? gridW + detailW + 24 : gridW + 16;
-    const rows = Math.max(3, Math.ceil(list.length / COLS));
-    const gridH = rows * S;
-    const ph = wide ? Math.max(gridH, 118) + 42 : gridH + 112 + 42;
+    const crafting = state.packTab === 1;
+    const maxRows = h >= 200 ? 4 : 3;
+    const allRows = Math.max(3, Math.ceil(list.length / COLS));
+    const rows = Math.min(allRows, maxRows);
+    const rowOff = Math.max(0, Math.min(allRows - rows, Math.floor(state.invSel / COLS) - rows + 1));
+    const gridH = crafting ? RECIPES.length * 11 : rows * S;
+    const ph = wide ? Math.max(gridH, 118) + 42 : gridH + (crafting ? 70 : 112) + 42;
     const px = Math.floor((w - pw) / 2);
     const py = Math.max(4, Math.floor((h - ph) / 2));
     this.panel(g, px, py, pw, ph);
     g.fillStyle = '#2a1812';
     g.fillRect(px + 1, py + 1, pw - 2, 17);
     drawDisplay(g, 'PACK', px + 7, py + 4, { scale: 1, color: PAL.lantern, shadow: sh, align: 'left' });
-    const stat = `ROUNDS ${player.ammo}`;
-    drawText(g, stat, px + pw - textWidth(stat, 1) - 24, py + 6, PAL.amber, 1, sh);
+    if (wide) {
+      const stat = `ROUNDS ${player.ammo}`;
+      drawText(g, stat, px + pw - textWidth(stat, 1) - 24, py + 6, PAL.amber, 1, sh);
+    }
+    let tx = px + 50;
+    for (const [i, label] of ['GEAR', 'CRAFT'].entries()) {
+      const tw = textWidth(label, 1) + 10;
+      const on = state.packTab === i;
+      g.fillStyle = on ? '#6a3a1a' : '#3a2316';
+      g.fillRect(tx, py + 4, tw, 12);
+      if (on) {
+        g.fillStyle = '#d8a850';
+        g.fillRect(tx, py + 4, tw, 1);
+      }
+      drawText(g, label, tx + 5, py + 7, on ? '#fbe8c0' : PAL.textDim, 1, sh);
+      this.packRects.push({ idx: i === 0 ? PACK_TAB0 : PACK_TAB1, x: tx, y: py + 2, w: tw, h: 16 });
+      tx += tw + 3;
+    }
     // close button
     const cx = px + pw - 17;
     g.fillStyle = '#4a2415';
@@ -1584,11 +1776,16 @@ export class Renderer {
 
     const gx = px + 8;
     const gy = py + 24;
+    if (crafting) {
+      this.drawCraftPage(g, state, ui, { px, py, pw, ph, gx, gy, gridW, gridH, wide, detailW });
+      return;
+    }
     g.fillStyle = 'rgba(0,0,0,0.35)';
     g.fillRect(gx, gy, gridW, gridH);
-    for (let i = 0; i < rows * COLS; i++) {
-      const sx = gx + (i % COLS) * S;
-      const sy = gy + Math.floor(i / COLS) * S;
+    for (let ri = 0; ri < rows * COLS; ri++) {
+      const i = ri + rowOff * COLS;
+      const sx = gx + (ri % COLS) * S;
+      const sy = gy + Math.floor(ri / COLS) * S;
       const sel = i === state.invSel && list.length > 0;
       g.fillStyle = sel ? '#4a2c18' : '#241711';
       g.fillRect(sx + 1, sy + 1, S - 2, S - 2);
@@ -1662,8 +1859,13 @@ export class Renderer {
         drawText(g, 'ALWAYS ACTIVE', dx, by + 4, PAL.textDim, 1, sh);
       }
     }
+    if (allRows > rows) {
+      const bh = Math.round((rows / allRows) * gridH);
+      g.fillStyle = '#6a4a2a';
+      g.fillRect(gx + gridW + 1, gy + Math.round((rowOff / allRows) * gridH), 2, bh);
+    }
     const fy = py + ph - 14;
-    const foot = state.message && state.messageT > 0 ? state.message : ui.touch ? 'TAP ITEM, THEN USE' : 'ARROWS: MOVE  E: USE  TAB: CLOSE';
+    const foot = state.message && state.messageT > 0 ? state.message : ui.touch ? 'TAP ITEM, THEN USE' : 'ARROWS: MOVE  E: USE  Q: CRAFT  TAB: CLOSE';
     const fl = wrapText(foot, Math.floor((pw - 12) / CHAR_W))[0] ?? '';
     drawText(g, fl, px + 7, fy, state.message && state.messageT > 0 ? PAL.amber : PAL.textDim, 1, sh);
   }
@@ -1677,9 +1879,71 @@ export class Renderer {
     return { x: ((clientX - r.left) / r.width) * this.w - o.x, y: ((clientY - r.top) / r.height) * this.h - o.y };
   }
 
+  private drawCraftPage(
+    g: CanvasRenderingContext2D,
+    state: SimState,
+    ui: RenderUi,
+    L: { px: number; py: number; pw: number; ph: number; gx: number; gy: number; gridW: number; gridH: number; wide: boolean; detailW: number },
+  ): void {
+    const sh = PAL.textShadow;
+    const { gx, gy, gridW, gridH } = L;
+    g.fillStyle = 'rgba(0,0,0,0.35)';
+    g.fillRect(gx, gy, gridW, gridH);
+    RECIPES.forEach((r, i) => {
+      const sy = gy + i * 11;
+      const sel = i === state.craftSel;
+      const ok = !blocked(state, r);
+      g.fillStyle = sel ? '#4a2c18' : i % 2 ? '#241711' : '#2a1b14';
+      g.fillRect(gx, sy, gridW, 11);
+      if (sel) {
+        g.fillStyle = '#e0a850';
+        g.fillRect(gx, sy, 2, 11);
+      }
+      g.fillStyle = ok ? PAL.olive : PAL.lat1;
+      g.fillRect(gx + 5, sy + 3, 4, 5);
+      drawText(g, r.name, gx + 13, sy + 2, ok ? PAL.lantern : PAL.textDim, 1, sh);
+      this.packRects.push({ idx: CRAFT_PICK + i, x: gx, y: sy, w: gridW, h: 11 });
+    });
+    const dx = L.wide ? gx + gridW + 8 : gx;
+    let dy = L.wide ? gy : gy + gridH + 6;
+    const r = RECIPES[state.craftSel]!;
+    drawText(g, r.name, dx, dy, PAL.lantern, 1, sh);
+    dy += 11;
+    for (const l of wrapText(r.makes, Math.floor(L.detailW / CHAR_W))) {
+      drawText(g, l, dx, dy, PAL.text, 1, sh);
+      dy += 10;
+    }
+    dy += 3;
+    for (const [k, n] of r.needs) {
+      const have = itemCount(state.player, k);
+      const label = `${have}/${n} ${ITEM_DEFS[k].name}`;
+      drawText(g, label, dx, dy, have >= n ? PAL.olive : '#d86a4a', 1, sh);
+      dy += 10;
+    }
+    const why = blocked(state, r);
+    if (why) {
+      dy += 2;
+      drawText(g, why, dx, dy, PAL.amber, 1, sh);
+    }
+    const by = L.wide ? Math.max(dy + 14, gy + Math.max(gridH, 118) - 18) : dy + 14;
+    const label = r.id === 'combine' ? 'COMBINE' : 'MAKE';
+    const bw = textWidth(label, 1) + 24;
+    g.fillStyle = why ? '#3a2a20' : '#6a3a1a';
+    g.fillRect(dx, by, bw, 15);
+    g.fillStyle = why ? '#5a4a3a' : '#d8a850';
+    g.fillRect(dx, by, bw, 1);
+    g.fillRect(dx, by, 1, 15);
+    drawText(g, label, dx + 12, by + 4, why ? PAL.textDim : '#fbe8c0', 1, sh);
+    this.packRects.push({ idx: PACK_USE, x: dx, y: by, w: bw, h: 15 });
+    const fy = L.py + L.ph - 14;
+    const foot = state.message && state.messageT > 0 ? state.message : ui.touch ? 'TAP RECIPE, THEN MAKE' : 'ARROWS: PICK  E: MAKE  Q: GEAR';
+    const fl = wrapText(foot, Math.floor((L.pw - 12) / CHAR_W))[0] ?? '';
+    drawText(g, fl, L.px + 7, fy, state.message && state.messageT > 0 ? PAL.amber : PAL.textDim, 1, sh);
+  }
+
   /** Which pack slot (or the USE and close buttons) is under a screen point, or -1. */
   packHitTest(clientX: number, clientY: number, state: SimState): number {
-    if (!state.invOpen) return -1;
+    if (!state.invOpen && !state.mapOpen) return -1;
     const r = this.canvas.getBoundingClientRect();
     const x = ((clientX - r.left) / r.width) * this.w;
     const y = ((clientY - r.top) / r.height) * this.h;
@@ -1741,6 +2005,29 @@ export class Renderer {
       for (let i = 0; i < pipsN; i++) {
         g.fillStyle = i < lit ? (low ? (Math.floor(this.nowMs / 300) % 2 ? PAL.blood : PAL.amber) : PAL.lantern) : PAL.lat1;
         g.fillRect(w - bw + 1 + i * 5, by + 4, 4, 3);
+      }
+    }
+
+    {
+      const by2 = (ui.muted ? 40 : 22) + 13;
+      const lvl = player.lightLevel;
+      const bw2 = textWidth('BEAM', 1) + 4 * 6 + 12;
+      this.panel(g, w - bw2 - 4, by2, bw2, 13);
+      drawText(g, 'BEAM', w - bw2 + 2, by2 + 3, PAL.textDim, 1, sh);
+      for (let i = 0; i < 4; i++) {
+        g.fillStyle = i < lvl ? PAL.lantern : PAL.lat1;
+        g.fillRect(w - 4 - 4 * 6 - 3 + i * 6, by2 + 10 - (i + 1) * 2 - 0, 4, (i + 1) * 2);
+      }
+      if (waterCap(player) > 0) {
+        const wy2 = by2 + 15;
+        const cap = waterCap(player);
+        const ww2 = textWidth('WATER', 1) + cap * 4 + 12;
+        this.panel(g, w - ww2 - 4, wy2, ww2, 13);
+        drawText(g, 'WATER', w - ww2 + 2, wy2 + 3, PAL.textDim, 1, sh);
+        for (let i = 0; i < cap; i++) {
+          g.fillStyle = i < player.water ? '#8cb0c4' : PAL.lat1;
+          g.fillRect(w - 4 - cap * 4 - 2 + i * 4, wy2 + 4, 3, 5);
+        }
       }
     }
 
