@@ -14,8 +14,8 @@ export const CEIL_DIG_TIME = 11;
 export const WET_NOISE = 2.2;
 const WALL_REACH = 1.12;
 const LEVEL_PITCH = 0.3;
-const UP_PITCH = 0.42;
-const DOWN_PITCH = -0.42;
+const UP_PITCH = 0.34;
+const DOWN_PITCH = -0.34;
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
 
 export interface TerrainHooks {

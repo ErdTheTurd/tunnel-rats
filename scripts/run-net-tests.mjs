@@ -49,8 +49,8 @@ function client(hub, name, clock, joinWait) {
   const state = createSim(true);
   const id = codes.randomId();
   const s = new CoopSession(() => new linkMod.MemoryLink(hub), id, name, () => clock.t, joinWait);
-  s.onStart = (m, seed) => {
-    startCoopRun(state, m, seed);
+  s.onStart = (m, seed, o) => {
+    startCoopRun(state, m, seed, o);
     state.mode = 'playing';
     s.attach(state);
   };
@@ -211,6 +211,47 @@ const frame = (clients, clock, dtMs = 1000 / 60) => {
   check('solo: no coop state by default', g.coop === null && g.peers.length === 0);
   const link = new linkMod.MemoryLink(new linkMod.MemoryHub());
   void link;
+}
+
+
+// --- host options and the new world ops ---
+{
+  const terrain = await load('game/terrain');
+  const hub = new linkMod.MemoryHub();
+  const clock = { t: 1000 };
+  const H = client(hub, 'host rat', clock);
+  const G = client(hub, 'guest', clock);
+  H.s.host();
+  G.s.join(H.s.code);
+  H.s.start({ layout: 'twisted', enemies: false });
+  check('options: the guest gets the host layout', G.state.options.layout === 'twisted' && H.state.options.layout === 'twisted');
+  check('options: the guest gets the host enemy switch', G.state.options.enemies === false && G.state.map.enemies.length === 0 && H.state.levels.every((m) => m.enemies.length === 0));
+  const portalSig = (st) => JSON.stringify(st.levels.map((m) => m.portals.map((q) => [q.x, q.y, q.turn, q.t])));
+  check('options: both sides build the same portals', portalSig(H.state) === portalSig(G.state) && H.state.levels.some((m) => m.portals.length > 0));
+  const both = [H, G];
+  for (let i = 0; i < 10; i++) frame(both, clock);
+  const gm = G.state.map;
+  const hm = H.state.map;
+  const wi = gm.cells.findIndex((c, i) => c === 'wall' && gm.wallTex[i] === 14);
+  if (wi >= 0) {
+    terrain.setWet(gm, wi, 1);
+    for (let i = 0; i < 20; i++) frame(both, clock);
+    check('world: a wetted wall is wet for the other', (hm.wet[wi] & 1) === 1);
+  }
+  terrain.openShaft(G.state.levels[0], 5, 5, false);
+  for (let i = 0; i < 20; i++) frame(both, clock);
+  check('world: a dug shaft is open for the other', H.state.levels[0].shafts.some((q) => q.x === 5 && q.y === 5));
+  G.state.levels[0].shafts.find((q) => q.x === 5 && q.y === 5).ladder = true;
+  for (let i = 0; i < 20; i++) frame(both, clock);
+  check('world: a placed ladder shows for the other', H.state.levels[0].shafts.find((q) => q.x === 5 && q.y === 5).ladder === true);
+  let gx = -1;
+  let gy = -1;
+  for (let y = 2; y < gm.height - 2 && gx < 0; y++) for (let x = 2; x < gm.width - 2; x++) if (terrain.diggable(gm, x, y) && !hm.digs.some((d) => d.x === x && d.y === y)) { gx = x; gy = y; break; }
+  const dg = terrain.ensureDig(gm, gx, gy);
+  const tools = await load('game/tools');
+  tools.openDig(gm, dg);
+  for (let i = 0; i < 20; i++) frame(both, clock);
+  check('world: a dug plain wall is floor for the other', hm.cells[gy * hm.width + gx] === 'floor');
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

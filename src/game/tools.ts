@@ -165,6 +165,7 @@ export function workPrompt(state: SimState): { key: string; text: string } | nul
 export function workPress(state: SimState, h: ToolHooks): boolean {
   const t = workTarget(state);
   if (!t) return false;
+  if (t.kind === 'dig' && t.dig!.id >= GEN_DIG && tapWall(state, h)) return true;
   if (!t.have) {
     h.say(workPrompt(state)!.text + '.', 2.6);
     h.push({ type: 'probe', found: false });

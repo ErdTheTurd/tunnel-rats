@@ -61,6 +61,21 @@ interface DeadEnd {
   i: number;
 }
 
+/** A two-cell stub can be cut into solid rock from (cx, cy) heading (dx, dy), with its end wall still shut. */
+function stubFits(m: TunnelMap, cx: number, cy: number, dx: number, dy: number, wallAt: (x: number, y: number) => boolean): boolean {
+  const px = -dy;
+  const py = dx;
+  for (let n = 1; n <= 3; n++) {
+    const x = cx + dx * n;
+    const y = cy + dy * n;
+    if (!wallAt(x, y) || m.doorGrid[y * m.width + x]! >= 0 || m.portalAt[y * m.width + x]! >= 0) return false;
+    if (m.digs.some((d) => d.x === x && d.y === y)) return false;
+    if (n < 3 && (!wallAt(x + px, y + py) || !wallAt(x - px, y - py))) return false;
+    if (n === 3 && (!wallAt(x + px, y + py) || !wallAt(x - px, y - py) || !wallAt(x + dx, y + dy))) return false;
+  }
+  return !m.items.some((it) => Math.hypot(it.x - (cx + dx * 1.5 + 0.5), it.y - (cy + dy * 1.5 + 0.5)) < 1.6);
+}
+
 /**
  * Pairs of dead ends whose end walls are really mouths of each other's tunnels. Walking or looking into one
  * carries on down the other. Only dead ends are used, so the real map is never cut, only joined.
@@ -71,27 +86,24 @@ export function seedPortals(state: SimState, rng: () => number, from: Int16Array
     m.portalAt.fill(-1);
     const w = m.width;
     const ends: DeadEnd[] = [];
+    const wallAt = (x: number, y: number): boolean => x >= 0 && y >= 0 && x < w && y < m.height && m.cells[y * w + x] === 'wall';
     for (const i of reachable(m, from[m.level]!)) {
-      const ax = i % w;
-      const ay = (i / w) | 0;
+      const cx = i % w;
+      const cy = (i / w) | 0;
       if (from[m.level]![i]! < 6) continue;
-      if (roomAt(m, ax, ay) || nearFixture(m, ax, ay, 2) || inTrapRoom(m, ax, ay, 2)) continue;
-      if (!farFrom(avoid, m.level, ax + 0.5, ay + 0.5, 4)) continue;
-      const open = DIRS.filter(([dx, dy]) => m.cells[(ay + dy) * w + ax + dx] !== 'wall');
-      if (open.length !== 1) continue;
-      const [ox, oy] = open[0]!;
-      const dx = -ox;
-      const dy = -oy;
-      const wx = ax + dx;
-      const wy = ay + dy;
-      if (!diggable(m, wx, wy) || m.secrets[wy * w + wx] || m.hard[wy * w + wx] || m.digs.some((d) => Math.abs(d.x - wx) <= 1 && Math.abs(d.y - wy) <= 1)) continue;
-      let closed = true;
-      for (const [sx, sy] of DIRS) {
-        if (sx === -dx && sy === -dy) continue;
-        if (m.cells[(wy + sy) * w + wx + sx] !== 'wall') closed = false;
+      if (roomAt(m, cx, cy) || nearFixture(m, cx, cy, 2) || inTrapRoom(m, cx, cy, 2)) continue;
+      if (!farFrom(avoid, m.level, cx + 0.5, cy + 0.5, 4)) continue;
+      if (m.cells[i] !== 'floor' || m.doorGrid[i]! >= 0) continue;
+      for (const [dx, dy] of DIRS) {
+        const ax = cx + dx * 2;
+        const ay = cy + dy * 2;
+        const wx = cx + dx * 3;
+        const wy = cy + dy * 3;
+        if (!stubFits(m, cx, cy, dx, dy, wallAt) || !diggable(m, wx, wy)) continue;
+        if (m.secrets[wy * w + wx] || m.hard[wy * w + wx]) continue;
+        if (m.digs.some((d) => Math.abs(d.x - wx) <= 2 && Math.abs(d.y - wy) <= 2)) continue;
+        ends.push({ ax, ay, wx, wy, dx, dy, i });
       }
-      if (!closed || m.items.some((it) => Math.hypot(it.x - ax - 0.5, it.y - ay - 0.5) < 1.2)) continue;
-      ends.push({ ax, ay, wx, wy, dx, dy, i });
     }
     const pool = shuffle(rng, ends);
     const wantPairs = 2;
@@ -105,11 +117,22 @@ export function seedPortals(state: SimState, rng: () => number, from: Int16Array
       });
       if (k < 0) continue;
       const b = pool.splice(k, 1)[0]!;
+      if (!stubFits(m, a.i % w, (a.i / w) | 0, a.dx, a.dy, wallAt) || !stubFits(m, b.i % w, (b.i / w) | 0, b.dx, b.dy, wallAt)) continue;
       const ab = linkXform(a.wx, a.wy, [a.dx, a.dy], b.ax, b.ay, [b.dx, b.dy]);
       const ba = linkXform(b.wx, b.wy, [b.dx, b.dy], a.ax, a.ay, [a.dx, a.dy]);
       if (!ab || !ba) continue;
       const pa: Portal = { x: a.wx, y: a.wy, t: ab.t, turn: ab.turn };
       const pb: Portal = { x: b.wx, y: b.wy, t: ba.t, turn: ba.turn };
+      for (const e of [a, b]) {
+        const c = e.i;
+        for (const n of [1, 2]) {
+          const j = ((e.ay - e.dy * (2 - n)) * w) + (e.ax - e.dx * (2 - n));
+          m.cells[j] = 'floor';
+          m.floorZ[j] = m.floorZ[c]!;
+          m.ceilZ[j] = m.ceilZ[c]!;
+          m.wallTex[j] = 0;
+        }
+      }
       m.portals.push(pa, pb);
       m.portalAt[a.wy * w + a.wx] = m.portals.length - 2;
       m.portalAt[b.wy * w + b.wx] = m.portals.length - 1;
