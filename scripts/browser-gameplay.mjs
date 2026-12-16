@@ -214,7 +214,7 @@ try {
     url,
     'mobile-390x844',
     { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true },
-    (p) => p.touchscreen.tap(195, 300),
+    (p) => p.touchscreen.tap(195, 560),
     null,
   );
   await scenes(

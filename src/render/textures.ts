@@ -689,7 +689,7 @@ function makeGlint(): Uint8Array {
   const r = rng(991);
   const g = new Uint8Array(N * N);
   const n = noiseField(77, 8);
-  for (let i = 0; i < g.length; i++) g[i] = n[i]! > 0.58 && r() < 0.5 ? 1 : 0;
+  for (let i = 0; i < g.length; i++) g[i] = n[i]! > 0.66 && r() < 0.4 ? 1 : 0;
   return g;
 }
 

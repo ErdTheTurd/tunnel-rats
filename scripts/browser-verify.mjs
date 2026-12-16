@@ -205,7 +205,7 @@ async function mobile(browser, url) {
   const cdp = await context.newCDPSession(page);
   const touch = (type, x, y) =>
     cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 1 }] });
-  await touch('touchStart', 195, 300);
+  await touch('touchStart', 195, 560);
   await touch('touchEnd');
   await page.waitForTimeout(500);
   check('tap starts mission (into the briefing)', (await page.evaluate(() => window.__tunnelRats.getMode())) === 'briefing');

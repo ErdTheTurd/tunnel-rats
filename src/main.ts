@@ -11,7 +11,8 @@ import { briefAt, briefTimeline } from './game/cutscene';
 import { MISSION_IDS } from './game/missions';
 import { isKey } from './input/bindings';
 import { rigSite, TRAP_SITES } from './game/traproom';
-import type { TrapRoomKind } from './game/types';
+import type { ItemKind, TrapRoomKind } from './game/types';
+import { grantItem } from './game/items';
 import { applyLook, createSim, doorPrompt, drainEvents, startCoopRun, startMission, startRun, stepSim } from './game/sim';
 import type { InputFrame, SaveData, SimState } from './game/types';
 import { InputManager } from './input/inputManager';
@@ -92,7 +93,6 @@ function heldOnly(frame: InputFrame): InputFrame {
     flashlightPressed: false,
     firePressed: false,
     interactPressed: false,
-    interactHeld: false,
     meleePressed: false,
     shovePressed: false,
     inventoryPressed: false,
@@ -246,6 +246,8 @@ declare global {
       /** Test helper: where a point in the top-down view sits on the screen, in CSS pixels. */
       benchClient: (x: number, y: number) => { x: number; y: number } | null;
       getRenderSize: () => { w: number; h: number; scale: number };
+      /** Test helper: put an item (or a found map) in the pack. */
+      grant: (kind: string, n: number) => void;
       /** Test helper: start a mission and place the player. */
       pose: (x: number, y: number, angle: number) => void;
       /** Test/preview helper: place near tripwire looking at it. */
@@ -269,6 +271,9 @@ declare global {
 
 window.__tunnelRats = {
   getMode: () => sim.mode,
+  grant: (kind, n) => {
+    for (let i = 0; i < n; i++) grantItem(sim, kind as ItemKind, 1, 77 + i, { push: () => {}, say: () => {} });
+  },
   sim: () => sim,
   peersOnScreen: () => Object.fromEntries(renderer.peerPx),
   prompt: () => doorPrompt(sim),

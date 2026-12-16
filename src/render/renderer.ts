@@ -625,7 +625,9 @@ export class Renderer {
             const ddx = wx - sh.x - 0.5;
             const ddy = wy - sh.y - 0.5;
             const dd = ddx * ddx + ddy * ddy;
-            if (dd < 0.17) {
+            if (dd < 0.17 && climbK > 0.04 && climbK < 0.85) {
+              b = Math.min(1.1, b * 0.8 + 0.16 + climbK * 0.5);
+            } else if (dd < 0.17) {
               const rim = dd > 0.12 ? 0.62 : 1;
               r = 236 * rim;
               gg = 240 * rim;
@@ -748,9 +750,9 @@ export class Renderer {
         }
         if (glintHit) {
           const gk = Math.min(1, 0.35 + b * 0.9);
-          or = Math.max(or, 232 * gk);
-          og = Math.max(og, 224 * gk);
-          ob = Math.max(ob, 196 * gk);
+          or = or * 0.45 + 214 * gk * 0.55;
+          og = og * 0.45 + 214 * gk * 0.55;
+          ob = ob * 0.45 + 190 * gk * 0.55;
         }
         pix[oi] = or > 255 ? 255 : or;
         pix[oi + 1] = og > 255 ? 255 : og;
@@ -1242,6 +1244,19 @@ export class Renderer {
       g.fillStyle = `rgba(250,246,222,${(white * 0.85).toFixed(2)})`;
       g.fillRect(0, 0, w, h);
     }
+    // the opening above grows as the climb goes on
+    const rad = 10 + k * 78;
+    const ccx = Math.floor(w / 2);
+    const ccy = Math.floor(h * 0.12);
+    for (const [scl, col] of [[1.5, '#6a5236'], [1.2, '#9a8458'], [0.95, '#d6c48c'], [0.7, '#fff6d4']] as const) {
+      const rr = rad * scl;
+      for (let y = Math.max(0, Math.floor(ccy - rr * 0.8)); y < Math.min(h, ccy + rr * 0.8); y += 1) {
+        const dy = (y - ccy) / (rr * 0.8);
+        const half = Math.floor(Math.sqrt(Math.max(0, 1 - dy * dy)) * rr);
+        g.fillStyle = col;
+        g.fillRect(ccx - half, y, half * 2, 1);
+      }
+    }
     // rails of the ladder slide past either side while climbing
     const off = Math.floor(k * 90) % 14;
     g.fillStyle = '#4a3016';
@@ -1254,38 +1269,37 @@ export class Renderer {
   /** A canteen or bucket tipped over the aimed surface, with a thin stream of drops. */
   private drawPourHands(state: SimState, now: number): void {
     const g = this.bctx;
-    const { w, h } = this;
+    const { h } = this;
     const p = state.player;
     const t = 1 - p.pourT / 1.1;
     const bucket = itemCount(p, 'bucket') > 0 && (p.water > 3 || !itemCount(p, 'canteen'));
     const bm = ITEM_ART[bucket ? 'bucket' : 'canteen'];
-    const tip = Math.sin(Math.min(1, t * 3) * Math.PI * 0.5) * 0.9;
-    const ccx = Math.round(w / 2 + 22);
-    const ccy = Math.round(h - 58);
+    const tip = Math.sin(Math.min(1, t * 3) * Math.PI * 0.5) * 1.0;
     const sc = 3;
+    const ccx = 40;
+    const ccy = h - 70;
     const cs = Math.cos(tip);
     const sn = Math.sin(tip);
+    const place = (x: number, y: number): [number, number] => {
+      const rx = (x - bm.w / 2) * sc;
+      const ry = (y - bm.h / 2) * sc;
+      return [Math.round(ccx + rx * cs - ry * sn), Math.round(ccy + rx * sn + ry * cs)];
+    };
     for (let y = 0; y < bm.h; y++) {
       for (let x = 0; x < bm.w; x++) {
         const c = bm.px[y * bm.w + x];
         if (!c) continue;
-        const rx = (x - bm.w / 2) * sc;
-        const ry = (y - bm.h / 2) * sc;
+        const [qx, qy] = place(x, y);
         g.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`;
-        g.fillRect(Math.round(ccx + rx * cs - ry * sn), Math.round(ccy + rx * sn + ry * cs), sc, sc);
+        g.fillRect(qx, qy, sc, sc);
       }
     }
-    g.fillStyle = '#c99a72';
-    g.fillRect(ccx - 22, ccy + 6, 14, 10);
-    g.fillRect(ccx - 20, ccy + 2, 10, 5);
-    g.fillStyle = '#4a4a28';
-    g.fillRect(ccx - 24, ccy + 16, 18, h - ccy);
-    if (t > 0.25) {
-      const mx = ccx - 18 - Math.round(tip * 8);
-      for (let i = 0; i < 9; i++) {
-        const ph = (now * 0.012 + i * 3.1) % 10;
+    if (t > 0.3) {
+      const [mx, my] = place(bm.w / 2, 1);
+      for (let i = 0; i < 10; i++) {
+        const ph = (now * 0.014 + i * 2.3) % 9;
         g.fillStyle = i % 2 ? '#8cb0c4' : '#cfe4ee';
-        g.fillRect(mx - Math.round(ph * 1.5), ccy + 12 + Math.round(ph * ph * 0.5), 1, 3);
+        g.fillRect(mx + Math.round(ph * 3.2), my + Math.round(ph * ph * 0.45), 1, 3);
       }
     }
   }
@@ -1331,7 +1345,7 @@ export class Renderer {
       else if (wk && wk.kind === 'dig') tool = DIG_FRAMES[Math.floor(((wk.t % 0.9) / 0.9) * DIG_FRAMES.length) % DIG_FRAMES.length]!;
       else if (player.shovelOut && player.reachT <= 0) tool = { bm: SHOVEL_CARRY, lx: 0, ly: 0 };
     }
-    if (beat?.left || tool) {
+    if (beat?.left || tool || player.pourT > 0) {
       pistol = HANDS.pistol.lowered;
       pdy = 0;
     } else if (cd > 0.7) pistol = HANDS.pistol.kick;
@@ -1588,7 +1602,7 @@ export class Renderer {
         drawPit(g, w, h, Math.min(1, (t - 0.34) / 1.56), state.reducedMotion);
       }
     }
-    if (!state.invOpen && !state.mapOpen && player.fallT <= 0) {
+    if (!state.invOpen && !state.mapOpen && player.fallT <= 0 && player.climbDir === 0) {
       this.drawWorkFx(state, ui);
       if (this.itemPrompt) {
         const p = this.itemPrompt;
@@ -1638,7 +1652,7 @@ export class Renderer {
     else if (state.mapOpen) drawMapSheet(this.bctx, this.w, this.h, state, this.nowMs, this.packRects, ui.touch);
     else if (!state.card && !state.paused && state.time < 60) {
       const a = Math.min(1, (60 - state.time) / 6);
-      drawControlsHint(g, w, ui.muted ? 56 : 38, ui.touch, 0.8 * a);
+      drawControlsHint(g, w, ui.muted ? 90 : 72, ui.touch, 0.8 * a);
     }
     void DISPLAY_H;
   }
@@ -2080,7 +2094,7 @@ export class Renderer {
         drawText(g, l, ox + 6, oy + 4 + i * 10, colour, 1, sh);
       });
     }
-    if (state.mode === 'playing') {
+    if (state.mode === 'playing' && player.climbDir === 0) {
       const prompt = objectPrompt(state);
       if (prompt) {
         const label = `${ui.touch ? 'USE' : 'E'}  ${prompt}`;
@@ -2091,7 +2105,7 @@ export class Renderer {
     }
 
     // Mouse hint
-    if (!ui.touch && state.mode === 'playing' && !state.paused && !state.card) {
+    if (!ui.touch && state.mode === 'playing' && !state.paused && !state.card && !state.mapOpen) {
       if (!ui.locked && !ui.hover) {
         drawTextCentered(g, 'CLICK TO LOOK', w / 2, h - 12, PAL.amber, 1, sh);
       }

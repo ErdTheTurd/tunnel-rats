@@ -88,6 +88,10 @@ try {
   for (const p of [host, guest]) await p.waitForFunction(() => document.querySelectorAll('.coop-player').length === 2, null, { timeout: 15000 });
   check('lobby: both see two players', true);
 
+  await host.click('[data-switch=layout]');
+  await host.click('[data-switch=enemies]');
+  check('switches: the host sees both switches set', /NON-EUCLID/.test(await host.textContent('[data-switch=layout]')) && /OFF/.test(await host.textContent('[data-switch=enemies]')));
+  check('switches: the guest cannot change them', (await guest.locator('[data-switch]').count()) === 0 || (await guest.locator('[data-switch]').first().isDisabled()));
   await host.click('text=START');
   // Skip the briefing and descent with real key presses, like a player would.
   for (let i = 0; i < 60; i++) {
@@ -99,6 +103,13 @@ try {
   }
   const [h0, g0] = [await state(host), await state(guest)];
   check('start: both are in the tunnel with the same mission and seed', h0.mode === 'playing' && g0.mode === 'playing' && h0.seed === g0.seed && h0.mission === g0.mission && h0.role === 'host' && g0.role === 'guest', [h0, g0]);
+
+  const opts = (p) => p.evaluate(() => {
+    const s = window.__tunnelRats.sim();
+    return { layout: s.options.layout, enemies: s.options.enemies, hunters: s.levels.reduce((a, m) => a + m.enemies.length, 0), portals: s.levels.reduce((a, m) => a + m.portals.length, 0) };
+  });
+  const [ho, go] = [await opts(host), await opts(guest)];
+  check('switches: the host choices apply to the whole room', ho.layout === 'twisted' && go.layout === 'twisted' && ho.hunters === 0 && go.hunters === 0 && ho.portals > 0 && ho.portals === go.portals, [ho, go]);
 
   // Past the join timer and any lock update: the room must still be alive on both sides.
   await host.waitForTimeout(9000);

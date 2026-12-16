@@ -418,6 +418,7 @@ export function seedSupplies(state: SimState, rng: () => number, from: Int16Arra
       if (nearFixture(m, x, y, 1) || inTrapRoom(m, x, y, 0)) continue;
       if (!farFrom(avoid, m.level, x + 0.5, y + 0.5, 2.5)) continue;
       if (m.items.some((it) => Math.hypot(it.x - x - 0.5, it.y - y - 0.5) < 1.1)) continue;
+      if (m.signs.some((s) => Math.hypot(s.x - x - 0.5, s.y - y - 0.5) < 2.2) || m.digs.some((d) => Math.hypot(d.x - x, d.y - y) < 2)) continue;
       const room = roomAt(m, x, y);
       pool.push({ level: m.level, x: x + 0.5, y: y + 0.5, w: room ? HOMES[room.kind] ?? 1 : 1, room: !!room });
     }

@@ -173,10 +173,12 @@ export function drawMapSheet(g: CanvasRenderingContext2D, w: number, h: number, 
   g.fillRect(bx, ly, bw, 11);
   drawText(g, label, bx + 6, ly + 2, have ? '#fbe8c0' : PAL.textDim, 1, PAL.textShadow);
   rects.push({ idx: PACK_USE, x: bx, y: ly, w: bw, h: 13 });
-  drawText(g, MARK_NAME[MARK_KINDS[state.markSel]!], 4, ly + 14, PAL.lantern, 1, PAL.textShadow);
-  const hint = state.message && state.messageT > 0 ? state.message : touch ? 'TAP MARK TO PLACE' : 'A D TYPE  E MARK  G ERASE  W S LEVEL  Q NEXT  N CLOSE';
-  const hl = wrapText(hint, Math.floor((w - 8) / CHAR_W))[0] ?? '';
-  drawText(g, hl, 4, ly + 25, state.message && state.messageT > 0 ? PAL.amber : PAL.textDim, 1, PAL.textShadow);
+  const name = MARK_NAME[MARK_KINDS[state.markSel]!];
+  drawText(g, name, Math.floor((w - textWidth(name, 1)) / 2), ly + 14, PAL.lantern, 1, PAL.textShadow);
+  const say = state.message && state.messageT > 0;
+  const hint = say ? state.message! : touch ? 'TAP MARK TO PLACE' : 'A D TYPE  E MARK  G ERASE  W S LEVEL  Q NEXT  N CLOSE';
+  const hl = wrapText(hint, Math.floor((w - 90) / CHAR_W))[0] ?? '';
+  drawText(g, hl, Math.floor((w - textWidth(hl, 1)) / 2), ly + 25, say ? PAL.amber : PAL.textDim, 1, PAL.textShadow);
 
   hand(g, 4, sy0 + sh - 14, 1, h);
   hand(g, w - 4, sy0 + sh - 14, -1, h);

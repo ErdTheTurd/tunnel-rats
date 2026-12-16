@@ -334,8 +334,8 @@ body[data-mode='playing'] #audio-ui {
   justify-content: center;
 }
 .coop-switch {
-  min-width: 190px;
-  letter-spacing: 0.08em;
+  padding: 5px 7px;
+  letter-spacing: 0.04em;
 }
 .coop-switch.coop-on {
   background: #4a3a22;
