@@ -31,6 +31,7 @@ npm test
 | Shove (makes space, stuns) | G | HIT (hold) |
 | Pack (pauses the game; arrows / WASD move, E or Enter uses). Q switches between the GEAR and CRAFT pages | Tab or I, Q | PACK |
 | Pour water on the wall, ceiling or floor you face | T (or use the canteen / bucket in the pack) | pack |
+| Field manual: every crafting recipe, parts and result (take one from any desk; A D turn the page) | B (or READ in the pack) | pack |
 | Hold a map (A D mark type, E mark, G erase, W S level, Q next map) | N | pack |
 | Creep (half speed, much quieter) | Hold Shift | Push the stick partway |
 | Stance down (stand, crouch, crawl) | C or Ctrl | DOWN |

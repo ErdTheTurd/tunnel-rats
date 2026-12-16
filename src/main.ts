@@ -33,7 +33,7 @@ const reducedMotion =
 
 let save: SaveData = loadSave();
 const sfx = new Sfx(readMutedPreference(save));
-const sim = createSim(reducedMotion);
+const sim = createSim(reducedMotion, !new URLSearchParams(location.search).has('notut'));
 if (typeof save.lastMission === 'string' && (MISSION_IDS as string[]).includes(save.lastMission)) {
   sim.lastMission = save.lastMission as SimState['lastMission'];
 }
@@ -101,6 +101,7 @@ function heldOnly(frame: InputFrame): InputFrame {
     menuTab: 0,
     pourPressed: false,
     mapPressed: false,
+    bookPressed: false,
     jumpPressed: false,
     stanceDownPressed: false,
     stanceUpPressed: false,
@@ -143,13 +144,14 @@ function frame(now: number): void {
   if (dt > MAX_FRAME_DT) dt = MAX_FRAME_DT;
   accum += dt;
 
-  input.packOpen = (sim.invOpen || sim.mapOpen) && sim.mode === 'playing';
+  input.tutorialOpen = sim.mode === 'tutorial';
+  input.packOpen = ((sim.invOpen || sim.mapOpen || sim.bookOpen) && sim.mode === 'playing') || sim.mode === 'tutorial';
   input.setBench(!!sim.bench && sim.mode === 'playing');
   sim.view = { w: renderer.size.w, h: renderer.size.h };
   if (sim.mode === 'title') sim.runSeed = (Math.random() * 4294967296) >>> 0;
 
   const look = input.takeLook();
-  if (sim.mode === 'playing' && !sim.invOpen && !sim.mapOpen && sim.player.climbDir === 0 && !sim.card && !sim.paused && !sim.bench && !sim.reading && (look.yaw || look.pitch)) applyLook(sim, look.yaw, look.pitch);
+  if (sim.mode === 'playing' && !sim.invOpen && !sim.mapOpen && !sim.bookOpen && sim.player.climbDir === 0 && !sim.card && !sim.paused && !sim.bench && !sim.reading && (look.yaw || look.pitch)) applyLook(sim, look.yaw, look.pitch);
 
   let steps = 0;
   if (accum >= DT) {
@@ -172,7 +174,7 @@ function frame(now: number): void {
   lobby.update(sim.mode, sim.card);
   const events = drainEvents(sim);
   sfx.handleEvents(events, now);
-  const scene = sim.mode === 'briefing' ? 'briefing' : sim.mode === 'descent' ? 'descent' : 'none';
+  const scene = sim.mode === 'briefing' || sim.mode === 'tutorial' ? 'briefing' : sim.mode === 'descent' ? 'descent' : 'none';
   driveVoice();
   sfx.update(scene, sim.sceneT, now, reducedMotion);
 

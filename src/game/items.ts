@@ -6,7 +6,7 @@ export interface ItemDef {
   /** One line in the pack. */
   desc: string;
   /** What using it from the pack does; passive things only sit there and work. */
-  use?: 'heal' | 'load' | 'light' | 'equip' | 'read' | 'pour' | 'map' | 'brace' | 'place';
+  use?: 'heal' | 'load' | 'light' | 'equip' | 'read' | 'pour' | 'map' | 'brace' | 'place' | 'book';
   /** Verb on the use button. */
   verb?: string;
   mission?: boolean;
@@ -63,12 +63,13 @@ export const ITEM_DEFS: Record<ItemKind, ItemDef> = {
   codebook: { name: 'CODEBOOK', desc: 'TAKE TO EXIT', max: 1, noun: 'CODEBOOK', mission: true },
   camera: { name: 'CAMERA', desc: 'TAKE TO EXIT', max: 1, noun: 'CAMERA', mission: true },
   mapcase: { name: 'MAP CASE', desc: 'TAKE TO EXIT', max: 1, noun: 'MAP CASE', mission: true },
+  manual: { name: 'FIELD MANUAL', desc: 'EVERY RECIPE. B READS IT', use: 'book', verb: 'READ', max: 1, noun: 'FIELD MANUAL' },
   ledger: { name: 'HOSPITAL LEDGER', desc: 'TAKE TO EXIT', max: 1, noun: 'PAPERS', mission: true },
 };
 
 /** Pack order: tools first, then supplies, then the mission's own papers. */
 export const ITEM_ORDER: ItemKind[] = [
-  'knife', 'shovel', 'brush', 'cutters', 'bar', 'key', 'brasskey', 'map', 'charcoal', 'canteen', 'bucket', 'ladder', 'kit', 'brace', 'note', 'charge', 'bandage', 'ammo', 'battery', 'matches', 'torch',
+  'knife', 'shovel', 'brush', 'cutters', 'bar', 'key', 'brasskey', 'manual', 'map', 'charcoal', 'canteen', 'bucket', 'ladder', 'kit', 'brace', 'note', 'charge', 'bandage', 'ammo', 'battery', 'matches', 'torch',
   'parchment', 'bamboo', 'vine', 'cloth', 'stick', 'fuel', 'bristles', 'wire',
   'intel', 'tags', 'codebook', 'camera', 'mapcase', 'ledger',
 ];
@@ -134,6 +135,7 @@ const PICKUP_LINES: Record<ItemKind, string> = {
   camera: 'GOT CAMERA.',
   mapcase: 'GOT MAP CASE.',
   ledger: 'GOT LEDGER.',
+  manual: 'GOT FIELD MANUAL. B READS IT.',
   bulb: 'FITTED BULB.',
   lamp: 'FITTED FLASHLIGHT.',
   canteen: 'GOT CANTEEN.',
@@ -311,6 +313,12 @@ export function useItem(state: SimState, kind: ItemKind, hooks: ItemHooks): bool
       p.braced = true;
       hooks.say('BRACE FITTED.', 2.4);
       break;
+    case 'book':
+      state.invOpen = false;
+      state.bookOpen = true;
+      state.messageT = 0;
+      hooks.push({ type: 'unfold' });
+      return true;
     case 'place':
       state.invOpen = false;
       hooks.say('STAND UNDER A HOLE. PRESS E.', 3);

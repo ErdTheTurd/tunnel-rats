@@ -200,6 +200,9 @@ function buildDesk(b: Bench, c: Ctx): void {
     if (c.rng() < 0.5) o.under = [pile.id];
     else put(o, drawers[cloc[i % 3] === 1 && targetRole ? 0 : cloc[i % 3]!]!);
   });
+  if (c.prop.use?.manual && !count(c.state.player, 'manual')) {
+    mk(b, 'item', Math.max(84, w - 118), 24, 16, 16, { item: 'manual' });
+  }
   if (c.rng() < 0.45) {
     const extra: ItemKind = c.rng() < 0.5 ? 'matches' : 'ammo';
     const o = mk(b, 'item', 30, 26, 16, 16, { item: extra });

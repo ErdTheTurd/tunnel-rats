@@ -93,6 +93,19 @@ try {
   check('switches: the host sees both switches set', /NON-EUCLID/.test(await host.textContent('[data-switch=layout]')) && /OFF/.test(await host.textContent('[data-switch=enemies]')));
   check('switches: the guest cannot change them', (await guest.locator('[data-switch]').count()) === 0 || (await guest.locator('[data-switch]').first().isDisabled()));
   await host.click('text=START');
+  // Each player answers the tutorial prompt on their own; nobody waits for anybody.
+  for (const p of [host, guest]) await p.waitForFunction(() => window.__tunnelRats.getMode() === 'tutorial', null, { timeout: 15000 });
+  check('tutorial: both are asked after the start', true);
+  await host.keyboard.press('KeyN');
+  await host.waitForTimeout(500);
+  const [hm, gm] = [await state(host), await state(guest)];
+  check('tutorial: the host skipping goes to the briefing while the guest is still asked', hm.mode === 'briefing' && gm.mode === 'tutorial', [hm.mode, gm.mode]);
+  await guest.keyboard.press('KeyY');
+  await guest.waitForTimeout(600);
+  check('tutorial: the guest watching plays the drill', (await guest.evaluate(() => window.__tunnelRats.sim().tut?.phase)) === 'pages');
+  await guest.keyboard.press('Escape');
+  await guest.waitForTimeout(500);
+  check('tutorial: Esc skips the rest and goes to the briefing', (await state(guest)).mode === 'briefing');
   // Skip the briefing and descent with real key presses, like a player would.
   for (let i = 0; i < 60; i++) {
     await host.keyboard.press('Enter');

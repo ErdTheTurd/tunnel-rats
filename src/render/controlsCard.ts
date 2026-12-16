@@ -41,6 +41,7 @@ function deskRows(): Row[] {
     { caps: ALL('packTab'), text: 'PACK: CRAFT TAB' },
     { caps: ALL('pour'), text: 'POUR WATER' },
     { caps: ALL('map'), text: 'HOLD MAP' },
+    { caps: ALL('book'), text: 'FIELD MANUAL' },
     { caps: ALL('mute'), text: 'MUTE' },
     { caps: [L('volumeDown'), L('volumeUp')], text: 'VOLUME' },
     { caps: ALL('pause'), text: 'PAUSE' },

@@ -20,6 +20,7 @@ export const KEYS = {
   shove: ['KeyG'],
   pour: ['KeyT'],
   map: ['KeyN'],
+  book: ['KeyB'],
   packTab: ['KeyQ'],
   pack: ['Tab', 'KeyI'],
   packUse: ['Enter', 'Space', 'KeyE'],
@@ -30,6 +31,9 @@ export const KEYS = {
   pause: ['KeyP'],
   start: ['Enter', 'Space'],
   cancel: ['Escape'],
+  /** The tutorial prompt. */
+  tutYes: ['KeyY'],
+  tutNo: ['KeyN'],
 } as const;
 
 export type Action = keyof typeof KEYS;

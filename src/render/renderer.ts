@@ -16,6 +16,7 @@ import { ITEM_ART, ITEM_WORLD_W, PROP_ART } from './itemSprites';
 import { LADDER_STANDING } from './gearSprites';
 import { RECIPES, blocked } from '../game/craft';
 import { terrainPrompt } from '../game/terrain';
+import { drawBookSheet } from './bookView';
 import { drawMapSheet } from './mapView';
 import { BATTERY_MAX, BATTERY_START, ITEM_DEFS, count as itemCount, packList, waterCap, pickupTarget } from '../game/items';
 import { meleeHint } from '../game/melee';
@@ -219,6 +220,9 @@ export class Renderer {
     this.lastNow = now;
     if (state.mode === 'title') {
       drawTitleScene(this.bctx, this.w, this.h, now, state.reducedMotion, ui.touch, this.tex.walls[0]!);
+    } else if (state.mode === 'tutorial') {
+      this.packRects = [];
+      this.briefing.renderTutorial(this.bctx, this.w, this.h, state, this.packRects, ui.touch, state.reducedMotion);
     } else if (state.mode === 'briefing') {
       this.briefing.render(this.bctx, this.w, this.h, state, ui.touch, state.reducedMotion);
     } else if (state.mode === 'descent') {
@@ -1027,7 +1031,7 @@ export class Renderer {
     }
 
     if (lightOn) this.drawMotes(g, now, beamCx, beamCy, reduced);
-    if (!state.mapOpen && state.player.climbDir === 0) {
+    if (!state.mapOpen && !state.bookOpen && state.player.climbDir === 0) {
       this.drawHands(state, now, phase, lightOn);
       if (state.player.pourT > 0) this.drawPourHands(state, now);
     }
@@ -1602,7 +1606,7 @@ export class Renderer {
         drawPit(g, w, h, Math.min(1, (t - 0.34) / 1.56), state.reducedMotion);
       }
     }
-    if (!state.invOpen && !state.mapOpen && player.fallT <= 0 && player.climbDir === 0) {
+    if (!state.invOpen && !state.mapOpen && !state.bookOpen && player.fallT <= 0 && player.climbDir === 0) {
       this.drawWorkFx(state, ui);
       if (this.itemPrompt) {
         const p = this.itemPrompt;
@@ -1649,6 +1653,7 @@ export class Renderer {
     }
     this.packRects = [];
     if (state.invOpen) this.drawPack(state, ui);
+    else if (state.bookOpen) drawBookSheet(this.bctx, this.w, this.h, state, this.packRects, ui.touch);
     else if (state.mapOpen) drawMapSheet(this.bctx, this.w, this.h, state, this.nowMs, this.packRects, ui.touch);
     else if (!state.card && !state.paused && state.time < 60) {
       const a = Math.min(1, (60 - state.time) / 6);
@@ -1957,7 +1962,7 @@ export class Renderer {
 
   /** Which pack slot (or the USE and close buttons) is under a screen point, or -1. */
   packHitTest(clientX: number, clientY: number, state: SimState): number {
-    if (!state.invOpen && !state.mapOpen) return -1;
+    if (!state.invOpen && !state.mapOpen && !state.bookOpen && state.mode !== 'tutorial') return -1;
     const r = this.canvas.getBoundingClientRect();
     const x = ((clientX - r.left) / r.width) * this.w;
     const y = ((clientY - r.top) / r.height) * this.h;
@@ -2105,7 +2110,7 @@ export class Renderer {
     }
 
     // Mouse hint
-    if (!ui.touch && state.mode === 'playing' && !state.paused && !state.card && !state.mapOpen) {
+    if (!ui.touch && state.mode === 'playing' && !state.paused && !state.card && !state.mapOpen && !state.bookOpen) {
       if (!ui.locked && !ui.hover) {
         drawTextCentered(g, 'CLICK TO LOOK', w / 2, h - 12, PAL.amber, 1, sh);
       }

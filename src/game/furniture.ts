@@ -125,6 +125,7 @@ function makeUse(kind: PropKind, room: RoomKind | undefined, r: Rng): PropUse | 
     verb: VERB[kind]!,
     used: false,
     loot: k ? { kind: k, n: k === 'ammo' ? 4 : 1 } : null,
+    manual: kind === 'desk' ? true : undefined,
     heal: kind === 'pot' ? 0.14 : kind === 'ktable' ? 0.08 : 0,
     doc,
     clip: kind === 'radio' ? 0 : undefined,

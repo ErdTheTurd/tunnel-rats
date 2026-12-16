@@ -47,7 +47,7 @@ async function run(browser, url, tag, ctxOpts, touch) {
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
-  await page.goto(url);
+  await page.goto(url + '?notut');
   await page.waitForTimeout(600);
   const mode = () => page.evaluate(() => window.__tunnelRats.getMode());
   const shot = (name) => page.screenshot({ path: join(outDir, `missions-${tag}-${name}.png`) });
@@ -200,7 +200,7 @@ try {
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto(url);
+  await page.goto(url + '?notut');
   await page.waitForTimeout(500);
   check('reduced motion: the sim knows', await page.evaluate(() => window.__tunnelRats.sim().reducedMotion));
   await page.evaluate(() => window.__tunnelRats.scene('briefing', 'rescue_pow', 5, 3.2));

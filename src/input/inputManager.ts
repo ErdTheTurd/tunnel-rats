@@ -27,6 +27,7 @@ export class InputManager {
   private shovePressed = false;
   private pourPressed = false;
   private mapPressed = false;
+  private bookPressed = false;
   private menuTab = 0;
   private inventoryPressed = false;
   private controlsPressed = false;
@@ -37,6 +38,8 @@ export class InputManager {
   private menuPick = -1;
   /** True while the pack is open: movement keys steer the selection and Enter or Space uses the item. */
   packOpen = false;
+  /** The general's drill is on screen: Y and N answer the prompt. */
+  tutorialOpen = false;
   /** Maps a screen point to a pack slot (or -1); set by the game once the renderer exists. */
   packHit: ((clientX: number, clientY: number) => number) | null = null;
   private pointerLocked = false;
@@ -238,14 +241,17 @@ export class InputManager {
     this.keys.add(e.code);
     if (isKey(e.code, 'controls')) this.controlsPressed = true;
     if (isKey(e.code, 'pause')) this.pausePressed = true;
-    if (isKey(e.code, 'cancel') && this.benchOpen) this.cancelPressed = true;
+    if (isKey(e.code, 'cancel') && (this.benchOpen || this.packOpen)) this.cancelPressed = true;
     if (isKey(e.code, 'pack')) this.inventoryPressed = true;
     if (isKey(e.code, 'map')) this.mapPressed = true;
+    if (isKey(e.code, 'book')) this.bookPressed = true;
     if (this.packOpen) {
       const nav = this.packNav(e.code);
       if (nav) this.menuNav = nav;
       if (isKey(e.code, 'packUse')) this.interactPressed = true;
       if (isKey(e.code, 'packTab')) this.menuTab = 1;
+      if (this.tutorialOpen && isKey(e.code, 'tutYes')) this.menuPick = 0;
+      if (this.tutorialOpen && isKey(e.code, 'tutNo')) this.menuPick = 1;
       if (isKey(e.code, 'shove')) this.shovePressed = true;
       return;
     }
@@ -437,6 +443,7 @@ export class InputManager {
       menuTab: this.menuTab,
       pourPressed: this.pourPressed,
       mapPressed: this.mapPressed,
+      bookPressed: this.bookPressed,
       controlsPressed: this.controlsPressed,
       pausePressed: this.pausePressed,
       pauseSet: this.pauseSet,
@@ -470,6 +477,7 @@ export class InputManager {
     this.menuTab = 0;
     this.pourPressed = false;
     this.mapPressed = false;
+    this.bookPressed = false;
     this.controlsPressed = false;
     this.pausePressed = false;
     this.pauseSet = false;

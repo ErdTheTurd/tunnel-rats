@@ -26,6 +26,7 @@ import { bfsDistances, createLevels } from './levels';
 import { clearanceAt, floorAt, isExit, isSolid, maxStanceAt } from './map';
 import { IDENTITY, applyX, composeX } from './portals';
 import { briefTimeline } from './cutscene';
+import { TUT_BACK, TUT_NEXT, TUT_NO, TUT_SKIP, TUT_YES, tutLineDone, tutTyped, tutorialFor } from './tutorial';
 import { BATTERY_START, packList, pickupNearest, take as takeItem, updateBattery, useItem, waterCap, count as itemCount, type ItemHooks } from './items';
 import { RECIPES, craft } from './craft';
 import { MARK_KINDS, eraseMark, placeMark, resetSeen, updateSeen } from './maps';
@@ -90,13 +91,15 @@ function freshPlayer(map: TunnelMap): PlayerState {
   };
 }
 
-export function createSim(reducedMotion = false): SimState {
+export function createSim(reducedMotion = false, askTutorial = false): SimState {
   const levels = createLevels();
   const map = levels[0]!;
   return {
     mode: 'title',
     map,
     levels,
+    tut: null,
+    tutAnswer: askTutorial ? null : 'no',
     player: freshPlayer(map),
     time: 0,
     events: [],
@@ -137,6 +140,8 @@ export function createSim(reducedMotion = false): SimState {
     packTab: 0,
     craftSel: 0,
     mapOpen: false,
+    bookOpen: false,
+    bookPage: 0,
     mapSel: 0,
     mapLevel: 0,
     markSel: 0,
@@ -189,6 +194,8 @@ export function startMission(state: SimState, opts: StartOptions = {}): void {
   state.packTab = 0;
   state.craftSel = 0;
   state.mapOpen = false;
+  state.bookOpen = false;
+  state.bookPage = 0;
   state.mapSel = 0;
   state.mapLevel = 0;
   state.markSel = 0;
@@ -204,9 +211,7 @@ export function startCoopRun(state: SimState, mission: MissionId, seed: number, 
   startMission(state, { mission, seed });
   state.lastMission = mission;
   state.runSeed = seed;
-  state.mode = 'briefing';
-  state.sceneT = 0;
-  state.events.push({ type: 'scene', scene: 'briefing' });
+  enterTutorialOrBriefing(state, true);
 }
 
 /** A teammate's hands got to us: progress 0..1 on the revive. */
@@ -230,9 +235,84 @@ export function startRun(state: SimState, seed: number): void {
   startMission(state, { mission: id, seed });
   state.lastMission = id;
   state.runSeed = seed;
+  enterTutorialOrBriefing(state, false);
+}
+
+/**
+ * After Play and before the briefing: ask once per visit whether to watch the general's drill. It is
+ * local to each player, so in a room nobody waits on anybody; each one reaches the tunnels on their own.
+ */
+function enterTutorialOrBriefing(state: SimState, coop: boolean): void {
+  state.tut = null;
+  if (state.tutAnswer) {
+    enterBriefing(state);
+    return;
+  }
+  state.mode = 'tutorial';
+  state.sceneT = 0;
+  state.tut = { phase: 'ask', sel: 0, page: 0, pages: tutorialFor(state, coop), t: 0, pageT: 0 };
+  state.events.push({ type: 'scene', scene: 'briefing' });
+}
+
+function enterBriefing(state: SimState): void {
+  state.tut = null;
   state.mode = 'briefing';
   state.sceneT = 0;
   state.events.push({ type: 'scene', scene: 'briefing' });
+}
+
+function stepTutorial(state: SimState, input: InputFrame, dt: number): void {
+  const tut = state.tut;
+  if (!tut) {
+    enterBriefing(state);
+    return;
+  }
+  tut.t += dt;
+  const pick = input.menuPick ?? -1;
+  const nav = Math.sign(input.menuNav ?? 0);
+  if (tut.phase === 'ask') {
+    if (nav) tut.sel = nav < 0 ? 0 : 1;
+    const yes = pick === TUT_YES || (input.interactPressed && tut.sel === 0);
+    const no = pick === TUT_NO || !!input.cancelPressed || (input.interactPressed && tut.sel === 1);
+    if (tut.t < 0.35) return;
+    if (yes) {
+      state.tutAnswer = 'yes';
+      tut.phase = 'pages';
+      tut.t = 0;
+      tut.pageT = 0;
+      tut.page = 0;
+    } else if (no) {
+      state.tutAnswer = 'no';
+      enterBriefing(state);
+    }
+    return;
+  }
+  const before = tutTyped(tut);
+  tut.pageT += dt;
+  if (Math.floor(tutTyped(tut) / 3) !== Math.floor(before / 3) && !tutLineDone(tut)) push(state, { type: 'blip' });
+  if (input.cancelPressed || pick === TUT_SKIP) {
+    enterBriefing(state);
+    return;
+  }
+  if (pick === TUT_BACK || (nav < 0 && tut.page > 0)) {
+    if (tut.page > 0) {
+      tut.page -= 1;
+      tut.pageT = 0;
+    }
+    return;
+  }
+  if (pick === TUT_NEXT || input.interactPressed || input.startPressed || nav > 0) {
+    if (!tutLineDone(tut) && pick !== TUT_NEXT && nav <= 0) {
+      tut.pageT = 99;
+      return;
+    }
+    if (tut.page >= tut.pages.length - 1) {
+      enterBriefing(state);
+      return;
+    }
+    tut.page += 1;
+    tut.pageT = 0;
+  }
 }
 
 function enterDescent(state: SimState): void {
@@ -1151,6 +1231,28 @@ function runMapView(state: SimState, input: InputFrame): void {
   }
 }
 
+/** The field manual is open: the world holds its breath. A D turn the spread; E, B, Tab or Esc close it. */
+export const BOOK_PREV = 1006;
+export const BOOK_NEXT = 1007;
+/** Recipes per page; the last page is notes. */
+export const BOOK_PER_PAGE = 4;
+export const bookPages = (): number => Math.ceil(RECIPES.length / BOOK_PER_PAGE) + 1;
+export const bookSpreads = (): number => Math.ceil(bookPages() / 2);
+function runBookView(state: SimState, input: InputFrame): void {
+  if (!itemCount(state.player, 'manual')) {
+    state.bookOpen = false;
+    return;
+  }
+  const pick = input.menuPick ?? -1;
+  if (input.bookPressed || input.inventoryPressed || input.cancelPressed || input.interactPressed || pick === PACK_CLOSE) {
+    state.bookOpen = false;
+    return;
+  }
+  const nav = Math.sign(input.menuNav ?? 0);
+  const dir = pick === BOOK_NEXT ? 1 : pick === BOOK_PREV ? -1 : nav;
+  if (dir) state.bookPage = Math.max(0, Math.min(bookSpreads() - 1, state.bookPage + dir));
+}
+
 /** Turns the view. The host calls this every rendered frame for the mouse; the tick uses it for keys. */
 export function applyLook(state: SimState, dYaw: number, dPitch: number): void {
   const p = state.player;
@@ -1187,6 +1289,10 @@ export function stepSim(state: SimState, input: InputFrame, dt = DT): void {
   }
 
   const skip = !!input.skipPressed || input.startPressed;
+  if (state.mode === 'tutorial') {
+    stepTutorial(state, input, dt);
+    return;
+  }
   if (state.mode === 'briefing') {
     state.sceneT += dt;
     if ((skip && state.sceneT > SKIP_GRACE) || state.sceneT >= briefTimeline(state.mission!.id).total) enterDescent(state);
@@ -1270,11 +1376,19 @@ export function stepSim(state: SimState, input: InputFrame, dt = DT): void {
       stanceUpPressed: false,
     };
   }
-  if (input.inventoryPressed && !state.mapOpen) {
+  if (input.inventoryPressed && !state.mapOpen && !state.bookOpen) {
     state.invOpen = !state.invOpen;
     state.invSel = 0;
   }
-  if (input.mapPressed && !state.mapOpen && !state.invOpen && p.sheets.length && p.climbDir === 0) {
+  if (input.bookPressed && !state.bookOpen && !state.mapOpen && !state.invOpen && p.climbDir === 0) {
+    if (itemCount(p, 'manual')) {
+      state.bookOpen = true;
+      state.messageT = 0;
+      push(state, { type: 'unfold' });
+      input = { ...input, bookPressed: false };
+    } else say(state, 'NO FIELD MANUAL. LOOK IN DESKS.', 2.4);
+  }
+  if (input.mapPressed && !state.mapOpen && !state.bookOpen && !state.invOpen && p.sheets.length && p.climbDir === 0) {
     state.mapOpen = true;
     state.mapLevel = state.map.level;
     push(state, { type: 'unfold' });
@@ -1283,6 +1397,10 @@ export function stepSim(state: SimState, input: InputFrame, dt = DT): void {
   if (state.invOpen) {
     runPack(state, input);
     return;
+  }
+  if (state.bookOpen) {
+    runBookView(state, input);
+    input = { ...input, forward: 0, strafe: 0, turn: 0, lookDelta: 0, pitchDelta: 0, firePressed: false, interactPressed: false, meleePressed: false, shovePressed: false, jumpPressed: false, interactHeld: false, pourPressed: false, mapPressed: false };
   }
   if (state.mapOpen) {
     runMapView(state, input);
@@ -1306,6 +1424,7 @@ export function stepSim(state: SimState, input: InputFrame, dt = DT): void {
   if (p.climbDir !== 0) {
     input = { ...input, forward: 0, strafe: 0, turn: 0, lookDelta: 0, pitchDelta: 0, firePressed: false, interactPressed: false, meleePressed: false, shovePressed: false, jumpPressed: false, interactHeld: false, pourPressed: false, stanceDownPressed: false, stanceUpPressed: false };
     state.mapOpen = false;
+    state.bookOpen = false;
   }
 
   state.time += dt;
@@ -1365,7 +1484,7 @@ export function stepSim(state: SimState, input: InputFrame, dt = DT): void {
 
   const working = updateWork(state, !!input.interactHeld, dt, toolHooks(state));
   updatePit(state, dt);
-  const frozen = working || p.fallT > 0 || p.downed || p.climbDir !== 0 || state.mapOpen;
+  const frozen = working || p.fallT > 0 || p.downed || p.climbDir !== 0 || state.mapOpen || state.bookOpen;
   const slow = p.slowT > 0 ? 0.6 : 1;
   const speed = STANCE_SPEED[p.stance] * (p.flashlightOn ? 1 : 0.88) * slow * (p.jumpH > 0 ? 1.4 : 1);
   const fx = Math.cos(p.angle);

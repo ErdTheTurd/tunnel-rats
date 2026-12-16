@@ -1,4 +1,6 @@
-export type ScreenMode = 'title' | 'briefing' | 'descent' | 'playing' | 'dead' | 'escaped' | 'complete';
+import type { TutState } from './tutorial';
+
+export type ScreenMode = 'title' | 'tutorial' | 'briefing' | 'descent' | 'playing' | 'dead' | 'escaped' | 'complete';
 
 export type MissionId =
   | 'rescue_pow'
@@ -106,6 +108,7 @@ export type SimEvent =
   | { type: 'dig'; kind: DigKind; done: boolean }
   | { type: 'brush'; done: boolean }
   | { type: 'tap'; hollow: boolean }
+  | { type: 'blip' }
   | { type: 'pour' }
   | { type: 'fill' }
   | { type: 'craft' }
@@ -324,7 +327,8 @@ export type ItemKind =
   | 'bristles'
   | 'wire'
   | 'brace'
-  | 'kit';
+  | 'kit'
+  | 'manual';
 
 /** A thing lying on the floor that E picks up. */
 export interface PickupItem {
@@ -410,6 +414,8 @@ export interface PropUse {
   /** The key-and-lock chain this prop belongs to, and which end of it. */
   chain?: string;
   role?: 'source' | 'target';
+  /** A desk keeps a copy of the field manual. */
+  manual?: boolean;
   /** The top-down view of this prop, kept so a searched drawer stays open. */
   bench?: Bench;
 }
@@ -827,11 +833,17 @@ export interface SimState {
   roomT: number;
   invSel: number;
   options: GameOptions;
+  /** The general's drill: its screen state, and whether this visit has already answered the prompt. */
+  tut: TutState | null;
+  tutAnswer: 'yes' | 'no' | null;
   /** Pack page: 0 gear, 1 crafting. */
   packTab: 0 | 1;
   craftSel: number;
   /** A map is held up to read and mark. */
   mapOpen: boolean;
+  /** The field manual is held open, and which spread. */
+  bookOpen: boolean;
+  bookPage: number;
   mapSel: number;
   mapLevel: number;
   markSel: number;
@@ -864,6 +876,8 @@ export interface InputFrame {
   pourPressed?: boolean;
   /** Hold the map up, or put it away (N). */
   mapPressed?: boolean;
+  /** Open or close the field manual (B). */
+  bookPressed?: boolean;
   /** Pack open: switch page (-1 / +1). */
   menuTab?: number;
   /** Pack open: select and use this slot (touch). */

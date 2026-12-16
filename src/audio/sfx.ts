@@ -296,6 +296,9 @@ export class Sfx {
             this.noise(0.05, 0.1, 900);
           }
           break;
+        case 'blip':
+          this.tone(310 + Math.random() * 40, 0.03, 'square', 0.025, 280);
+          break;
         case 'pour':
           this.noise(0.9, 0.07, 2600);
           this.tone(520, 0.5, 'sine', 0.025, 340);

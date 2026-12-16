@@ -43,7 +43,7 @@ const page = await context.newPage();
 const errors = [];
 page.on('pageerror', (e) => errors.push(String(e)));
 page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
-await page.goto(url, { waitUntil: 'networkidle' });
+await page.goto(url + '?notut', { waitUntil: 'networkidle' });
 const ev = (fn, arg) => page.evaluate(fn, arg);
 const shot = (name) => page.screenshot({ path: join(outDir, `${name}.png`) });
 

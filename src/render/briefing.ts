@@ -1,8 +1,12 @@
 import { briefAt, type BriefFrame, type BriefShot } from '../game/cutscene';
 import { missionDef } from '../game/missions';
 import type { MissionObject, SimState } from '../game/types';
-import { drawText, GLYPH_H, textWidth } from './font';
+import { CHAR_W, drawText, drawTextOutlined, GLYPH_H, textWidth } from './font';
 import { drawSubtitle } from './subtitles';
+import { ART_H, ART_W, drawTutArt } from './tutorialArt';
+import { TUT_BACK, TUT_NEXT, TUT_NO, TUT_SKIP, TUT_YES, tutTyped } from '../game/tutorial';
+import type { HitRect } from './mapView';
+import { wrapText } from './font';
 import { PAL } from './palette';
 import { layoutScene, SH, SW } from './sceneLayout';
 
@@ -904,7 +908,11 @@ function lampGlow(g: CanvasRenderingContext2D, lamp: Lamp, reduced: boolean): vo
   void reduced;
 }
 
+/** Where the general sits in the drill room, left of the slate. */
+export const TUT_BUST_X = 92;
+
 export class Briefing {
+  private tutor = false;
   private scene: HTMLCanvasElement;
   private sg: CanvasRenderingContext2D;
 
@@ -935,24 +943,38 @@ export class Briefing {
       sandbags(p, -30, SW + 30, 164, 2);
       rect(p, -30, 150, SW + 60, 50, C.bag0);
       sandbags(p, -30, SW + 30, 214, 5);
-      // the map board, a sliver of it, left
-      rect(p, -6, 28, 74, 96, C.wood1);
-      rect(p, -6, 28, 74, 1, C.wood3);
-      rect(p, -2, 33, 66, 86, C.paper1);
-      dither(p, -2, 33, 66, 86, C.paper1, C.paper0, 0.2);
-      for (let i = 0; i < 4; i++) {
-        pinAt(p, 10 + i * 13, 52 + ((i * 29) % 46), i === 2 ? 'obj' : 'exit', t, false, 0);
+      if (this.tutor) {
+        // the drill room: a hung helmet and a crate, the general off to the left of the slate
+        rect(p, 8, 18, 26, 4, C.wood2);
+        rect(p, 11, 22, 20, 14, C.can2);
+        rect(p, 9, 20, 24, 6, C.can1);
+        dither(p, 11, 26, 20, 10, C.can2, C.can0, 0.45);
+        rect(p, 250, 122, 56, 30, C.wood1);
+        rect(p, 250, 122, 56, 1, C.wood3);
+        rect(p, 250, 136, 56, 1, C.wood0);
+        hangLamp(p, lamp);
+        generalBust(p, TUT_BUST_X - drift * 0.4, 36, face, emis);
+        focusX = 120;
+      } else {
+        // the map board, a sliver of it, left
+        rect(p, -6, 28, 74, 96, C.wood1);
+        rect(p, -6, 28, 74, 1, C.wood3);
+        rect(p, -2, 33, 66, 86, C.paper1);
+        dither(p, -2, 33, 66, 86, C.paper1, C.paper0, 0.2);
+        for (let i = 0; i < 4; i++) {
+          pinAt(p, 10 + i * 13, 52 + ((i * 29) % 46), i === 2 ? 'obj' : 'exit', t, false, 0);
+        }
+        line(p, 10, 52, 36, 98, '#d8c8b0', 1);
+        // radio set and a hung helmet, right
+        radioSet(p, 262, 96, t, emis, reduced);
+        rect(p, 280, 18, 26, 4, C.wood2);
+        rect(p, 283, 22, 20, 14, C.can2);
+        rect(p, 281, 20, 24, 6, C.can1);
+        dither(p, 283, 26, 20, 10, C.can2, C.can0, 0.45);
+        hangLamp(p, lamp);
+        generalBust(p, 160 - drift * 0.4, 36, face, emis);
+        focusX = 175;
       }
-      line(p, 10, 52, 36, 98, '#d8c8b0', 1);
-      // radio set and a hung helmet, right
-      radioSet(p, 262, 96, t, emis, reduced);
-      rect(p, 280, 18, 26, 4, C.wood2);
-      rect(p, 283, 22, 20, 14, C.can2);
-      rect(p, 281, 20, 24, 6, C.can1);
-      dither(p, 283, 26, 20, 10, C.can2, C.can0, 0.45);
-      hangLamp(p, lamp);
-      generalBust(p, 160 - drift * 0.4, 36, face, emis);
-      focusX = 175;
     } else if (shot === 'map') {
       rect(p, 0, 0, SW, SH, C.can1);
       tentWall(p, -20, 0, SW + 20, 28);
@@ -1027,7 +1049,7 @@ export class Briefing {
     }
     lampGlow(g, lamp, reduced);
     if (shot === 'close') {
-      smoke(p, 160 + 46 + 2, 36 + 70 + 3, t, 70, 9, reduced);
+      smoke(p, (this.tutor ? TUT_BUST_X : 160) + 46 + 2, 36 + 70 + 3, t, 70, 9, reduced);
     } else if (shot === 'wide') {
       smoke(p, 270 - 12, 162 - 62 + 11, t, 36, 5, reduced);
     }
@@ -1077,6 +1099,146 @@ export class Briefing {
     // the cigar between two fingers
     rect(p, 270, 176, 14, 3, '#7e5a30');
     emis.push({ x: 268, y: 176, w: 3, h: 3, c: '#ff8a30' });
+  }
+
+  private art: HTMLCanvasElement | null = null;
+
+  /** The drill: the general in the tent, a pencil sketch on a slate beside him, his line typed below. */
+  renderTutorial(g: CanvasRenderingContext2D, w: number, h: number, state: SimState, rects: HitRect[], touch: boolean, reduced: boolean): void {
+    const tut = state.tut;
+    if (!tut) return;
+    const asking = tut.phase === 'ask';
+    const page = tut.pages[tut.page]!;
+    const typed = asking ? 0 : tutTyped(tut);
+    const text = asking ? 'Short drill on how to play this version.' : page.text;
+    const shown = asking ? Math.min(text.length, Math.floor(tut.t * 40)) : typed;
+    const frame: BriefFrame = {
+      t: tut.t + (asking ? 0 : tut.page * 3.7),
+      shot: 'close',
+      lineIdx: asking ? 0 : tut.page,
+      typed: text.slice(0, shown),
+      full: text,
+      speaking: shown < text.length,
+      fade: Math.min(1, tut.t / 0.4),
+      shotT: tut.t,
+      lineT: tut.pageT,
+      amp: -1,
+    };
+    this.tutor = true;
+    const { focusX } = this.drawShot(state, frame, reduced);
+    this.tutor = false;
+
+    g.fillStyle = '#000';
+    g.fillRect(0, 0, w, h);
+    const L = layoutScene(w, h, focusX);
+    g.imageSmoothingEnabled = false;
+    g.drawImage(this.scene, L.sx, L.sy, L.srcW, L.srcH, L.dx, L.dy, L.dw, L.dh);
+    const sc = w >= 380 ? 2 : 1;
+    const sh = PAL.textShadow;
+    const pad = 6 * sc;
+    const maxChars = Math.max(16, Math.floor((w - pad * 2) / (CHAR_W * sc)));
+    const lines = wrapText(frame.full, maxChars);
+    const lh = (GLYPH_H + 5) * sc;
+    const btnH = 14 * sc;
+    const boxH = lines.length * lh + 9 * sc + 8 * sc + (asking ? 0 : btnH + 4 * sc);
+    const boxY = h - boxH - 2;
+
+    if (!asking) {
+      if (!this.art) {
+        this.art = document.createElement('canvas');
+        this.art.width = ART_W;
+        this.art.height = ART_H;
+      }
+      const ag = this.art.getContext('2d')!;
+      ag.imageSmoothingEnabled = false;
+      drawTutArt(ag, page.art, reduced ? 0 : tut.pageT);
+      const k = L.portrait ? Math.max(1, Math.min(2, Math.floor((w - 8) / ART_W))) : Math.max(1, Math.round(L.k));
+      const aw = ART_W * k;
+      const ah = ART_H * k;
+      const ax = L.portrait ? Math.floor((w - aw) / 2) : Math.min(w - aw - 6, L.dx + Math.round((172 - L.sx) * L.k));
+      const ay = L.portrait ? Math.max(2, Math.min(boxY - ah - 14, L.dy + L.dh + 2)) : Math.max(14, Math.min(boxY - ah - 4, L.dy + Math.round(26 * L.k)));
+      g.fillStyle = '#2a1a10';
+      g.fillRect(ax - 2, ay - 2, aw + 4, ah + 4);
+      g.drawImage(this.art, ax, ay, aw, ah);
+      drawText(g, page.head, ax, ay - 11, PAL.amber, 1, sh);
+    }
+
+    // the general's line
+    g.fillStyle = 'rgba(6,4,3,0.82)';
+    g.fillRect(0, boxY, w, boxH);
+    g.fillStyle = 'rgba(138,70,39,0.9)';
+    g.fillRect(0, boxY, w, 1);
+    const tagY = boxY + 4 * sc;
+    g.fillStyle = PAL.amber;
+    g.fillRect(pad, tagY + 1, 2 * sc, (GLYPH_H - 2) * sc);
+    drawText(g, 'GENERAL', pad + 4 * sc, tagY, PAL.amber, 1, sh);
+    if (!asking) {
+      const n = `${tut.page + 1}/${tut.pages.length}`;
+      drawText(g, n, w - pad - textWidth(n, 1), tagY, PAL.textDim, 1, sh);
+    }
+    let left = frame.typed.length;
+    let cx = pad;
+    let cy = tagY + 9 * sc;
+    lines.forEach((ln, i) => {
+      const part = ln.slice(0, Math.max(0, Math.min(ln.length, left)));
+      const y = tagY + 9 * sc + i * lh;
+      if (part.length) {
+        drawTextOutlined(g, part, pad, y, PAL.text, sc, sh);
+        cx = pad + textWidth(part, sc) + 2 * sc;
+        cy = y;
+      }
+      left -= ln.length + 1;
+    });
+    if (frame.speaking || Math.floor(tut.t * 2) % 2 === 0) {
+      g.fillStyle = PAL.amber;
+      g.globalAlpha = 0.8;
+      g.fillRect(cx, cy + (GLYPH_H - 2) * sc, 4 * sc, 2 * sc);
+      g.globalAlpha = 1;
+    }
+
+    const btn = (label: string, x: number, y: number, bw: number, bh: number, id: number, on: boolean): void => {
+      g.fillStyle = on ? '#8a4a1a' : '#4a2c18';
+      g.fillRect(x, y, bw, bh);
+      g.fillStyle = on ? '#e0a850' : '#7a5a38';
+      g.fillRect(x, y, bw, 1);
+      g.fillRect(x, y + bh - 1, bw, 1);
+      g.fillRect(x, y, 1, bh);
+      g.fillRect(x + bw - 1, y, 1, bh);
+      drawText(g, label, x + Math.floor((bw - textWidth(label, sc)) / 2), y + Math.floor((bh - GLYPH_H * sc) / 2), on ? '#fbe8c0' : PAL.text, sc, sh);
+      rects.push({ idx: id, x, y, w: bw, h: bh });
+    };
+
+    if (asking) {
+      const bw = 78 * sc;
+      const bh = 16 * sc;
+      const qw = Math.min(w - 12, 200 * sc);
+      const qh = 24 * sc + bh + 14 * sc;
+      const qx = Math.floor((w - qw) / 2);
+      const qy = Math.max(4, boxY - qh - 8);
+      g.fillStyle = 'rgba(10,6,4,0.9)';
+      g.fillRect(qx, qy, qw, qh);
+      g.fillStyle = PAL.amber;
+      g.fillRect(qx, qy, qw, 1);
+      g.fillRect(qx, qy + qh - 1, qw, 1);
+      g.fillRect(qx, qy, 1, qh);
+      g.fillRect(qx + qw - 1, qy, 1, qh);
+      const q = 'WATCH TUTORIAL?';
+      const qs = textWidth(q, sc * 2) > qw - 8 ? sc : sc * 2;
+      drawTextOutlined(g, q, Math.floor((w - textWidth(q, qs)) / 2), qy + 6 * sc, PAL.lantern, qs, sh);
+      const gap = 8 * sc;
+      const bx = Math.floor((w - (bw * 2 + gap)) / 2);
+      btn('YES', bx, qy + 24 * sc, bw, bh, TUT_YES, tut.sel === 0);
+      btn('NO (SKIP)', bx + bw + gap, qy + 24 * sc, bw, bh, TUT_NO, tut.sel === 1);
+      const hint = touch ? 'TAP A BUTTON' : 'Y / N  OR  A D THEN ENTER';
+      drawText(g, hint, Math.floor((w - textWidth(hint, 1)) / 2), qy + qh - 9 * sc, PAL.textDim, 1, sh);
+    } else {
+      const by = boxY + boxH - btnH - 3 * sc;
+      const last = tut.page >= tut.pages.length - 1;
+      const bw = 60 * sc;
+      btn('BACK', pad, by, bw, btnH, TUT_BACK, tut.page > 0);
+      btn('SKIP ALL', Math.floor((w - bw) / 2), by, bw, btnH, TUT_SKIP, true);
+      btn(last ? 'DONE' : 'NEXT', w - pad - bw, by, bw, btnH, TUT_NEXT, true);
+    }
   }
 
   render(g: CanvasRenderingContext2D, w: number, h: number, state: SimState, touch: boolean, reduced: boolean): void {

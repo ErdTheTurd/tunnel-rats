@@ -34,7 +34,7 @@ async function boot(o) {
     console.log('PAGEERROR', e.message);
     fails++;
   });
-  await pg.goto(url);
+  await pg.goto(url + '?notut');
   await wait(pg, 500);
   return pg;
 }

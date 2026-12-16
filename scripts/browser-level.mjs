@@ -27,7 +27,7 @@ for (const [tag, opts] of sizes) {
   const page = await ctx.newPage();
   const errs = [];
   page.on('pageerror', (e) => errs.push(e.message));
-  await page.goto(url);
+  await page.goto(url + '?notut');
   await page.waitForTimeout(600);
   const shot = (n) => page.screenshot({ path: join(outDir, `level-${n}-${tag}.png`) });
   const run = (fn, arg) => page.evaluate(fn, arg);

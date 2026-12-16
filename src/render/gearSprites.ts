@@ -86,6 +86,26 @@ function mapIcon(c: Canvas): void {
   line(c, 12, 11, 10, 12, 'z');
 }
 
+/** A worn olive-drab field manual: cloth cover, a paper label, a torn corner and the edge of the pages. */
+function manual(c: Canvas): void {
+  c.rect(3, 2, 12, 14, 'p');
+  c.rect(3, 2, 12, 3, 'P');
+  c.rect(3, 2, 4, 14, 'V');
+  c.rect(4, 3, 4, 13, 'p');
+  c.rect(12, 3, 14, 14, 'u');
+  c.rect(11, 4, 11, 13, 'j');
+  c.rect(6, 5, 10, 8, 'u');
+  for (const y of [6, 7]) c.rect(7, y, 9, y, 'i');
+  c.set(8, 10, 'z');
+  c.set(9, 10, 'z');
+  c.rect(6, 12, 10, 12, 'p');
+  c.set(14, 15, '.');
+  c.set(13, 15, '.');
+  c.set(14, 14, 'j');
+  c.set(3, 8, 'p');
+  c.set(3, 9, 'p');
+}
+
 function charcoal(c: Canvas): void {
   line(c, 3, 13, 12, 3, 'i');
   line(c, 4, 13, 13, 3, 'i');
@@ -254,6 +274,7 @@ export const GEAR_ART: Partial<Record<ItemKind, Bitmap>> = {
   wire: icon(wire),
   brace: icon(brace),
   kit: icon(kit),
+  manual: icon(manual),
 };
 
 export const GEAR_WORLD_W: Partial<Record<ItemKind, number>> = {
@@ -275,6 +296,7 @@ export const GEAR_WORLD_W: Partial<Record<ItemKind, number>> = {
   wire: 0.13,
   brace: 0.15,
   kit: 0.16,
+  manual: 0.16,
 };
 
 /**
