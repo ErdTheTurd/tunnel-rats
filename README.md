@@ -226,8 +226,14 @@ Every briefing line (40 clips across the ten missions) is voiced offline. Genera
 - Maps: found in desks (partly filled), crafted from 4 parchment (fills as you walk) and
   combined in the CRAFT page. Hold N to read. A grease pencil (charcoal) lets you pencil marks;
   they stay on that sheet. Maps are per player and not synced.
-- CRAFT page recipes: ladder, canteen, bucket, fill, torch, bandage, map, combine maps, brush
-  repair, shovel brace, trap disarm kit.
+- CRAFT page: 41 recipes, scrolling, all listed in the field manual. Everything that can be found
+  can also be made (except the mission papers and paper scraps). Raw parts convert into each other at a
+  loss, so making is dearer than finding: rope from vine, sticks from bamboo, scrap into wire, tin casing,
+  blades and keys, powder from matches, glass from scrap and fuel. Long chains: a shovel is a steel blade
+  (3 scrap + a grease pencil) + a haft (2 sticks + cloth) + rope; a flashlight is a tin casing + battery +
+  glass + 2 wire. Scrap and rope lie about; blades, casings, powder and glass are scarce. Bulbs and
+  flashlights fit the torch at once, so they are made but never carried.
+- `?notut` in the URL skips the general's tutorial prompt (used by the browser tests).
 - Co-op sync (same channel, same 15 Hz budget): wet tiles (`w`), shafts and ladders (`u`), dug
   generic walls (`g`), plus the existing pickups.
 

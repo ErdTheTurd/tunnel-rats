@@ -253,7 +253,7 @@ export const ITEM_ART: Record<ItemKind, Bitmap> = {
   ledger: icon(ledger),
   shovel: icon(shovelIcon),
   brush: icon((c) => brushIcon(c, 0)),
-  ...(GEAR_ART as Record<'bulb' | 'lamp' | 'canteen' | 'bucket' | 'map' | 'charcoal' | 'ladder' | 'torch' | 'parchment' | 'bamboo' | 'vine' | 'cloth' | 'stick' | 'fuel' | 'bristles' | 'wire' | 'brace' | 'kit' | 'manual', Bitmap>),
+  ...(GEAR_ART as Record<'bulb' | 'lamp' | 'canteen' | 'bucket' | 'map' | 'charcoal' | 'ladder' | 'torch' | 'parchment' | 'bamboo' | 'vine' | 'cloth' | 'stick' | 'fuel' | 'bristles' | 'wire' | 'brace' | 'kit' | 'manual' | 'scrap' | 'glass' | 'powder' | 'casing' | 'blade' | 'haft' | 'rope' | 'medkit', Bitmap>),
 };
 
 /** How wide each item lies on the floor, in world units. */
@@ -277,7 +277,7 @@ export const ITEM_WORLD_W: Record<ItemKind, number> = {
   ledger: 0.18,
   shovel: 0.3,
   brush: 0.17,
-  ...(GEAR_WORLD_W as Record<'bulb' | 'lamp' | 'canteen' | 'bucket' | 'map' | 'charcoal' | 'ladder' | 'torch' | 'parchment' | 'bamboo' | 'vine' | 'cloth' | 'stick' | 'fuel' | 'bristles' | 'wire' | 'brace' | 'kit' | 'manual', number>),
+  ...(GEAR_WORLD_W as Record<'bulb' | 'lamp' | 'canteen' | 'bucket' | 'map' | 'charcoal' | 'ladder' | 'torch' | 'parchment' | 'bamboo' | 'vine' | 'cloth' | 'stick' | 'fuel' | 'bristles' | 'wire' | 'brace' | 'kit' | 'manual' | 'scrap' | 'glass' | 'powder' | 'casing' | 'blade' | 'haft' | 'rope' | 'medkit', number>),
 };
 
 // ---------------------------------------------------------------- furnishings

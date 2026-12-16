@@ -96,6 +96,7 @@ try {
   // Each player answers the tutorial prompt on their own; nobody waits for anybody.
   for (const p of [host, guest]) await p.waitForFunction(() => window.__tunnelRats.getMode() === 'tutorial', null, { timeout: 15000 });
   check('tutorial: both are asked after the start', true);
+  await host.waitForTimeout(700);
   await host.keyboard.press('KeyN');
   await host.waitForTimeout(500);
   const [hm, gm] = [await state(host), await state(guest)];

@@ -180,6 +180,36 @@ check('the three drills differ', new Set(Object.values(texts)).size === 3, texts
   await page.keyboard.press('KeyH');
   await page.waitForTimeout(400);
   await shot(page, 'book-3-controls-panel');
+  await page.evaluate(() => { window.__tunnelRats.sim().card = false; });
+  // the long chains: parts in the pack, the flashlight and shovel selected on the craft page, then the book
+  await page.evaluate(() => {
+    const t = window.__tunnelRats;
+    const s = t.sim();
+    for (const [k, n] of [['scrap', 5], ['wire', 3], ['glass', 1], ['battery', 1], ['casing', 1], ['blade', 1], ['haft', 1], ['rope', 2], ['stick', 3], ['cloth', 2]]) t.grant(k, n);
+  });
+  const idx = await page.evaluate(() => ({ lamp: window.__tunnelRats.recipeIndex('flashlight'), shovel: window.__tunnelRats.recipeIndex('shovel') }));
+  check('craft: the long recipes are in the table', idx.lamp > 0 && idx.shovel > 0, idx);
+  await page.evaluate((i) => {
+    const s = window.__tunnelRats.sim();
+    s.invOpen = true;
+    s.packTab = 1;
+    s.craftSel = i;
+    s.message = null;
+    s.messageT = 0;
+  }, idx.lamp);
+  await page.waitForTimeout(400);
+  await shot(page, 'craft-1-flashlight-recipe');
+  await page.evaluate((i) => { window.__tunnelRats.sim().craftSel = i; }, idx.shovel);
+  await page.waitForTimeout(300);
+  await shot(page, 'craft-2-shovel-recipe');
+  await page.evaluate((i) => {
+    const s = window.__tunnelRats.sim();
+    s.invOpen = false;
+    s.bookOpen = true;
+    s.bookPage = Math.floor(i / 8);
+  }, idx.lamp);
+  await page.waitForTimeout(400);
+  await shot(page, 'craft-3-book-long-chains');
   await page.close();
 }
 check('no page errors', errors.length === 0, errors);

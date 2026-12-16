@@ -1,3 +1,4 @@
+import { RECIPES } from './game/craft';
 import { Sfx } from './audio/sfx';
 import { DT, MAX_FRAME_DT, TICK_HZ } from './game/constants';
 import {
@@ -250,6 +251,8 @@ declare global {
       getRenderSize: () => { w: number; h: number; scale: number };
       /** Test helper: put an item (or a found map) in the pack. */
       grant: (kind: string, n: number) => void;
+      /** Test helper: where a recipe sits in the crafting table, or -1. */
+      recipeIndex: (id: string) => number;
       /** Test helper: start a mission and place the player. */
       pose: (x: number, y: number, angle: number) => void;
       /** Test/preview helper: place near tripwire looking at it. */
@@ -276,6 +279,7 @@ window.__tunnelRats = {
   grant: (kind, n) => {
     for (let i = 0; i < n; i++) grantItem(sim, kind as ItemKind, 1, 77 + i, { push: () => {}, say: () => {} });
   },
+  recipeIndex: (id) => RECIPES.findIndex((r) => r.id === id),
   sim: () => sim,
   peersOnScreen: () => Object.fromEntries(renderer.peerPx),
   prompt: () => doorPrompt(sim),

@@ -186,7 +186,7 @@ for (const enemies of [true, false]) for (const layout of ['normal', 'twisted'])
   check('book: the world holds still while it is open', g.player.x === px);
   tick(g, 1, { menuNav: 1 });
   check('book: A D turn the page', g.bookPage === 1);
-  tick(g, 1, { menuNav: 1 });
+  for (let i = 0; i < sim.bookSpreads() + 2; i++) tick(g, 1, { menuNav: 1 });
   check('book: it stops at the last page', g.bookPage === sim.bookSpreads() - 1);
   tick(g, 1, { menuPick: sim.BOOK_PREV });
   check('book: the prev button goes back', g.bookPage === sim.bookSpreads() - 2);

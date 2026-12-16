@@ -328,7 +328,15 @@ export type ItemKind =
   | 'wire'
   | 'brace'
   | 'kit'
-  | 'manual';
+  | 'manual'
+  | 'scrap'
+  | 'glass'
+  | 'powder'
+  | 'casing'
+  | 'blade'
+  | 'haft'
+  | 'rope'
+  | 'medkit';
 
 /** A thing lying on the floor that E picks up. */
 export interface PickupItem {

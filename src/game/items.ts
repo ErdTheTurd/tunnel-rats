@@ -22,6 +22,7 @@ export const MATCH_SECONDS = 40;
 export const BATTERY_SECONDS = 150;
 export const TORCH_SECONDS = 90;
 export const BANDAGE_HEAL = 0.4;
+export const MEDKIT_HEAL = 0.8;
 export const AMMO_PER_BOX = 4;
 export const AMMO_CAP = 12;
 export const PICKUP_REACH = 1.0;
@@ -63,14 +64,22 @@ export const ITEM_DEFS: Record<ItemKind, ItemDef> = {
   codebook: { name: 'CODEBOOK', desc: 'TAKE TO EXIT', max: 1, noun: 'CODEBOOK', mission: true },
   camera: { name: 'CAMERA', desc: 'TAKE TO EXIT', max: 1, noun: 'CAMERA', mission: true },
   mapcase: { name: 'MAP CASE', desc: 'TAKE TO EXIT', max: 1, noun: 'MAP CASE', mission: true },
+  scrap: { name: 'SCRAP METAL', desc: 'TIN, SHELL FRAGMENTS. CRAFTING', max: 8, noun: 'SCRAP' },
+  glass: { name: 'GLASS', desc: 'SHARDS. CRAFTING', max: 4, noun: 'GLASS' },
+  powder: { name: 'BLACK POWDER', desc: 'FROM DUDS. CRAFTING', max: 4, noun: 'POWDER' },
+  casing: { name: 'TIN CASING', desc: 'A ROLLED TUBE. CRAFTING', max: 2, noun: 'CASING' },
+  blade: { name: 'STEEL BLADE', desc: 'FOR A SHOVEL OR KNIFE', max: 2, noun: 'BLADE' },
+  haft: { name: 'HAFT', desc: 'A SHAPED HANDLE. CRAFTING', max: 2, noun: 'HAFT' },
+  rope: { name: 'ROPE', desc: 'TWISTED VINE. BINDING', max: 4, noun: 'ROPE' },
+  medkit: { name: 'MEDKIT', desc: 'RESTORES MOST HEALTH', use: 'heal', verb: 'USE', max: 2, noun: 'MEDKIT' },
   manual: { name: 'FIELD MANUAL', desc: 'EVERY RECIPE. B READS IT', use: 'book', verb: 'READ', max: 1, noun: 'FIELD MANUAL' },
   ledger: { name: 'HOSPITAL LEDGER', desc: 'TAKE TO EXIT', max: 1, noun: 'PAPERS', mission: true },
 };
 
 /** Pack order: tools first, then supplies, then the mission's own papers. */
 export const ITEM_ORDER: ItemKind[] = [
-  'knife', 'shovel', 'brush', 'cutters', 'bar', 'key', 'brasskey', 'manual', 'map', 'charcoal', 'canteen', 'bucket', 'ladder', 'kit', 'brace', 'note', 'charge', 'bandage', 'ammo', 'battery', 'matches', 'torch',
-  'parchment', 'bamboo', 'vine', 'cloth', 'stick', 'fuel', 'bristles', 'wire',
+  'knife', 'shovel', 'brush', 'cutters', 'bar', 'key', 'brasskey', 'manual', 'map', 'charcoal', 'canteen', 'bucket', 'ladder', 'kit', 'brace', 'note', 'charge', 'medkit', 'bandage', 'ammo', 'battery', 'matches', 'torch',
+  'parchment', 'bamboo', 'vine', 'rope', 'cloth', 'stick', 'fuel', 'bristles', 'wire', 'scrap', 'glass', 'powder', 'casing', 'blade', 'haft',
   'intel', 'tags', 'codebook', 'camera', 'mapcase', 'ledger',
 ];
 
@@ -136,6 +145,14 @@ const PICKUP_LINES: Record<ItemKind, string> = {
   mapcase: 'GOT MAP CASE.',
   ledger: 'GOT LEDGER.',
   manual: 'GOT FIELD MANUAL. B READS IT.',
+  scrap: 'GOT SCRAP METAL.',
+  glass: 'GOT GLASS.',
+  powder: 'GOT BLACK POWDER.',
+  casing: 'GOT TIN CASING.',
+  blade: 'GOT STEEL BLADE.',
+  haft: 'GOT HAFT.',
+  rope: 'GOT ROPE.',
+  medkit: 'GOT MEDKIT.',
   bulb: 'FITTED BULB.',
   lamp: 'FITTED FLASHLIGHT.',
   canteen: 'GOT CANTEEN.',
@@ -246,9 +263,9 @@ export function useItem(state: SimState, kind: ItemKind, hooks: ItemHooks): bool
         return false;
       }
       take(p, kind);
-      p.health = Math.min(1, p.health + BANDAGE_HEAL);
+      p.health = Math.min(1, p.health + (kind === 'medkit' ? MEDKIT_HEAL : BANDAGE_HEAL));
       p.poisonT = 0;
-      hooks.say('BANDAGE USED.', 2.4);
+      hooks.say(kind === 'medkit' ? 'MEDKIT USED.' : 'BANDAGE USED.', 2.4);
       break;
     case 'load': {
       if (p.ammo >= AMMO_CAP) {
