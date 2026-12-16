@@ -1,5 +1,19 @@
 import { count, take } from './items';
 import { SIGN_TEXT, addItem } from './extras';
+import {
+  CEIL_DIG_TIME,
+  GEN_DIG,
+  GEN_DIG_TIME,
+  HARD_DIG_TIME,
+  canShaft,
+  cellOf,
+  ceilingAbove,
+  diggable,
+  ensureDig,
+  openShaft,
+  tapWall,
+  wallAhead,
+} from './terrain';
 import type { Dig, Peer, Sign, SimEvent, SimState, TunnelMap } from './types';
 
 export const DIG_TIME = { wall: 4.5, cavein: 6, buried: 2.2 } as const;
@@ -19,7 +33,7 @@ export interface ToolHooks {
 }
 
 export interface WorkTarget {
-  kind: 'dig' | 'brush' | 'revive';
+  kind: 'dig' | 'brush' | 'revive' | 'ceil';
   id: number;
   peer?: Peer;
   x: number;
@@ -83,7 +97,49 @@ export function workTarget(state: SimState): WorkTarget | null {
       best = { kind: 'brush', id: s.id, x: s.x, y: s.y, have: count(p, 'brush') > 0, sign: s };
     }
   }
-  return best;
+  if (best) return best;
+  const have = count(p, 'shovel') > 0;
+  const up = ceilingAbove(state);
+  if (up) {
+    if (!canShaft(state, up.x, up.y)) return null;
+    return { kind: 'ceil', id: cellOf(map, up.x, up.y), x: up.x + 0.5, y: up.y + 0.5, have };
+  }
+  const w = wallAhead(state);
+  if (w && diggable(map, w.x, w.y)) {
+    const d = ensureDig(map, w.x, w.y);
+    if (d.done) return null;
+    return { kind: 'dig', id: d.id, x: w.x + 0.5, y: w.y + 0.5, have, dig: d };
+  }
+  return null;
+}
+
+const ceilWork = new WeakMap<TunnelMap, Map<number, number>>();
+function ceilProgress(m: TunnelMap): Map<number, number> {
+  let c = ceilWork.get(m);
+  if (!c) {
+    c = new Map();
+    ceilWork.set(m, c);
+  }
+  return c;
+}
+
+/** Seconds a dig takes: loose clay is quick, an unmarked wall is slow, hard clay slower; a brace helps. */
+export function digTime(state: SimState, d: Dig): number {
+  const base = d.id >= GEN_DIG ? (state.map.hard[cellOf(state.map, d.x, d.y)] ? HARD_DIG_TIME : GEN_DIG_TIME) : DIG_TIME[d.kind];
+  return base * (state.player.braced ? 0.7 : 1);
+}
+
+/** Hard clay that has not been wetted: the shovel only skids. */
+export function digBlocked(state: SimState, d: Dig): boolean {
+  const m = state.map;
+  const i = cellOf(m, d.x, d.y);
+  return d.id >= GEN_DIG && m.hard[i] === 1 && !(m.wet[i]! & 1);
+}
+
+export function ceilBlocked(state: SimState, x: number, y: number): boolean {
+  const m = state.map;
+  const i = cellOf(m, x, y);
+  return m.hardCeil[i] === 1 && !(m.wet[i]! & 2);
 }
 
 /** The line on the prompt plate for the job in front of you. */
@@ -92,7 +148,15 @@ export function workPrompt(state: SimState): { key: string; text: string } | nul
   if (!t) return null;
   if (t.kind === 'revive') return { key: 'HOLD E', text: `REVIVE ${t.peer!.name}` };
   if (t.kind === 'brush') return t.have ? { key: 'HOLD E', text: 'BRUSH SIGN' } : { key: 'E', text: 'CAKED IN DIRT. NEED BRUSH' };
+  if (t.kind === 'ceil') {
+    if (!t.have) return { key: 'E', text: 'NEED SHOVEL TO DIG UP' };
+    return ceilBlocked(state, Math.floor(t.x), Math.floor(t.y)) ? { key: 'T', text: 'HARD CEILING. POUR WATER' } : { key: 'HOLD E', text: 'DIG UP' };
+  }
   const d = t.dig!;
+  if (d.id >= GEN_DIG) {
+    if (!t.have) return { key: 'E', text: 'WALL. NEED SHOVEL' };
+    return digBlocked(state, d) ? { key: 'T', text: 'HARD CLAY. POUR WATER' } : { key: 'HOLD E', text: 'DIG WALL' };
+  }
   if (!t.have) return { key: 'E', text: d.kind === 'cavein' ? 'CAVE-IN. NEED SHOVEL' : d.kind === 'buried' ? 'MOUND. NEED SHOVEL' : 'LOOSE CLAY. NEED SHOVEL' };
   return { key: 'HOLD E', text: d.kind === 'buried' ? 'DIG MOUND' : d.kind === 'cavein' ? 'DIG OUT CAVE-IN' : 'DIG LOOSE CLAY' };
 }
@@ -101,6 +165,7 @@ export function workPrompt(state: SimState): { key: string; text: string } | nul
 export function workPress(state: SimState, h: ToolHooks): boolean {
   const t = workTarget(state);
   if (!t) return false;
+  if (t.kind === 'dig' && t.dig!.id >= GEN_DIG && tapWall(state, h)) return true;
   if (!t.have) {
     h.say(workPrompt(state)!.text + '.', 2.6);
     h.push({ type: 'probe', found: false });
@@ -160,7 +225,8 @@ export function openDig(map: TunnelMap, d: Dig): void {
 
 function finishDig(state: SimState, d: Dig, h: ToolHooks): void {
   openDig(state.map, d);
-  if (d.kind === 'buried') h.say('SOMETHING UNDER THE DIRT.', 3);
+  if (d.id >= GEN_DIG && state.map.secrets[cellOf(state.map, d.x, d.y)]) h.say('THROUGH. IT WAS HOLLOW.', 3.4);
+  else if (d.kind === 'buried') h.say('SOMETHING UNDER THE DIRT.', 3);
   else h.say(d.kind === 'cavein' ? 'CAVE-IN CLEARED.' : 'THROUGH.', 3);
   h.push({ type: 'dig', kind: d.kind, done: true });
   h.noise(d.x + 0.5, d.y + 0.5, DIG_NOISE[d.kind] + 1);
@@ -182,6 +248,36 @@ export function updateWork(state: SimState, held: boolean, dt: number, h: ToolHo
   if (!p.work || p.work.kind !== t.kind || p.work.id !== t.id) p.work = { kind: t.kind, id: t.id, t: 0 };
   const before = p.work.t;
   p.work.t += dt;
+  const quiet = p.braced ? 0.6 : 1;
+  if (t.kind === 'ceil') {
+    const cx = Math.floor(t.x);
+    const cy = Math.floor(t.y);
+    const stroke = Math.floor(p.work.t / DIG_STROKE) !== Math.floor(before / DIG_STROKE);
+    if (ceilBlocked(state, cx, cy)) {
+      if (stroke || before === 0) {
+        h.push({ type: 'tap', hollow: false });
+        h.say('HARD LATERITE. WET IT FIRST.', 2.4);
+      }
+      return true;
+    }
+    const prog = ceilProgress(state.map);
+    const need = CEIL_DIG_TIME * (p.braced ? 0.7 : 1);
+    const got = (prog.get(t.id) ?? 0) + dt;
+    prog.set(t.id, got);
+    if (stroke) {
+      h.push({ type: 'dig', kind: 'wall', done: false });
+      h.noise(p.x, p.y, DIG_NOISE.wall * quiet);
+    }
+    if (got >= need) {
+      prog.delete(t.id);
+      openShaft(state.map, cx, cy, false);
+      h.push({ type: 'dig', kind: 'wall', done: true });
+      h.say('THROUGH. DAYLIGHT ABOVE.', 3.4);
+      h.noise(p.x, p.y, DIG_NOISE.wall + 1);
+      p.work = null;
+    }
+    return true;
+  }
   if (t.kind === 'revive') {
     const q = t.peer!;
     q.revive = Math.min(1, q.revive + dt / 3);
@@ -194,12 +290,22 @@ export function updateWork(state: SimState, held: boolean, dt: number, h: ToolHo
   }
   if (t.kind === 'dig') {
     const d = t.dig!;
-    d.progress = Math.min(1, d.progress + dt / DIG_TIME[d.kind]);
+    const stroke = Math.floor(p.work.t / DIG_STROKE) !== Math.floor(before / DIG_STROKE);
+    if (digBlocked(state, d)) {
+      d.hitT += dt;
+      if (stroke || before === 0) {
+        d.hitT = 0;
+        h.push({ type: 'tap', hollow: false });
+        h.say('HARD CLAY. WET IT FIRST.', 2.4);
+      }
+      return true;
+    }
+    d.progress = Math.min(1, d.progress + dt / digTime(state, d));
     d.hitT += dt;
-    if (Math.floor(p.work.t / DIG_STROKE) !== Math.floor(before / DIG_STROKE)) {
+    if (stroke) {
       d.hitT = 0;
       h.push({ type: 'dig', kind: d.kind, done: false });
-      h.noise(p.x, p.y, DIG_NOISE[d.kind]);
+      h.noise(p.x, p.y, DIG_NOISE[d.kind] * quiet);
     }
     if (d.progress >= 1) {
       finishDig(state, d, h);
@@ -237,7 +343,8 @@ export function brushPips(state: SimState): number {
 export function probe(state: SimState, h: ToolHooks): boolean {
   const p = state.player;
   const tool = (p.knifeOut && count(p, 'knife') > 0) || (p.shovelOut && count(p, 'shovel') > 0);
-  if (!tool || state.mode !== 'playing') return false;
+  if (state.mode !== 'playing') return false;
+  if (!tool) return tapWall(state, h);
   for (const t of state.map.traps) {
     if (t.kind !== 'punji' || !t.armed || t.noticed) continue;
     const d = Math.hypot(t.x - p.x, t.y - p.y);
@@ -247,6 +354,7 @@ export function probe(state: SimState, h: ToolHooks): boolean {
     h.say('HOLLOW. PIT UNDER THE LEAVES.', 3.4);
     return true;
   }
+  if (tapWall(state, h)) return true;
   h.push({ type: 'probe', found: false });
   h.say('SOLID.', 1.4);
   return true;
@@ -255,8 +363,10 @@ export function probe(state: SimState, h: ToolHooks): boolean {
 /** How far through the current dig or brush job the player is, 0..1. */
 export function workProgress(state: SimState): number {
   const t = workTarget(state);
-  if (!t || !state.player.work) return 0;
+  const p = state.player;
+  if (!t || !p.work) return 0;
   if (t.kind === 'revive') return t.peer!.revive;
+  if (t.kind === 'ceil') return Math.min(1, (ceilProgress(state.map).get(t.id) ?? 0) / (CEIL_DIG_TIME * (p.braced ? 0.7 : 1)));
   if (t.kind === 'dig') return t.dig!.progress;
   return 1 - t.sign!.dirt;
 }

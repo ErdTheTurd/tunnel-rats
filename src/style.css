@@ -329,3 +329,16 @@ body[data-mode='playing'] #audio-ui {
     top: 36%;
   }
 }
+.coop-switches {
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.coop-switch {
+  padding: 5px 7px;
+  letter-spacing: 0.04em;
+}
+.coop-switch.coop-on {
+  background: #4a3a22;
+  border-color: #c4a35a;
+  color: #f2d68a;
+}

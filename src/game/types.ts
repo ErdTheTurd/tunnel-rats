@@ -105,6 +105,14 @@ export type SimEvent =
   | { type: 'flashlight_toggle'; on: boolean }
   | { type: 'dig'; kind: DigKind; done: boolean }
   | { type: 'brush'; done: boolean }
+  | { type: 'tap'; hollow: boolean }
+  | { type: 'pour' }
+  | { type: 'fill' }
+  | { type: 'craft' }
+  | { type: 'climb'; stage: 'up' | 'top' | 'down' }
+  | { type: 'mark' }
+  | { type: 'unfold' }
+  | { type: 'fit' }
   | { type: 'brush_break' }
   | { type: 'probe'; found: boolean }
   | { type: 'pit_fall'; stage: 'drop' | 'land' }
@@ -298,7 +306,25 @@ export type ItemKind =
   | 'brasskey'
   | 'note'
   | 'shovel'
-  | 'brush';
+  | 'brush'
+  | 'bulb'
+  | 'lamp'
+  | 'canteen'
+  | 'bucket'
+  | 'map'
+  | 'charcoal'
+  | 'ladder'
+  | 'torch'
+  | 'parchment'
+  | 'bamboo'
+  | 'vine'
+  | 'cloth'
+  | 'stick'
+  | 'fuel'
+  | 'bristles'
+  | 'wire'
+  | 'brace'
+  | 'kit';
 
 /** A thing lying on the floor that E picks up. */
 export interface PickupItem {
@@ -513,6 +539,55 @@ export interface ListenPoint {
 
 export type DigKind = 'wall' | 'cavein' | 'buried';
 
+/** Layout switch: the plain tunnels, or tunnels that link up in ways the plan does not allow. */
+export type LayoutMode = 'normal' | 'twisted';
+
+/** The two choices on the mission screen. In co-op the host's choices apply to the whole room. */
+export interface GameOptions {
+  layout: LayoutMode;
+  enemies: boolean;
+}
+
+/** A turn of the plane by a multiple of a quarter turn, then a shift: how a portal maps one cell onto another. */
+export interface Xform {
+  a: number;
+  b: number;
+  c: number;
+  d: number;
+  tx: number;
+  ty: number;
+}
+
+/** A dead-end wall that is really the mouth of another tunnel. Walking or looking into it continues there. */
+export interface Portal {
+  /** The wall cell that stands for the far corridor. */
+  x: number;
+  y: number;
+  /** Maps this cell's space onto the open cell it shows. */
+  t: Xform;
+  /** Angle added to the heading on crossing. */
+  turn: number;
+}
+
+/** A hole dug up through the ceiling to the surface. */
+export interface Shaft {
+  x: number;
+  y: number;
+  ladder: boolean;
+}
+
+export type MarkKind = 'sign' | 'dead' | 'fork' | 'trap' | 'water' | 'exit' | 'aid' | 'door';
+
+/** A map held in the pack: what has been charted per level, and the marks pencilled over it. */
+export interface MapSheet {
+  id: number;
+  /** One byte per cell per level, 1 where the sheet shows that ground. */
+  cover: Uint8Array[];
+  marks: { level: number; x: number; y: number; kind: MarkKind }[];
+  /** A sheet you made fills in as you walk. A found one is as it was drawn. */
+  live: boolean;
+}
+
 /** Something the shovel works on: loose clay in a wall, a cave-in, or a mound with a find under it. */
 export interface Dig {
   id: number;
@@ -574,6 +649,21 @@ export interface TunnelMap {
   digs: Dig[];
   /** Painted markers on the tunnel walls, caked in dirt until brushed. */
   signs: Sign[];
+  /** Hard clay or laterite: 1 where the shovel needs the clay wet. Per cell (walls) */
+  hard: Uint8Array;
+  /** Ceiling above the cell is hard laterite. */
+  hardCeil: Uint8Array;
+  /** Soaked: bit 1 for the wall or floor, bit 2 for the ceiling. */
+  wet: Uint8Array;
+  /** Cells wetted in the order it happened, for co-op. */
+  wetLog: number[];
+  /** Wall cells that sound hollow: a side passage or a chamber behind. */
+  secrets: Uint8Array;
+  /** Holes up to the surface. */
+  shafts: Shaft[];
+  /** Index into portals per cell, or -1. */
+  portalAt: Int16Array;
+  portals: Portal[];
 }
 
 export interface PlayerState {
@@ -623,7 +713,7 @@ export interface PlayerState {
   /** Signs the carried brush has cleaned; it snaps at three. */
   brushUses: number;
   /** What the player is working at with E held, and for how long. */
-  work: { kind: 'dig' | 'brush' | 'revive'; id: number; t: number } | null;
+  work: { kind: 'dig' | 'brush' | 'revive' | 'ceil'; id: number; t: number } | null;
   /** Seconds since the brush snapped, for the hand animation. */
   brushBreakT: number;
   /** Moving slowly enough to feel the ground. */
@@ -635,6 +725,24 @@ export interface PlayerState {
   reviveT: number;
   /** Seconds spent downed, in co-op. */
   downedT: number;
+  /** Extra light fitted: each bulb is one step, a lamp two. */
+  lightLevel: number;
+  /** Water carried, in pours. */
+  water: number;
+  /** Seconds into a climb up a ladder. */
+  climbT: number;
+  /** 1 climbing up, -1 coming back down, 0 on foot. */
+  climbDir: 0 | 1 | -1;
+  /** The shovel has a brace on it: it will not break and digs a little faster. */
+  braced: boolean;
+  /** Maps carried. */
+  sheets: MapSheet[];
+  /** Cells seen so far, per level, one byte each. */
+  seen: Uint8Array[];
+  /** Seconds into a pour. */
+  pourT: number;
+  /** Seconds the last tap on a wall rang. */
+  tapT: number;
 }
 
 /** Another crawler in a co-op run: where they are and what their torch is doing. */
@@ -718,6 +826,17 @@ export interface SimState {
   roomId: string;
   roomT: number;
   invSel: number;
+  options: GameOptions;
+  /** Pack page: 0 gear, 1 crafting. */
+  packTab: 0 | 1;
+  craftSel: number;
+  /** A map is held up to read and mark. */
+  mapOpen: boolean;
+  mapSel: number;
+  mapLevel: number;
+  markSel: number;
+  /** A pour asked for from the pack, done once it closes. */
+  pourQ: boolean;
 }
 
 export interface InputFrame {
@@ -741,6 +860,12 @@ export interface InputFrame {
   inventoryPressed?: boolean;
   /** Pack open: step the selection (-1 / +1, accumulated). */
   menuNav?: number;
+  /** Pour water from the canteen or bucket (T). */
+  pourPressed?: boolean;
+  /** Hold the map up, or put it away (N). */
+  mapPressed?: boolean;
+  /** Pack open: switch page (-1 / +1). */
+  menuTab?: number;
   /** Pack open: select and use this slot (touch). */
   menuPick?: number;
   jumpPressed?: boolean;

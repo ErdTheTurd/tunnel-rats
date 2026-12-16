@@ -287,6 +287,42 @@ export class Sfx {
           this.tone(1250, 0.03, 'square', 0.04, 900);
           this.noise(0.03, 0.04, 3000);
           break;
+        case 'tap':
+          if (e.hollow) {
+            this.tone(150, 0.32, 'sine', 0.12, 105);
+            this.noise(0.05, 0.05, 500);
+          } else {
+            this.tone(210, 0.07, 'square', 0.05, 160);
+            this.noise(0.05, 0.1, 900);
+          }
+          break;
+        case 'pour':
+          this.noise(0.9, 0.07, 2600);
+          this.tone(520, 0.5, 'sine', 0.025, 340);
+          break;
+        case 'fill':
+          this.noise(0.7, 0.06, 2200);
+          this.tone(300, 0.6, 'sine', 0.03, 620);
+          break;
+        case 'craft':
+          this.noise(0.06, 0.1, 1800);
+          this.tone(330, 0.08, 'square', 0.04, 300);
+          this.tone(440, 0.1, 'square', 0.04, 420);
+          break;
+        case 'climb':
+          this.noise(0.12, 0.08, 700);
+          if (e.stage === 'top') this.tone(660, 0.5, 'sine', 0.05, 880);
+          break;
+        case 'mark':
+          this.noise(0.12, 0.07, 3200);
+          break;
+        case 'unfold':
+          this.noise(0.25, 0.08, 4200);
+          break;
+        case 'fit':
+          this.tone(900, 0.06, 'square', 0.04, 1100);
+          this.noise(0.04, 0.06, 2400);
+          break;
         case 'dig':
           this.dig(e.done);
           break;

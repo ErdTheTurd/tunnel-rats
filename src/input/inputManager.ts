@@ -25,6 +25,9 @@ export class InputManager {
   private mutePressed = false;
   private meleePressed = false;
   private shovePressed = false;
+  private pourPressed = false;
+  private mapPressed = false;
+  private menuTab = 0;
   private inventoryPressed = false;
   private controlsPressed = false;
   private pausePressed = false;
@@ -237,12 +240,16 @@ export class InputManager {
     if (isKey(e.code, 'pause')) this.pausePressed = true;
     if (isKey(e.code, 'cancel') && this.benchOpen) this.cancelPressed = true;
     if (isKey(e.code, 'pack')) this.inventoryPressed = true;
+    if (isKey(e.code, 'map')) this.mapPressed = true;
     if (this.packOpen) {
       const nav = this.packNav(e.code);
       if (nav) this.menuNav = nav;
       if (isKey(e.code, 'packUse')) this.interactPressed = true;
+      if (isKey(e.code, 'packTab')) this.menuTab = 1;
+      if (isKey(e.code, 'shove')) this.shovePressed = true;
       return;
     }
+    if (isKey(e.code, 'pour')) this.pourPressed = true;
     if (isKey(e.code, 'light')) this.flashlightPressed = true;
     if (isKey(e.code, 'interact')) this.interactPressed = true;
     if (isKey(e.code, 'melee')) this.meleePressed = true;
@@ -427,6 +434,9 @@ export class InputManager {
       inventoryPressed: this.inventoryPressed,
       menuNav: this.menuNav,
       menuPick: this.menuPick,
+      menuTab: this.menuTab,
+      pourPressed: this.pourPressed,
+      mapPressed: this.mapPressed,
       controlsPressed: this.controlsPressed,
       pausePressed: this.pausePressed,
       pauseSet: this.pauseSet,
@@ -457,6 +467,9 @@ export class InputManager {
     this.inventoryPressed = false;
     this.menuNav = 0;
     this.menuPick = -1;
+    this.menuTab = 0;
+    this.pourPressed = false;
+    this.mapPressed = false;
     this.controlsPressed = false;
     this.pausePressed = false;
     this.pauseSet = false;

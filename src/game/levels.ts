@@ -384,6 +384,14 @@ function buildLevel(level: number, rows: string[], rooms: Room[], low: [number, 
     level,
     digs: [],
     signs: [],
+    hard: new Uint8Array(width * height),
+    hardCeil: new Uint8Array(width * height),
+    wet: new Uint8Array(width * height),
+    wetLog: [],
+    secrets: new Uint8Array(width * height),
+    shafts: [],
+    portalAt: new Int16Array(width * height).fill(-1),
+    portals: [],
   };
   for (const trap of traps) {
     if (trap.kind !== 'flood') continue;

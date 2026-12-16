@@ -1,6 +1,8 @@
 import { seedChains } from './chains';
 import { seedTrapRooms } from './traproom';
 import { seedFurniture } from './furniture';
+import { seedPortals } from './portals';
+import { seedSupplies, seedTerrain } from './terrain';
 import { resetExtraIds, seedDigs, seedExtraEnemies, seedPits, seedSigns, seedTools } from './extras';
 import { PISTOL_AMMO_START } from './constants';
 import { bfsDistances, findPath, makeEnemy } from './levels';
@@ -543,6 +545,20 @@ export function setupMission(state: SimState, id: MissionId, seed: number): Miss
   seedTools(state, salted(0x700f), fromStart, avoid);
   seedSigns(state, salted(0x51c9), fromStart, avoid);
   seedExtraEnemies(state, salted(0xe4e1), fromStart, { level: 0, x: start.x, y: start.y }, 1 + Math.floor(salted(0xe4e2)() * 2));
+
+  // --- terrain, supplies, and the two switches ---
+  seedTerrain(state, salted(0x7e44), fromStart, avoid);
+  seedSupplies(state, salted(0x5b91), fromStart, avoid);
+  if (!state.options.enemies) {
+    const officer = levels.flatMap((m) => m.enemies).find((e) => e.officer);
+    if (officer && ms.carrierId !== null) {
+      const lvl = levels.findIndex((m) => m.enemies.includes(officer));
+      addObject(ms, 'mapcase', lvl, officer.x, officer.y);
+      ms.carrierId = null;
+    }
+    for (const m of levels) m.enemies = [];
+  }
+  if (state.options.layout === 'twisted') seedPortals(state, salted(0x907a), fromStart, avoid);
 
   // --- kit ---
   const p = state.player;

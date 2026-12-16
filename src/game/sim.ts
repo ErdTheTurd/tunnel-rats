@@ -24,15 +24,19 @@ import { mulberry32 } from './rng';
 import { alertEnemies, enemyStereo, updateEnemies, updateEnemiesGuest, type AiHooks } from './ai';
 import { bfsDistances, createLevels } from './levels';
 import { clearanceAt, floorAt, isExit, isSolid, maxStanceAt } from './map';
+import { IDENTITY, applyX, composeX } from './portals';
 import { briefTimeline } from './cutscene';
-import { BATTERY_START, packList, pickupNearest, updateBattery, useItem, count as itemCount, type ItemHooks } from './items';
+import { BATTERY_START, packList, pickupNearest, take as takeItem, updateBattery, useItem, waterCap, count as itemCount, type ItemHooks } from './items';
+import { RECIPES, craft } from './craft';
+import { MARK_KINDS, eraseMark, placeMark, resetSeen, updateSeen } from './maps';
+import { fillAtWell, placeLadder, pour, shaftOverhead, type TerrainHooks } from './terrain';
 import { startMelee, strikeKind, updateMelee, type MeleeHooks } from './melee';
 import { startFurniture } from './furniture';
 import { doorTarget } from './doors';
 import { probe, updateWork, workPress, type ToolHooks } from './tools';
 import { trapRoomInteract, trapRoomPrompt, updateTrapRooms, type TrapRoomHooks } from './traproom';
 import { closeBench, stepBench, type BenchHooks } from './bench';
-import type { Door, Enemy, InputFrame, MissionId, PlayerState, SimEvent, SimState, Trap, TrapKind, TunnelMap } from './types';
+import type { Door, Enemy, GameOptions, InputFrame, Xform, MissionId, PlayerState, SimEvent, SimState, Trap, TrapKind, TunnelMap } from './types';
 
 function freshPlayer(map: TunnelMap): PlayerState {
   return {
@@ -74,6 +78,15 @@ function freshPlayer(map: TunnelMap): PlayerState {
     reviveT: 0,
     downedT: 0,
     creeping: false,
+    lightLevel: 0,
+    water: 0,
+    climbT: 0,
+    climbDir: 0,
+    braced: false,
+    sheets: [],
+    seen: [],
+    pourT: 0,
+    tapT: 0,
   };
 }
 
@@ -120,6 +133,14 @@ export function createSim(reducedMotion = false): SimState {
     roomId: '',
     roomT: 0,
     invSel: 0,
+    options: { layout: 'normal', enemies: true },
+    packTab: 0,
+    craftSel: 0,
+    mapOpen: false,
+    mapSel: 0,
+    mapLevel: 0,
+    markSel: 0,
+    pourQ: false,
   };
 }
 
@@ -165,12 +186,21 @@ export function startMission(state: SimState, opts: StartOptions = {}): void {
   state.roomId = '';
   state.roomT = 0;
   state.invSel = 0;
+  state.packTab = 0;
+  state.craftSel = 0;
+  state.mapOpen = false;
+  state.mapSel = 0;
+  state.mapLevel = 0;
+  state.markSel = 0;
+  resetSeen(state);
   if (opts.mission) setupMission(state, opts.mission, opts.seed ?? 1);
+  if (!opts.mission && !state.options.enemies) for (const m of state.levels) m.enemies = [];
   push(state, { type: 'flashlight_toggle', on: true });
 }
 
 /** A shared run: every client is handed the same mission and seed, so the tunnels come out identical. */
-export function startCoopRun(state: SimState, mission: MissionId, seed: number): void {
+export function startCoopRun(state: SimState, mission: MissionId, seed: number, options?: GameOptions): void {
+  if (options) state.options = { layout: options.layout, enemies: options.enemies };
   startMission(state, { mission, seed });
   state.lastMission = mission;
   state.runSeed = seed;
@@ -347,7 +377,24 @@ export { clearanceAt, maxStanceAt };
 /** True when the body circle overlaps clay or a shut hatch. */
 export function bodyBlocked(map: TunnelMap, x: number, y: number): boolean {
   const r = PLAYER_RADIUS;
-  return isSolid(map, x, y) || isSolid(map, x - r, y) || isSolid(map, x + r, y) || isSolid(map, x, y - r) || isSolid(map, x, y + r);
+  const solid = (px: number, py: number): boolean => isSolid(map, px, py) && !(map.portals.length > 0 && map.portalAt[Math.floor(py) * map.width + Math.floor(px)]! >= 0);
+  return solid(x, y) || solid(x - r, y) || solid(x + r, y) || solid(x, y - r) || solid(x, y + r);
+}
+
+/** Crossing into a portal cell: the player comes out of the tunnel it shows, turned to match. */
+function crossPortal(state: SimState): void {
+  const { player, map } = state;
+  for (let n = 0; n < 2 && map.portals.length; n++) {
+    const pi = map.portalAt[Math.floor(player.y) * map.width + Math.floor(player.x)]!;
+    if (pi < 0) return;
+    const pt = map.portals[pi]!;
+    const [nx, ny] = applyX(pt.t, player.x, player.y);
+    player.x = nx;
+    player.y = ny;
+    player.angle += pt.turn;
+    while (player.angle > Math.PI) player.angle -= Math.PI * 2;
+    while (player.angle < -Math.PI) player.angle += Math.PI * 2;
+  }
 }
 
 /**
@@ -387,6 +434,7 @@ export function tryMove(state: SimState, nx: number, ny: number): void {
       player.y = oy;
     }
   }
+  if (map.portals.length) crossPortal(state);
 }
 
 function dist(ax: number, ay: number, bx: number, by: number): number {
@@ -723,7 +771,10 @@ function disarmNearest(state: SimState): boolean {
       state.trapsDisarmed += 1;
       push(state, { type: 'trap_click' });
       if (trap.kind === 'punji' || itemCount(player, 'cutters') > 0) say(state, 'DISARMED.', 2.8);
-      else {
+      else if (itemCount(player, 'kit') > 0) {
+        takeItem(player, 'kit');
+        say(state, 'DISARMED WITH KIT.', 2.8);
+      } else {
         say(state, 'NO CUTTERS. WIRE RATTLES.', 3.4);
         makeNoise(state, player.x, player.y, 5);
       }
@@ -811,6 +862,13 @@ function interact(state: SimState): void {
   }
   if (pickupNearest(state, itemHooks(state))) {
     player.pickT = 2.2;
+    return;
+  }
+  if (fillAtWell(state, waterCap(player), toolHooks(state))) return;
+  const shaft = shaftOverhead(state);
+  if (shaft) {
+    if (shaft.ladder) startClimb(state, shaft.x + 0.5, shaft.y + 0.5);
+    else placeLadder(state, shaft, toolHooks(state));
     return;
   }
   if (workPress(state, toolHooks(state))) return;
@@ -949,9 +1007,33 @@ function firePistol(state: SimState): void {
 /** Virtual pack slots for touch: the USE button and the close button. */
 export const PACK_USE = 1000;
 export const PACK_CLOSE = 1001;
+export const PACK_TAB0 = 1002;
+export const PACK_TAB1 = 1003;
+export const MAP_LEVEL = 1004;
+export const MAP_SHEET = 1005;
+/** Touch picks on the crafting page and the map's mark strip add their index to these. */
+export const CRAFT_PICK = 2000;
+export const MARK_PICK = 3000;
+export const CLIMB_UP = 2.6;
 
 /** The pack is open: the world holds its breath while you choose. */
 function runPack(state: SimState, input: InputFrame): void {
+  const pick0 = input.menuPick ?? -1;
+  if (pick0 === PACK_TAB0) state.packTab = 0;
+  else if (pick0 === PACK_TAB1) state.packTab = 1;
+  else if (input.menuTab) state.packTab = state.packTab ? 0 : 1;
+  if (state.packTab === 1) {
+    const nr = RECIPES.length;
+    if (input.menuNav) state.craftSel = (((state.craftSel + Math.sign(input.menuNav)) % nr) + nr) % nr;
+    let go = input.interactPressed;
+    if (pick0 >= CRAFT_PICK && pick0 < CRAFT_PICK + nr) {
+      go = state.craftSel === pick0 - CRAFT_PICK || go;
+      state.craftSel = pick0 - CRAFT_PICK;
+    } else if (pick0 === PACK_USE) go = true;
+    else if (pick0 === PACK_CLOSE) state.invOpen = false;
+    if (go) craft(state, state.craftSel, itemHooks(state));
+    return;
+  }
   const list = packList(state.player);
   const n = list.length;
   if (n === 0) {
@@ -971,7 +1053,102 @@ function runPack(state: SimState, input: InputFrame): void {
     if (state.invSel === pick) use = true;
     state.invSel = pick;
   }
-  if (use) useItem(state, list[state.invSel]!.kind, itemHooks(state));
+  if (use) {
+    const kind = list[state.invSel]!.kind;
+    if (kind === 'canteen' || kind === 'bucket') {
+      state.invOpen = false;
+      state.pourQ = true;
+      return;
+    }
+    useItem(state, kind, itemHooks(state));
+  }
+}
+
+const terrainHooks = (state: SimState): TerrainHooks => ({
+  push: (e) => push(state, e),
+  say: (t, secs) => say(state, t, secs),
+  noise: (x, y, r) => makeNoise(state, x, y, r),
+});
+
+function startClimb(state: SimState, cx: number, cy: number): void {
+  const p = state.player;
+  if (p.climbDir !== 0) return;
+  p.x = cx;
+  p.y = cy;
+  p.climbDir = 1;
+  p.climbT = 0;
+  p.work = null;
+  push(state, { type: 'climb', stage: 'up' });
+  say(state, 'CLIMBING.', 2);
+}
+
+function updateClimb(state: SimState, dt: number): void {
+  const p = state.player;
+  if (p.climbDir === 0) return;
+  p.climbT = Math.max(0, p.climbT + p.climbDir * dt);
+  if (p.climbDir < 0 && p.climbT <= 0) {
+    p.climbDir = 0;
+    return;
+  }
+  if (p.climbDir > 0 && p.climbT >= CLIMB_UP) {
+    p.climbT = CLIMB_UP;
+    push(state, { type: 'climb', stage: 'top' });
+    if (!state.mission) {
+      state.mode = 'escaped';
+      state.escaped = true;
+      p.climbDir = 0;
+      p.climbT = 0;
+      say(state, 'YOU ESCAPED.', 5);
+      push(state, { type: 'escape' });
+    } else if (exitAllowed(state, missionHooks(state))) {
+      state.mode = 'complete';
+      state.escaped = true;
+      state.sceneT = 0;
+      p.climbDir = 0;
+      p.climbT = 0;
+      push(state, { type: 'escape' });
+    } else {
+      say(state, 'SURFACE. MISSION NOT DONE. GOING BACK DOWN.', 4);
+      p.climbDir = -1;
+      push(state, { type: 'climb', stage: 'down' });
+    }
+  }
+}
+
+/** A map is held up: the world carries on, you do not move. Keys step the mark, the level and the sheet. */
+function runMapView(state: SimState, input: InputFrame): void {
+  const p = state.player;
+  if (!p.sheets.length) {
+    state.mapOpen = false;
+    return;
+  }
+  state.mapSel = Math.max(0, Math.min(p.sheets.length - 1, state.mapSel));
+  const pick = input.menuPick ?? -1;
+  if (input.mapPressed || input.inventoryPressed || input.cancelPressed || pick === PACK_CLOSE) {
+    state.mapOpen = false;
+    return;
+  }
+  if (input.menuTab || pick === MAP_SHEET) state.mapSel = (state.mapSel + 1) % p.sheets.length;
+  const nav = input.menuNav ?? 0;
+  if (Math.abs(nav) > 1 || pick === MAP_LEVEL) state.mapLevel = (state.mapLevel + 1) % state.levels.length;
+  else if (nav) state.markSel = (((state.markSel + Math.sign(nav)) % MARK_KINDS.length) + MARK_KINDS.length) % MARK_KINDS.length;
+  let place = input.interactPressed || pick === PACK_USE;
+  if (pick >= MARK_PICK && pick < MARK_PICK + MARK_KINDS.length) {
+    state.markSel = pick - MARK_PICK;
+    place = true;
+  }
+  if (place) {
+    if (!itemCount(p, 'charcoal')) say(state, 'NEED GREASE PENCIL.', 2.4);
+    else {
+      state.mapLevel = state.map.level;
+      say(state, placeMark(state, p.sheets[state.mapSel]!, MARK_KINDS[state.markSel]!), 2);
+      push(state, { type: 'mark' });
+    }
+  }
+  if (input.shovePressed) {
+    if (eraseMark(state, p.sheets[state.mapSel]!)) say(state, 'RUBBED OUT.', 1.8);
+    else say(state, 'NO MARK HERE.', 1.8);
+  }
 }
 
 /** Turns the view. The host calls this every rendered frame for the mouse; the tick uses it for keys. */
@@ -1093,13 +1270,42 @@ export function stepSim(state: SimState, input: InputFrame, dt = DT): void {
       stanceUpPressed: false,
     };
   }
-  if (input.inventoryPressed) {
+  if (input.inventoryPressed && !state.mapOpen) {
     state.invOpen = !state.invOpen;
     state.invSel = 0;
   }
+  if (input.mapPressed && !state.mapOpen && !state.invOpen && p.sheets.length && p.climbDir === 0) {
+    state.mapOpen = true;
+    state.mapLevel = state.map.level;
+    push(state, { type: 'unfold' });
+    input = { ...input, mapPressed: false };
+  } else if (input.mapPressed && !p.sheets.length && !state.invOpen) say(state, 'NO MAP.', 2);
   if (state.invOpen) {
     runPack(state, input);
     return;
+  }
+  if (state.mapOpen) {
+    runMapView(state, input);
+    input = {
+      ...input,
+      forward: 0,
+      strafe: 0,
+      turn: 0,
+      lookDelta: 0,
+      pitchDelta: 0,
+      firePressed: false,
+      interactPressed: false,
+      meleePressed: false,
+      shovePressed: false,
+      jumpPressed: false,
+      interactHeld: false,
+      pourPressed: false,
+      flashlightPressed: input.flashlightPressed,
+    };
+  }
+  if (p.climbDir !== 0) {
+    input = { ...input, forward: 0, strafe: 0, turn: 0, lookDelta: 0, pitchDelta: 0, firePressed: false, interactPressed: false, meleePressed: false, shovePressed: false, jumpPressed: false, interactHeld: false, pourPressed: false, stanceDownPressed: false, stanceUpPressed: false };
+    state.mapOpen = false;
   }
 
   state.time += dt;
@@ -1129,6 +1335,12 @@ export function stepSim(state: SimState, input: InputFrame, dt = DT): void {
   if (input.shovePressed) startMelee(state, 'shove', meleeHooks(state));
   updateMelee(state, dt, meleeHooks(state));
   if (input.interactPressed) interact(state);
+  if (input.pourPressed || state.pourQ) pour(state, terrainHooks(state));
+  state.pourQ = false;
+  if (p.pourT > 0) p.pourT = Math.max(0, p.pourT - dt);
+  if (p.tapT > 0) p.tapT = Math.max(0, p.tapT - dt);
+  updateClimb(state, dt);
+  updateSeen(state);
 
   applyLook(state, input.turn * TURN_SPEED * dt + input.lookDelta, input.pitchDelta ?? 0);
 
@@ -1153,7 +1365,7 @@ export function stepSim(state: SimState, input: InputFrame, dt = DT): void {
 
   const working = updateWork(state, !!input.interactHeld, dt, toolHooks(state));
   updatePit(state, dt);
-  const frozen = working || p.fallT > 0 || p.downed;
+  const frozen = working || p.fallT > 0 || p.downed || p.climbDir !== 0 || state.mapOpen;
   const slow = p.slowT > 0 ? 0.6 : 1;
   const speed = STANCE_SPEED[p.stance] * (p.flashlightOn ? 1 : 0.88) * slow * (p.jumpH > 0 ? 1.4 : 1);
   const fx = Math.cos(p.angle);
@@ -1279,6 +1491,8 @@ export interface RayHit {
   wallX: number;
   /** Index of the closed hatch that was hit, or -1. */
   door: number;
+  /** Where the ray passed through portals: from distance d0 on, real = t(unfolded point). */
+  segs?: { d0: number; t: Xform }[];
 }
 
 export function castRay(
@@ -1317,6 +1531,11 @@ export function castRay(
   let hit = false;
   let doorHit = -1;
   let dist = 0;
+  const portals = map.portals.length > 0;
+  let xf: Xform | null = null;
+  let segs: { d0: number; t: Xform }[] | undefined;
+  let realX = mapX;
+  let realY = mapY;
   for (let i = 0; i < 64 && !hit; i++) {
     if (sideDistX < sideDistY) {
       sideDistX += deltaX;
@@ -1327,13 +1546,32 @@ export function castRay(
       mapY += stepY;
       side = 1;
     }
-    if (mapX < 0 || mapY < 0 || mapX >= map.width || mapY >= map.height) {
+    if (xf) {
+      const [cx, cy] = applyX(xf, mapX + 0.5, mapY + 0.5);
+      realX = Math.floor(cx);
+      realY = Math.floor(cy);
+    } else {
+      realX = mapX;
+      realY = mapY;
+    }
+    if (realX < 0 || realY < 0 || realX >= map.width || realY >= map.height) {
       hit = true;
       dist = maxDist;
       break;
     }
-    const cell = map.cells[mapY * map.width + mapX];
-    const di = cell === 'wall' ? -1 : map.doorGrid[mapY * map.width + mapX]!;
+    if (portals) {
+      const pi = map.portalAt[realY * map.width + realX]!;
+      if (pi >= 0 && (segs?.length ?? 0) < 8) {
+        const pt = map.portals[pi]!;
+        xf = composeX(pt.t, xf ?? IDENTITY);
+        (segs ??= []).push({ d0: side === 0 ? sideDistX - deltaX : sideDistY - deltaY, t: xf });
+        const [cx, cy] = applyX(xf, mapX + 0.5, mapY + 0.5);
+        realX = Math.floor(cx);
+        realY = Math.floor(cy);
+      }
+    }
+    const cell = map.cells[realY * map.width + realX];
+    const di = cell === 'wall' ? -1 : map.doorGrid[realY * map.width + realX]!;
     const doorSolid =
       di >= 0 && di !== skipDoor && map.doors[di]!.kind === 'hatch' && map.doors[di]!.open < 0.98;
     if (cell === 'wall' || doorSolid) {
@@ -1346,5 +1584,5 @@ export function castRay(
   dist = Math.min(maxDist, Math.max(0.01, dist));
   let wallX = side === 0 ? player.y + dist * dirY : player.x + dist * dirX;
   wallX -= Math.floor(wallX);
-  return { dist, side, mapX, mapY, wallX, door: doorHit };
+  return { dist, side, mapX: realX, mapY: realY, wallX, door: doorHit, segs };
 }

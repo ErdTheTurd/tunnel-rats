@@ -484,6 +484,10 @@ function makeWallVariant(variant: number): Uint8ClampedArray {
     looseClay(t, seed);
   } else if (variant === 13) {
     caveIn(t, seed);
+  } else if (variant === 14) {
+    laterite(t, seed);
+  } else if (variant === 15) {
+    oddSoil(t, seed);
   }
   return t.data;
 }
@@ -644,6 +648,51 @@ function caveIn(t: Tex, seed: number): void {
   for (let a = 0; a < 3; a++) rootLine(t, 12 + a * 7, 0, 10 + a * 3, a + 1, false);
 }
 
+/** Baked laterite: a paler, redder skin in cracked plates, flecked with grit. A shovel skids on it dry. */
+function laterite(t: Tex, seed: number): void {
+  clayBase(t, seed, 0.1);
+  const r = rng(seed + 3);
+  const grit: RGB = [200, 150, 108];
+  const dark: RGB = [64, 34, 24];
+  const n = noiseField(seed + 9, 6);
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      if (n[y * N + x]! > 0.5) tint(t, x, y, 0.62, [168, 78, 52]);
+    }
+  }
+  for (let i = 0; i < 260; i++) t.set((r() * N) | 0, (r() * N) | 0, r() > 0.4 ? grit : [150, 104, 74]);
+  // plate seams
+  for (let k = 0; k < 4; k++) {
+    let x = (r() * N) | 0;
+    for (let y = 0; y < N; y++) {
+      if (r() < 0.5) x += r() < 0.5 ? -1 : 1;
+      tint(t, x, y, 0.5, dark);
+    }
+  }
+}
+
+/** Soil a shade off from its neighbours: finer grain, a little yellower, few stones. Only close up. */
+function oddSoil(t: Tex, seed: number): void {
+  clayBase(t, 1000 + 37 * 0, 0.025);
+  const r = rng(seed + 5);
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      if (((x * 3 + y * 5) & 7) === 0) tint(t, x, y, 0.9, [196, 150, 96]);
+    }
+  }
+  for (let i = 0; i < 3; i++) pebbles(t, seed + i, 1);
+  void r;
+}
+
+/** Texels that catch the light on wet ground. */
+function makeGlint(): Uint8Array {
+  const r = rng(991);
+  const g = new Uint8Array(N * N);
+  const n = noiseField(77, 8);
+  for (let i = 0; i < g.length; i++) g[i] = n[i]! > 0.66 && r() < 0.4 ? 1 : 0;
+  return g;
+}
+
 function makeFloor(): Uint8ClampedArray {
   const t = new Tex();
   clayBase(t, 4000, -0.14);
@@ -679,13 +728,15 @@ export interface TextureSet {
   floor: Uint8ClampedArray;
   ceiling: Uint8ClampedArray;
   lid: Uint8ClampedArray;
+  glint: Uint8Array;
 }
 
 export function makeTextureSet(): TextureSet {
   return {
-    walls: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13].map(makeWallVariant),
+    walls: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15].map(makeWallVariant),
     floor: makeFloor(),
     ceiling: makeCeiling(),
     lid: makeLid(),
+    glint: makeGlint(),
   };
 }

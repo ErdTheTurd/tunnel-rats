@@ -11,7 +11,8 @@ import { briefAt, briefTimeline } from './game/cutscene';
 import { MISSION_IDS } from './game/missions';
 import { isKey } from './input/bindings';
 import { rigSite, TRAP_SITES } from './game/traproom';
-import type { TrapRoomKind } from './game/types';
+import type { ItemKind, TrapRoomKind } from './game/types';
+import { grantItem } from './game/items';
 import { applyLook, createSim, doorPrompt, drainEvents, startCoopRun, startMission, startRun, stepSim } from './game/sim';
 import type { InputFrame, SaveData, SimState } from './game/types';
 import { InputManager } from './input/inputManager';
@@ -66,8 +67,8 @@ function makeSession(name: string): CoopSession {
   session.leave();
   session = new CoopSession(() => new SupabaseLink(), randomId(), name);
   session.onChange = () => lobby.refresh();
-  session.onStart = (mission, seed) => {
-    startCoopRun(sim, mission, seed);
+  session.onStart = (mission, seed, options) => {
+    startCoopRun(sim, mission, seed, options);
     session.attach(sim);
   };
   return session;
@@ -75,7 +76,7 @@ function makeSession(name: string): CoopSession {
 const lobby = new LobbyUi(uiRoot, () => session, makeSession, () => {
   void ensureAudio();
   startRun(sim, sim.runSeed);
-});
+}, () => sim.options);
 const leaveRoom = (): void => {
   if (session.phase !== 'off') session.leave();
 };
@@ -92,12 +93,14 @@ function heldOnly(frame: InputFrame): InputFrame {
     flashlightPressed: false,
     firePressed: false,
     interactPressed: false,
-    interactHeld: false,
     meleePressed: false,
     shovePressed: false,
     inventoryPressed: false,
     menuNav: 0,
     menuPick: -1,
+    menuTab: 0,
+    pourPressed: false,
+    mapPressed: false,
     jumpPressed: false,
     stanceDownPressed: false,
     stanceUpPressed: false,
@@ -140,13 +143,13 @@ function frame(now: number): void {
   if (dt > MAX_FRAME_DT) dt = MAX_FRAME_DT;
   accum += dt;
 
-  input.packOpen = sim.invOpen && sim.mode === 'playing';
+  input.packOpen = (sim.invOpen || sim.mapOpen) && sim.mode === 'playing';
   input.setBench(!!sim.bench && sim.mode === 'playing');
   sim.view = { w: renderer.size.w, h: renderer.size.h };
   if (sim.mode === 'title') sim.runSeed = (Math.random() * 4294967296) >>> 0;
 
   const look = input.takeLook();
-  if (sim.mode === 'playing' && !sim.invOpen && !sim.card && !sim.paused && !sim.bench && !sim.reading && (look.yaw || look.pitch)) applyLook(sim, look.yaw, look.pitch);
+  if (sim.mode === 'playing' && !sim.invOpen && !sim.mapOpen && sim.player.climbDir === 0 && !sim.card && !sim.paused && !sim.bench && !sim.reading && (look.yaw || look.pitch)) applyLook(sim, look.yaw, look.pitch);
 
   let steps = 0;
   if (accum >= DT) {
@@ -243,6 +246,8 @@ declare global {
       /** Test helper: where a point in the top-down view sits on the screen, in CSS pixels. */
       benchClient: (x: number, y: number) => { x: number; y: number } | null;
       getRenderSize: () => { w: number; h: number; scale: number };
+      /** Test helper: put an item (or a found map) in the pack. */
+      grant: (kind: string, n: number) => void;
       /** Test helper: start a mission and place the player. */
       pose: (x: number, y: number, angle: number) => void;
       /** Test/preview helper: place near tripwire looking at it. */
@@ -266,6 +271,9 @@ declare global {
 
 window.__tunnelRats = {
   getMode: () => sim.mode,
+  grant: (kind, n) => {
+    for (let i = 0; i < n; i++) grantItem(sim, kind as ItemKind, 1, 77 + i, { push: () => {}, say: () => {} });
+  },
   sim: () => sim,
   peersOnScreen: () => Object.fromEntries(renderer.peerPx),
   prompt: () => doorPrompt(sim),

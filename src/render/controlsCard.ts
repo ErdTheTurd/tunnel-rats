@@ -38,6 +38,9 @@ function deskRows(): Row[] {
     { caps: ALL('melee'), text: 'STRIKE' },
     { caps: ALL('shove'), text: 'SHOVE' },
     { caps: ALL('pack'), text: 'PACK' },
+    { caps: ALL('packTab'), text: 'PACK: CRAFT TAB' },
+    { caps: ALL('pour'), text: 'POUR WATER' },
+    { caps: ALL('map'), text: 'HOLD MAP' },
     { caps: ALL('mute'), text: 'MUTE' },
     { caps: [L('volumeDown'), L('volumeUp')], text: 'VOLUME' },
     { caps: ALL('pause'), text: 'PAUSE' },
@@ -78,6 +81,9 @@ function notes(touch: boolean): string[] {
         'HOLD E AT A DOWNED TEAMMATE TO REVIVE.',
         'SEARCHING, DIGGING AND FIRING MAKE NOISE.',
         'IN PACK: WASD MOVE, E USE.',
+        `LOOK UP, HOLD ${e}: DIG TO THE SURFACE. TAP WALLS WITH ${e}: HOLLOW MEANS SOMETHING BEHIND.`,
+        'WET HARD CLAY WITH A FILLED CANTEEN OR BUCKET, THEN DIG.',
+        'MAP OPEN: A D MARK TYPE, E MARK, G ERASE, W S LEVEL.',
       ];
 }
 

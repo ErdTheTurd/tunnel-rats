@@ -123,13 +123,13 @@ export function drawTitleScene(
         ['E', 'USE / SEARCH'],
         ['V', 'KNIFE'],
         ['G', 'SHOVE'],
-        ['TAB', 'PACK'],
+        ['TAB Q', 'PACK / CRAFT'],
+        ['T N', 'POUR / MAP'],
         ['C X', 'STANCE'],
         ['SPACE', 'JUMP'],
         ['SHIFT', 'CREEP'],
         ['R', 'FIRE'],
-        ['M', 'MUTE'],
-        ['- =', 'VOLUME'],
+        ['M - =', 'MUTE / VOLUME'],
         ['H', 'CONTROLS'],
       ];
   const twoCol = !touch;
