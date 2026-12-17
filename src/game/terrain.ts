@@ -227,6 +227,9 @@ const CACHE: ItemKind[][] = [
   ['bulb', 'ammo', 'canteen'],
   ['bandage', 'ladder', 'bulb'],
   ['matches', 'map', 'cloth'],
+  ['blade', 'powder', 'rope'],
+  ['casing', 'glass', 'scrap'],
+  ['medkit', 'haft', 'scrap'],
 ];
 
 /**
@@ -464,6 +467,19 @@ export function seedSupplies(state: SimState, rng: () => number, from: Int16Arra
     if (!give(s, kind)) put(kind, 1);
   }
   for (const kind of ['cloth', 'bamboo', 'vine', 'bristles', 'stick'] as ItemKind[]) give(others.pop(), kind);
+
+  // Salvage and components. Scrap and rope lie about; the pieces that take a chain of crafts to make
+  // (casing, blade, haft, powder, glass, medkits) are much scarcer than the things they build.
+  put('scrap', 7);
+  put('rope', 3);
+  put('glass', 2, 6);
+  put('haft', 1, 6);
+  if (rng() < 0.6) put('powder', 1, 6);
+  if (rng() < 0.5) put('casing', 1, 6);
+  if (rng() < 0.4) put('blade', 1, 6);
+  if (rng() < 0.5) put('medkit', 1, 6);
+  if (rng() < 0.5) give(others.pop(), 'scrap');
+  if (rng() < 0.3) give(others.pop(), 'powder');
 }
 
 /** The prompt for the nearest ladder, shaft or well action, or null. */

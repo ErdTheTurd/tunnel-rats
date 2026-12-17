@@ -46,7 +46,7 @@ async function scenes(browser, url, tag, ctxOpts, tap, videoDir) {
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
-  await page.goto(url, { waitUntil: 'networkidle' });
+  await page.goto(url + '?notut', { waitUntil: 'networkidle' });
   await tap(page);
   await page.waitForTimeout(400);
   const ev = (fn, arg) => page.evaluate(fn, arg);

@@ -86,6 +86,113 @@ function mapIcon(c: Canvas): void {
   line(c, 12, 11, 10, 12, 'z');
 }
 
+/** A worn olive-drab field manual: cloth cover, a paper label, a torn corner and the edge of the pages. */
+function manual(c: Canvas): void {
+  c.rect(3, 2, 12, 14, 'p');
+  c.rect(3, 2, 12, 3, 'P');
+  c.rect(3, 2, 4, 14, 'V');
+  c.rect(4, 3, 4, 13, 'p');
+  c.rect(12, 3, 14, 14, 'u');
+  c.rect(11, 4, 11, 13, 'j');
+  c.rect(6, 5, 10, 8, 'u');
+  for (const y of [6, 7]) c.rect(7, y, 9, y, 'i');
+  c.set(8, 10, 'z');
+  c.set(9, 10, 'z');
+  c.rect(6, 12, 10, 12, 'p');
+  c.set(14, 15, '.');
+  c.set(13, 15, '.');
+  c.set(14, 14, 'j');
+  c.set(3, 8, 'p');
+  c.set(3, 9, 'p');
+}
+
+/** Bent, rusted tin and a shard of shell casing. */
+function scrap(c: Canvas): void {
+  c.poly([[2, 11], [6, 6], [11, 7], [13, 12], [9, 14], [4, 14]], 'n');
+  c.poly([[3, 11], [6, 7], [9, 8], [6, 12]], 'N');
+  line(c, 9, 9, 12, 12, 'L');
+  line(c, 5, 13, 10, 13, 'm');
+  c.set(11, 8, 'L');
+  c.set(4, 12, 'L');
+  c.poly([[8, 2], [12, 3], [11, 6], [8, 5]], 'j');
+  line(c, 9, 3, 11, 4, 'N');
+}
+
+function glass(c: Canvas): void {
+  c.poly([[3, 12], [6, 4], [9, 11]], 'W');
+  c.poly([[8, 13], [11, 6], [13, 12]], 'u');
+  line(c, 6, 5, 5, 10, 'l');
+  line(c, 11, 7, 12, 11, 'W');
+  c.set(7, 7, 'u');
+  c.set(10, 9, 'l');
+}
+
+function powder(c: Canvas): void {
+  c.rect(4, 5, 11, 13, 'S');
+  c.rect(5, 6, 10, 12, 't');
+  c.rect(4, 3, 11, 4, 'S');
+  line(c, 5, 3, 10, 3, 'q');
+  c.rect(5, 9, 10, 11, 'i');
+  c.set(6, 10, 'N');
+  c.set(9, 9, 'N');
+  c.rect(6, 14, 10, 14, 'i');
+  c.set(11, 14, 'i');
+  c.set(3, 13, 'i');
+}
+
+function casing(c: Canvas): void {
+  c.rect(2, 5, 13, 11, 'n');
+  c.rect(2, 5, 13, 6, 'N');
+  c.rect(2, 10, 13, 11, 'm');
+  c.rect(1, 4, 2, 12, 'M');
+  c.rect(13, 4, 14, 12, 'm');
+  line(c, 5, 7, 5, 9, 'M');
+  line(c, 9, 7, 9, 9, 'M');
+  c.set(3, 8, 'N');
+}
+
+function blade(c: Canvas): void {
+  c.poly([[3, 13], [4, 11], [12, 2], [13, 4], [6, 13]], 'n');
+  line(c, 4, 12, 12, 3, 'N');
+  line(c, 5, 13, 13, 4, 'm');
+  c.rect(2, 12, 6, 14, 'a');
+  c.rect(1, 13, 4, 15, 'b');
+  c.set(2, 12, 'c');
+}
+
+function haft(c: Canvas): void {
+  c.poly([[2, 13], [3, 11], [12, 2], [14, 4], [5, 14]], 'c');
+  line(c, 3, 12, 12, 3, 'd');
+  line(c, 5, 13, 13, 5, 'b');
+  line(c, 5, 10, 7, 12, 'u');
+  line(c, 7, 8, 9, 10, 'u');
+  line(c, 9, 6, 11, 8, 'u');
+  c.set(13, 3, 'a');
+}
+
+function rope(c: Canvas): void {
+  c.ellipse(7.5, 8.5, 6, 5, 'Q');
+  c.ellipse(7.5, 8.5, 4.2, 3.2, 'q');
+  c.ellipse(7.5, 8.5, 2.2, 1.4, '.');
+  for (const [x, y] of [[3, 6], [6, 3], [10, 3], [13, 7], [11, 12], [5, 12]] as const) c.set(x, y, 'Q');
+  line(c, 12, 11, 15, 14, 'q');
+  line(c, 11, 12, 14, 15, 'Q');
+}
+
+function medkit(c: Canvas): void {
+  c.rect(2, 4, 13, 13, 'p');
+  c.rect(2, 4, 13, 5, 'P');
+  c.rect(2, 12, 13, 13, 'p');
+  c.rect(5, 2, 10, 3, 'm');
+  c.rect(5, 2, 5, 4, 'm');
+  c.rect(10, 2, 10, 4, 'm');
+  c.rect(5, 6, 10, 11, 'u');
+  c.rect(7, 6, 8, 11, 'z');
+  c.rect(5, 8, 10, 9, 'z');
+  c.set(2, 8, 'n');
+  c.set(13, 8, 'n');
+}
+
 function charcoal(c: Canvas): void {
   line(c, 3, 13, 12, 3, 'i');
   line(c, 4, 13, 13, 3, 'i');
@@ -254,6 +361,15 @@ export const GEAR_ART: Partial<Record<ItemKind, Bitmap>> = {
   wire: icon(wire),
   brace: icon(brace),
   kit: icon(kit),
+  manual: icon(manual),
+  scrap: icon(scrap),
+  glass: icon(glass),
+  powder: icon(powder),
+  casing: icon(casing),
+  blade: icon(blade),
+  haft: icon(haft),
+  rope: icon(rope),
+  medkit: icon(medkit),
 };
 
 export const GEAR_WORLD_W: Partial<Record<ItemKind, number>> = {
@@ -275,6 +391,15 @@ export const GEAR_WORLD_W: Partial<Record<ItemKind, number>> = {
   wire: 0.13,
   brace: 0.15,
   kit: 0.16,
+  manual: 0.16,
+  scrap: 0.15,
+  glass: 0.12,
+  powder: 0.13,
+  casing: 0.17,
+  blade: 0.2,
+  haft: 0.2,
+  rope: 0.16,
+  medkit: 0.2,
 };
 
 /**

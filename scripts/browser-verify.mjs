@@ -71,7 +71,7 @@ async function desktop(browser, url, videoDir) {
     await page.evaluate(([a, b]) => window.__cur?.(a, b), [x, y]);
   };
 
-  await page.goto(url, { waitUntil: 'networkidle' });
+  await page.goto(url + '?notut', { waitUntil: 'networkidle' });
   await page.waitForTimeout(500);
   const size = await page.evaluate(() => window.__tunnelRats.getRenderSize());
   check('desktop internal res is 320x200 at 4x', size.w === 320 && size.h === 200 && size.scale === 4, size);
@@ -141,7 +141,7 @@ async function lockScenarios(browser, url) {
   // 1) Normal: one click starts and locks; hover (no button) turns the view; Esc then click relocks.
   let context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   let page = await context.newPage();
-  await page.goto(url, { waitUntil: 'networkidle' });
+  await page.goto(url + '?notut', { waitUntil: 'networkidle' });
   await page.mouse.click(640, 400);
   await page.waitForTimeout(400);
   check('one click starts and locks', (await page.evaluate(() => window.__tunnelRats.isLocked())) === true);
@@ -170,7 +170,7 @@ async function lockScenarios(browser, url) {
   page = await context.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
-  await page.goto(url, { waitUntil: 'networkidle' });
+  await page.goto(url + '?notut', { waitUntil: 'networkidle' });
   await page.mouse.click(640, 400);
   await page.waitForTimeout(400);
   check('fallback: click still starts (into the briefing)', (await page.evaluate(() => window.__tunnelRats.getMode())) === 'briefing');
@@ -195,7 +195,7 @@ async function mobile(browser, url) {
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
-  await page.goto(url, { waitUntil: 'networkidle' });
+  await page.goto(url + '?notut', { waitUntil: 'networkidle' });
   await page.waitForTimeout(500);
   const size = await page.evaluate(() => window.__tunnelRats.getRenderSize());
   // 390x3 = 1170 device px; the buffer must cover the screen with whole-pixel scaling.

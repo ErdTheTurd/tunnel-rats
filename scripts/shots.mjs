@@ -21,7 +21,7 @@ const url = `http://127.0.0.1:${server.address().port}/`;
 const b = await chromium.launch();
 const pg = await (await b.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
 pg.on('pageerror', (e) => console.log('PAGEERROR', e.message));
-await pg.goto(url);
+await pg.goto(url + '?notut');
 await pg.waitForTimeout(800);
 const shot = async (n) => {
   await pg.waitForTimeout(350);

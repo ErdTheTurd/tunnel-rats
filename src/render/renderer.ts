@@ -16,6 +16,7 @@ import { ITEM_ART, ITEM_WORLD_W, PROP_ART } from './itemSprites';
 import { LADDER_STANDING } from './gearSprites';
 import { RECIPES, blocked } from '../game/craft';
 import { terrainPrompt } from '../game/terrain';
+import { drawBookSheet } from './bookView';
 import { drawMapSheet } from './mapView';
 import { BATTERY_MAX, BATTERY_START, ITEM_DEFS, count as itemCount, packList, waterCap, pickupTarget } from '../game/items';
 import { meleeHint } from '../game/melee';
@@ -219,6 +220,9 @@ export class Renderer {
     this.lastNow = now;
     if (state.mode === 'title') {
       drawTitleScene(this.bctx, this.w, this.h, now, state.reducedMotion, ui.touch, this.tex.walls[0]!);
+    } else if (state.mode === 'tutorial') {
+      this.packRects = [];
+      this.briefing.renderTutorial(this.bctx, this.w, this.h, state, this.packRects, ui.touch, state.reducedMotion);
     } else if (state.mode === 'briefing') {
       this.briefing.render(this.bctx, this.w, this.h, state, ui.touch, state.reducedMotion);
     } else if (state.mode === 'descent') {
@@ -1027,7 +1031,7 @@ export class Renderer {
     }
 
     if (lightOn) this.drawMotes(g, now, beamCx, beamCy, reduced);
-    if (!state.mapOpen && state.player.climbDir === 0) {
+    if (!state.mapOpen && !state.bookOpen && state.player.climbDir === 0) {
       this.drawHands(state, now, phase, lightOn);
       if (state.player.pourT > 0) this.drawPourHands(state, now);
     }
@@ -1602,7 +1606,7 @@ export class Renderer {
         drawPit(g, w, h, Math.min(1, (t - 0.34) / 1.56), state.reducedMotion);
       }
     }
-    if (!state.invOpen && !state.mapOpen && player.fallT <= 0 && player.climbDir === 0) {
+    if (!state.invOpen && !state.mapOpen && !state.bookOpen && player.fallT <= 0 && player.climbDir === 0) {
       this.drawWorkFx(state, ui);
       if (this.itemPrompt) {
         const p = this.itemPrompt;
@@ -1649,6 +1653,7 @@ export class Renderer {
     }
     this.packRects = [];
     if (state.invOpen) this.drawPack(state, ui);
+    else if (state.bookOpen) drawBookSheet(this.bctx, this.w, this.h, state, this.packRects, ui.touch);
     else if (state.mapOpen) drawMapSheet(this.bctx, this.w, this.h, state, this.nowMs, this.packRects, ui.touch);
     else if (!state.card && !state.paused && state.time < 60) {
       const a = Math.min(1, (60 - state.time) / 6);
@@ -1755,7 +1760,8 @@ export class Renderer {
     const allRows = Math.max(3, Math.ceil(list.length / COLS));
     const rows = Math.min(allRows, maxRows);
     const rowOff = Math.max(0, Math.min(allRows - rows, Math.floor(state.invSel / COLS) - rows + 1));
-    const gridH = crafting ? RECIPES.length * 11 : rows * S;
+    const craftVis = wide ? Math.max(6, Math.min(11, Math.floor((h - 70) / 11))) : Math.max(4, Math.min(8, Math.floor((h - 150) / 11)));
+    const gridH = crafting ? Math.min(RECIPES.length, craftVis) * 11 : rows * S;
     const ph = wide ? Math.max(gridH, 118) + 42 : gridH + (crafting ? 70 : 112) + 42;
     const px = Math.floor((w - pw) / 2);
     const py = Math.max(4, Math.floor((h - ph) / 2));
@@ -1903,8 +1909,12 @@ export class Renderer {
     const { gx, gy, gridW, gridH } = L;
     g.fillStyle = 'rgba(0,0,0,0.35)';
     g.fillRect(gx, gy, gridW, gridH);
-    RECIPES.forEach((r, i) => {
-      const sy = gy + i * 11;
+    const vis = Math.round(gridH / 11);
+    const off = Math.max(0, Math.min(RECIPES.length - vis, state.craftSel - Math.floor(vis / 2)));
+    for (let row = 0; row < vis; row++) {
+      const i = off + row;
+      const r = RECIPES[i]!;
+      const sy = gy + row * 11;
       const sel = i === state.craftSel;
       const ok = !blocked(state, r);
       g.fillStyle = sel ? '#4a2c18' : i % 2 ? '#241711' : '#2a1b14';
@@ -1917,7 +1927,11 @@ export class Renderer {
       g.fillRect(gx + 5, sy + 3, 4, 5);
       drawText(g, r.name, gx + 13, sy + 2, ok ? PAL.lantern : PAL.textDim, 1, sh);
       this.packRects.push({ idx: CRAFT_PICK + i, x: gx, y: sy, w: gridW, h: 11 });
-    });
+    }
+    if (RECIPES.length > vis) {
+      const tag = `${state.craftSel + 1}/${RECIPES.length}`;
+      drawText(g, tag, L.wide ? L.px + 150 : L.px + L.pw - 24 - textWidth(tag, 1), L.py + 6, PAL.textDim, 1, sh);
+    }
     const dx = L.wide ? gx + gridW + 8 : gx;
     let dy = L.wide ? gy : gy + gridH + 6;
     const r = RECIPES[state.craftSel]!;
@@ -1957,7 +1971,7 @@ export class Renderer {
 
   /** Which pack slot (or the USE and close buttons) is under a screen point, or -1. */
   packHitTest(clientX: number, clientY: number, state: SimState): number {
-    if (!state.invOpen && !state.mapOpen) return -1;
+    if (!state.invOpen && !state.mapOpen && !state.bookOpen && state.mode !== 'tutorial') return -1;
     const r = this.canvas.getBoundingClientRect();
     const x = ((clientX - r.left) / r.width) * this.w;
     const y = ((clientY - r.top) / r.height) * this.h;
@@ -2105,7 +2119,7 @@ export class Renderer {
     }
 
     // Mouse hint
-    if (!ui.touch && state.mode === 'playing' && !state.paused && !state.card && !state.mapOpen) {
+    if (!ui.touch && state.mode === 'playing' && !state.paused && !state.card && !state.mapOpen && !state.bookOpen) {
       if (!ui.locked && !ui.hover) {
         drawTextCentered(g, 'CLICK TO LOOK', w / 2, h - 12, PAL.amber, 1, sh);
       }

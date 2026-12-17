@@ -39,7 +39,7 @@ const page = await ctx.newPage();
 const errors = [];
 page.on('pageerror', (e) => errors.push(String(e)));
 page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
-await page.goto(url, { waitUntil: 'networkidle' });
+await page.goto(url + '?notut', { waitUntil: 'networkidle' });
 const shot = (name) => page.screenshot({ path: join(outDir, `${name}.png`) });
 const wait = (ms) => page.waitForTimeout(ms);
 const press = async (k, ms = 60) => {

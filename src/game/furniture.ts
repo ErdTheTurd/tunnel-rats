@@ -79,7 +79,7 @@ function roll(r: Rng, table: [ItemKind | null, number][]): ItemKind | null {
   return null;
 }
 
-const LOOT: Partial<Record<PropKind, [ItemKind | null, number][]>> = {
+export const LOOT: Partial<Record<PropKind, [ItemKind | null, number][]>> = {
   crate: [['ammo', 0.26], ['battery', 0.12], ['bandage', 0.14], ['matches', 0.14]],
   shelf: [['bandage', 0.26], ['matches', 0.22], ['battery', 0.12], ['ammo', 0.1]],
   desk: [['ammo', 0.22], ['battery', 0.16], ['matches', 0.16]],
@@ -125,6 +125,7 @@ function makeUse(kind: PropKind, room: RoomKind | undefined, r: Rng): PropUse | 
     verb: VERB[kind]!,
     used: false,
     loot: k ? { kind: k, n: k === 'ammo' ? 4 : 1 } : null,
+    manual: kind === 'desk' ? true : undefined,
     heal: kind === 'pot' ? 0.14 : kind === 'ktable' ? 0.08 : 0,
     doc,
     clip: kind === 'radio' ? 0 : undefined,
